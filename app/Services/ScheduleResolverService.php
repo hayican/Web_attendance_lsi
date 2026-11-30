@@ -13,6 +13,7 @@ use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 
 class ScheduleResolverService
 {
@@ -37,28 +38,30 @@ class ScheduleResolverService
             return null;
         }
 
-        $dayOfWeek = CarbonImmutable::parse($workDate)->dayOfWeekIso;
-        $shiftId = match ($dayOfWeek) {
-            1 => $pattern->mon_shift_id,
-            2 => $pattern->tue_shift_id,
-            3 => $pattern->wed_shift_id,
-            4 => $pattern->thu_shift_id,
-            5 => $pattern->fri_shift_id,
-            6 => $pattern->sat_shift_id,
-            7 => $pattern->sun_shift_id,
-            default => null,
-        };
+        $shiftId = $pattern->shiftIdForIsoDay(CarbonImmutable::parse($workDate)->dayOfWeekIso);
 
-        $created = UserShiftSchedule::query()->create([
-            'user_id' => $user->id,
-            'work_date' => $workDate,
-            'shift_id' => $shiftId,
-            'is_day_off' => $shiftId === null,
-            'source' => ScheduleSource::PATTERN,
-            'created_by' => $user->id,
-        ]);
+        try {
+            $created = UserShiftSchedule::query()->create([
+                'user_id' => $user->id,
+                'work_date' => $workDate,
+                'shift_id' => $shiftId,
+                'is_day_off' => $shiftId === null,
+                'source' => ScheduleSource::PATTERN,
+                'created_by' => $user->id,
+            ]);
 
-        return $created->load('shift');
+            return $created->load('shift');
+        } catch (QueryException $e) {
+            if ((string) $e->getCode() !== '23000') {
+                throw $e;
+            }
+
+            return UserShiftSchedule::query()
+                ->with('shift')
+                ->where('user_id', $user->id)
+                ->whereDate('work_date', $workDate)
+                ->first();
+        }
     }
 
     public function isHoliday(string $workDate, int $locationId): bool
@@ -122,6 +125,7 @@ class ScheduleResolverService
     {
         $shiftStart = $shift !== null ? CarbonImmutable::parse("{$workDate} {$shift->start_time}", $timezone) : null;
         $shiftEnd = $shift !== null ? CarbonImmutable::parse("{$workDate} {$shift->end_time}", $timezone) : null;
+        $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
 
         if ($dinasLuar !== null && $dinasLuar->scheduled_start_time !== null) {
             $dinasStart = CarbonImmutable::parse("{$workDate} {$dinasLuar->scheduled_start_time}", $timezone);
@@ -129,12 +133,15 @@ class ScheduleResolverService
                 ? max(3600, (int) $shiftStart->diffInSeconds($shiftEnd))
                 : 8 * 3600;
             $dinasEnd = $dinasStart->addSeconds($durationSeconds);
+            $resolvedEnd = ($shiftEnd !== null && $shiftEnd->greaterThan($dinasEnd))
+                ? $shiftEnd
+                : $dinasEnd;
 
-            if ($shiftEnd !== null) {
-                return $dinasEnd->greaterThan($shiftEnd) ? $dinasEnd : $shiftEnd;
-            }
+            return $resolvedEnd->greaterThan($endOfDay) ? $endOfDay : $resolvedEnd;
+        }
 
-            return $dinasEnd;
+        if ($shiftEnd !== null && $shiftEnd->greaterThan($endOfDay)) {
+            return $endOfDay;
         }
 
         return $shiftEnd;

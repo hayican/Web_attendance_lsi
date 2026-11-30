@@ -771,7 +771,9 @@
     async function fillCurrentGpsForLocation() {
         locGpsBusy = true;
         try {
-            const res = await requestFreshGps(Number(lRadius) || 100);
+            const res = await requestFreshGps(Number(lRadius) || 100, {
+                issueToken: false,
+            });
             if (res.lat !== null && res.lng !== null) {
                 lLat = Number(res.lat.toFixed(6));
                 lLng = Number(res.lng.toFixed(6));
@@ -990,7 +992,7 @@
             </p>
         </div>
         <div class="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs">
-            HR Admin Aktif: <span class="font-mono font-semibold">{activeHrCount}</span>
+            HR Admin Aktif: <span class="font-mono font-semibold tabular-nums">{activeHrCount}</span>
         </div>
     </div>
 
@@ -1126,7 +1128,7 @@
                                         {/if}
                                         <div>
                                             <p class="font-medium text-stone-900">
-                                                <span class="font-mono">{u.nik}</span> • {u.name}
+                                                <span class="font-mono tabular-nums">{u.nik}</span> • {u.name}
                                                 {#if isSelf}
                                                     <span class={`${badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700`}>
                                                         Akun Anda
@@ -1141,8 +1143,8 @@
                                 <td class="px-2.5 py-2 text-xs">{u.organization ?? '-'}</td>
                                 <td class="px-2.5 py-2 text-xs">{u.office_location?.name ?? '-'}</td>
                                 <td class="px-2.5 py-2 text-xs">{u.default_shift_pattern?.name ?? 'Fleksibel'}</td>
-                                <td class="px-2.5 py-2 font-mono text-xs">{u.join_date.slice(0, 10)}</td>
-                                <td class="px-2.5 py-2 font-mono text-xs">{availableLeave(u)} hr</td>
+                                <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{u.join_date.slice(0, 10)}</td>
+                                <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{availableLeave(u)} hr</td>
                                 <td class="px-2.5 py-2">
                                     <span class={activeBadge(u.is_active)}>
                                         {u.is_active ? 'AKTIF' : 'NONAKTIF'}
@@ -1265,7 +1267,7 @@
                                 <tr class="hover:bg-stone-50">
                                     <td class="px-2.5 py-2 font-medium">{p.name}</td>
                                     {#each [p.mon_shift_id, p.tue_shift_id, p.wed_shift_id, p.thu_shift_id, p.fri_shift_id, p.sat_shift_id, p.sun_shift_id] as sid, i (i)}
-                                        <td class="px-2 py-2 font-mono text-[11px]">
+                                        <td class="px-2 py-2 font-mono text-[11px] tabular-nums">
                                             <span class={sid ? 'text-stone-800' : 'text-stone-400'}>
                                                 {shiftLabel(sid)}
                                             </span>
@@ -1339,13 +1341,13 @@
                         <tbody class="divide-y divide-stone-200">
                             {#each shifts as s (s.id)}
                                 <tr class="hover:bg-stone-50">
-                                    <td class="px-2.5 py-2 font-mono font-semibold">{s.code}</td>
+                                    <td class="px-2.5 py-2 font-mono font-semibold tabular-nums">{s.code}</td>
                                     <td class="px-2.5 py-2">{s.name}</td>
-                                    <td class="px-2.5 py-2 font-mono text-xs">
+                                    <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
                                         {s.start_time.slice(0, 5)} – {s.end_time.slice(0, 5)}
                                     </td>
-                                    <td class="px-2.5 py-2 font-mono text-xs">{s.grace_period_minutes} mnt</td>
-                                    <td class="px-2.5 py-2 font-mono text-xs">{s.auto_close_hours} jam</td>
+                                    <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{s.grace_period_minutes} mnt</td>
+                                    <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{s.auto_close_hours} jam</td>
                                     <td class="px-2.5 py-2">
                                         <span class={activeBadge(s.is_active)}>
                                             {s.is_active ? 'AKTIF' : 'NONAKTIF'}
@@ -1418,16 +1420,16 @@
                     <tbody class="divide-y divide-stone-200">
                         {#each offices as loc (loc.id)}
                             <tr class="hover:bg-stone-50">
-                                <td class="px-2.5 py-2 font-mono font-semibold">{loc.code ?? '-'}</td>
+                                <td class="px-2.5 py-2 font-mono font-semibold tabular-nums">{loc.code ?? '-'}</td>
                                 <td class="px-2.5 py-2">
                                     <p class="font-medium">{loc.name}</p>
                                     <p class="text-[11px] text-stone-500">{loc.address}</p>
                                 </td>
-                                <td class="px-2.5 py-2 font-mono text-xs">
+                                <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
                                     {loc.latitude}, {loc.longitude} • R: {loc.radius_m}m
                                 </td>
                                 <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
-                                <td class="px-2.5 py-2 font-mono text-xs">{loc.work_days?.join(',')}</td>
+                                <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{loc.work_days?.join(',')}</td>
                                 <td class="px-2.5 py-2">
                                     <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
                                 </td>
@@ -1531,7 +1533,7 @@
                         {:else}
                             {#each filteredOutlets as loc (loc.id)}
                                 <tr class="hover:bg-stone-50">
-                                    <td class="px-2.5 py-2 font-mono text-xs font-semibold">
+                                    <td class="px-2.5 py-2 font-mono text-xs font-semibold tabular-nums">
                                         {loc.code ?? 'NOO'}
                                     </td>
                                     <td class="px-2.5 py-2">
@@ -1541,7 +1543,7 @@
                                             <p class="text-[11px] text-red-700">Alasan tolak: {loc.reject_reason}</p>
                                         {/if}
                                     </td>
-                                    <td class="px-2.5 py-2 font-mono text-xs">
+                                    <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
                                         {loc.latitude}, {loc.longitude} • R: {loc.radius_m}m
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
@@ -1718,7 +1720,7 @@
                         {/if}
                         {#each filteredHolidays as h (h.id)}
                             <tr class="hover:bg-stone-50">
-                                <td class="px-2.5 py-2 font-mono text-xs">{h.holiday_date.slice(0, 10)}</td>
+                                <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{h.holiday_date.slice(0, 10)}</td>
                                 <td class="px-2.5 py-2">
                                     <span class={holidayTypeBadge(h.holiday_type)}>
                                         {holidayTypeLabel(h.holiday_type)}
@@ -1929,7 +1931,7 @@
         <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
             <h3 class="text-sm font-semibold">Penyesuaian Saldo Cuti: {balanceTarget.nik}</h3>
             {#if curBal}
-                <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-stone-200 bg-stone-50 p-2 font-mono text-[11px] text-stone-700">
+                <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-stone-200 bg-stone-50 p-2 font-mono text-[11px] tabular-nums text-stone-700">
                     <span>Jatah: {curBal.base_quota}</span>
                     <span>Prorata: -{curBal.prorated_deduction}</span>
                     <span>Cutber: -{curBal.collective_leave_deduction}</span>
@@ -1939,7 +1941,7 @@
                 </div>
                 {#if balancePreview !== null}
                     <p class="mt-1 text-[11px] font-medium">
-                        Sisa setelah penyesuaian: <span class="font-mono">{balancePreview.toFixed(1)}</span> Hari
+                        Sisa setelah penyesuaian: <span class="font-mono tabular-nums">{balancePreview.toFixed(1)}</span> Hari
                     </p>
                 {/if}
                 {#if Number(balYear) !== currentYear}
@@ -2156,7 +2158,7 @@
                         <tbody class="divide-y divide-stone-200">
                             {#each csvBalanceRows as row, idx (idx)}
                                 <tr>
-                                    <td class="px-2 py-1 font-mono">{row.nik}</td>
+                                    <td class="px-2 py-1 font-mono tabular-nums">{row.nik}</td>
                                     <td class="px-2 py-1">{row.userName}</td>
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.year}</td>
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.adjustment_days}</td>
@@ -2432,9 +2434,9 @@
                         <tbody class="divide-y divide-stone-200">
                             {#each csvOutletRows as row, idx (idx)}
                                 <tr>
-                                    <td class="px-2 py-1 font-mono">{row.code}</td>
+                                    <td class="px-2 py-1 font-mono tabular-nums">{row.code}</td>
                                     <td class="px-2 py-1">{row.name}</td>
-                                    <td class="px-2 py-1 font-mono">{row.latitude}, {row.longitude}</td>
+                                    <td class="px-2 py-1 font-mono tabular-nums">{row.latitude}, {row.longitude}</td>
                                     <td class="px-2 py-1">
                                         {#if row.unsafe}
                                             <span class="text-red-700">Formula berbahaya!</span>
@@ -2547,7 +2549,7 @@
         <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
             <h3 class="text-sm font-semibold">Hapus Hari Libur?</h3>
             <p class="mt-1 text-xs text-stone-600">
-                Tanggal <span class="font-mono font-semibold">{deleteHolidayTarget.holiday_date.slice(0, 10)}</span>
+                Tanggal <span class="font-mono font-semibold tabular-nums">{deleteHolidayTarget.holiday_date.slice(0, 10)}</span>
                 ({deleteHolidayTarget.description}) akan dihapus dan pengajuan cuti/saldo terkait akan dihitung ulang.
             </p>
             <div class="mt-4 flex justify-end gap-2">

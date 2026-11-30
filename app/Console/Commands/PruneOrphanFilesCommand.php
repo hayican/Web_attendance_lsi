@@ -8,6 +8,7 @@ use App\Models\SalesVisit;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\UnableToRetrieveMetadata;
 
 class PruneOrphanFilesCommand extends Command
 {
@@ -20,26 +21,34 @@ class PruneOrphanFilesCommand extends Command
         $disk = Storage::disk('local');
 
         $referenced = [];
-        foreach (AttendanceLog::query()->get(['clock_in_photo_url', 'clock_out_photo_url']) as $log) {
+        foreach (
+            AttendanceLog::query()
+                ->where(function ($q): void {
+                    $q->whereNotNull('clock_in_photo_url')
+                        ->orWhereNotNull('clock_out_photo_url');
+                })
+                ->select(['clock_in_photo_url', 'clock_out_photo_url'])
+                ->cursor() as $log
+        ) {
             foreach ([$log->clock_in_photo_url, $log->clock_out_photo_url] as $path) {
                 if ($path !== null) {
                     $referenced[$path] = true;
                 }
             }
         }
-        foreach (SalesVisit::query()->pluck('visit_in_photo_url') as $path) {
-            if ($path !== null) {
-                $referenced[$path] = true;
+        foreach (SalesVisit::query()->whereNotNull('visit_in_photo_url')->select(['visit_in_photo_url'])->cursor() as $visit) {
+            if ($visit->visit_in_photo_url !== null) {
+                $referenced[$visit->visit_in_photo_url] = true;
             }
         }
-        foreach (LeaveRequest::query()->pluck('attachment_path') as $path) {
-            if ($path !== null) {
-                $referenced[$path] = true;
+        foreach (LeaveRequest::query()->whereNotNull('attachment_path')->select(['attachment_path'])->cursor() as $leave) {
+            if ($leave->attachment_path !== null) {
+                $referenced[$leave->attachment_path] = true;
             }
         }
-        foreach (User::query()->pluck('reference_photo_url') as $path) {
-            if ($path !== null) {
-                $referenced[$path] = true;
+        foreach (User::query()->whereNotNull('reference_photo_url')->select(['reference_photo_url'])->cursor() as $user) {
+            if ($user->reference_photo_url !== null) {
+                $referenced[$user->reference_photo_url] = true;
             }
         }
 
@@ -53,7 +62,13 @@ class PruneOrphanFilesCommand extends Command
             }
 
             // Skip fresh uploads: the row is written after the file, so a same-minute sweep could race.
-            if ($disk->lastModified($path) > $cutoff) {
+            try {
+                $lastModified = $disk->lastModified($path);
+            } catch (UnableToRetrieveMetadata) {
+                continue;
+            }
+
+            if ($lastModified > $cutoff) {
                 continue;
             }
 

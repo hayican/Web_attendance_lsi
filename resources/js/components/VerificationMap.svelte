@@ -23,6 +23,7 @@
 
     let container = $state<HTMLDivElement | null>(null);
     let map: L.Map | null = null;
+    let rafId: number | null = null;
 
     onMount(() => {
         if (!container) {
@@ -40,11 +41,14 @@
             fillOpacity: 0.15,
         }).addTo(map);
 
+        const labelEl = document.createElement('span');
+        labelEl.textContent = label;
+
         L.circleMarker([targetLat, targetLng], {
             radius: 6,
             color: '#6F3E1D',
         })
-            .bindPopup(label)
+            .bindPopup(labelEl)
             .addTo(map);
 
         if (userLat !== null && userLng !== null) {
@@ -63,10 +67,26 @@
                     fillOpacity: 0.08,
                 }).addTo(map);
             }
+
+            map.fitBounds(
+                [
+                    [targetLat, targetLng],
+                    [userLat, userLng],
+                ],
+                { padding: [32, 32], maxZoom: 17 },
+            );
         }
+
+        rafId = requestAnimationFrame(() => {
+            map?.invalidateSize();
+        });
     });
 
     onDestroy(() => {
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
         map?.remove();
         map = null;
     });

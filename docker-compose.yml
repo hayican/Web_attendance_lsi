@@ -48,6 +48,7 @@ services:
         image: mysql:8.4
         container_name: lsi_attendance_mysql
         restart: unless-stopped
+        command: ['--log-bin-trust-function-creators=1']
         ports:
             - '${DB_FORWARD_PORT:-3306}:3306'
         environment:
@@ -101,6 +102,7 @@ services:
             dockerfile: docker/php/Dockerfile
         container_name: lsi_attendance_queue
         restart: unless-stopped
+        user: www-data
         working_dir: /var/www/html
         command:
             [
@@ -140,6 +142,7 @@ services:
             dockerfile: docker/php/Dockerfile
         container_name: lsi_attendance_scheduler
         restart: unless-stopped
+        user: www-data
         working_dir: /var/www/html
         command: ['sh', '-c', 'php artisan schedule:work']
         volumes:

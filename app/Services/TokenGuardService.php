@@ -76,7 +76,7 @@ class TokenGuardService
         $token = (string) Str::uuid();
         $issuedAt = (int) now()->getTimestamp();
 
-        Cache::put("{$prefix}:{$token}", [
+        Cache::put($this->cacheKey($prefix, $userId, $token), [
             'user_id' => $userId,
             'issued_at' => $issuedAt,
         ], now()->addSeconds(self::TTL_SECONDS));
@@ -96,7 +96,7 @@ class TokenGuardService
     private function validateToken(string $prefix, string $token, int $userId, string $field, string $errorMessage): array
     {
         /** @var array{user_id: int, issued_at: int}|null $payload */
-        $payload = Cache::get("{$prefix}:{$token}");
+        $payload = Cache::get($this->cacheKey($prefix, $userId, $token));
 
         if ($payload === null || (int) $payload['user_id'] !== $userId) {
             throw ValidationException::withMessages([$field => [$errorMessage]]);
@@ -121,9 +121,17 @@ class TokenGuardService
      */
     private function consumeToken(string $prefix, string $token, int $userId, string $field, string $errorMessage): array
     {
-        /** @var array{user_id: int, issued_at: int}|null $payload */
-        $payload = Cache::pull("{$prefix}:{$token}");
+        $key = $this->cacheKey($prefix, $userId, $token);
 
+        /** @var array{user_id: int, issued_at: int}|null $payload */
+        $payload = Cache::lock("lock:{$key}", 5)->block(5, static function () use ($key): mixed {
+            $value = Cache::get($key);
+            if ($value !== null) {
+                Cache::forget($key);
+            }
+
+            return $value;
+        });
         if ($payload === null || (int) $payload['user_id'] !== $userId) {
             throw ValidationException::withMessages([$field => [$errorMessage]]);
         }
@@ -138,5 +146,10 @@ class TokenGuardService
             'stale' => $ageSeconds > self::STALE_AFTER_SECONDS,
             'age_seconds' => $ageSeconds,
         ];
+    }
+
+    private function cacheKey(string $prefix, int $userId, string $token): string
+    {
+        return "{$prefix}:{$userId}:{$token}";
     }
 }

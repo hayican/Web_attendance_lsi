@@ -273,7 +273,6 @@ class OfficeAttendanceController extends Controller
             ->first();
 
         $isRetry = false;
-        $attemptNo = 1;
 
         if ($lastRejected !== null) {
             if ($lastRejected->clock_out_at !== null || $nowLocal->greaterThanOrEqualTo($retryDeadline)) {
@@ -282,7 +281,6 @@ class OfficeAttendanceController extends Controller
                 ]);
             }
             $isRetry = true;
-            $attemptNo = $lastRejected->attempt_no + 1;
         } elseif ((! $isDayOff || $dinasLuar !== null) && $effectiveStart !== null && $effectiveEnd !== null) {
             $openAt = $effectiveStart->subHours(2);
             $clampedEffectiveEnd = $effectiveEnd->greaterThan($endOfDay) ? $endOfDay : $effectiveEnd;
@@ -324,12 +322,11 @@ class OfficeAttendanceController extends Controller
             }
         }
 
-        $isInsideOfficeRadius = $distanceM <= $office->radius_m;
         $requiresDayOffNotes = $isDayOff && $dinasLuar === null;
-        $requiresClockInNotes = ! $isInsideOfficeRadius && ($geoEval['requires_notes'] || $requiresDayOffNotes || $isRetryAfterEnd);
+        $requiresClockInNotes = $geoEval['requires_notes'] || $requiresDayOffNotes || $isRetryAfterEnd;
         if ($requiresClockInNotes && mb_strlen($notes) < 10) {
             throw ValidationException::withMessages([
-                'notes' => ['Alasan wajib diisi minimal 10 karakter untuk Clock-In di luar radius kantor.'],
+                'notes' => ['Alasan wajib diisi minimal 10 karakter saat di luar radius kantor, akurasi GPS rendah, hari libur, atau absen ulang.'],
             ]);
         }
 
@@ -372,6 +369,8 @@ class OfficeAttendanceController extends Controller
             distanceM: $distanceM,
         );
 
+        $idempotentReplay = false;
+
         try {
             $log = DB::transaction(function () use (
                 $user,
@@ -379,8 +378,9 @@ class OfficeAttendanceController extends Controller
                 $shift,
                 $dinasLuar,
                 $workDate,
-                $attemptNo,
                 $nowUtc,
+                $nowLocal,
+                $retryDeadline,
                 $photoPath,
                 $lat,
                 $lng,
@@ -399,7 +399,61 @@ class OfficeAttendanceController extends Controller
                 $effectiveStart,
                 $effectiveEnd,
                 $validated,
+                &$idempotentReplay,
             ): AttendanceLog {
+                User::query()->whereKey($user->id)->lockForUpdate()->first();
+
+                $existingIdempotent = AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->where('clock_in_idempotency_key', $idempotencyKey)
+                    ->first();
+                if ($existingIdempotent !== null) {
+                    $idempotentReplay = true;
+
+                    return $existingIdempotent;
+                }
+
+                if ($this->scheduleResolver->hasApprovedTimeOff($user->id, $workDate)) {
+                    throw ValidationException::withMessages([
+                        'attendance' => ['Anda tidak dapat absen karena sedang dalam status Cuti/Izin/Sakit yang telah disetujui hari ini.'],
+                    ]);
+                }
+
+                $activeExists = AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('work_date', $workDate)
+                    ->where('is_active_attempt', 1)
+                    ->exists();
+                if ($activeExists) {
+                    throw ValidationException::withMessages([
+                        'attendance' => ['Anda sudah melakukan Clock-In aktif hari ini.'],
+                    ]);
+                }
+
+                $lockedLastRejected = AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('work_date', $workDate)
+                    ->where('clock_in_status', VerificationStatus::REJECTED)
+                    ->latest('attempt_no')
+                    ->first();
+
+                $lockedAttemptNo = 1;
+                $lockedIsRetryAfterEnd = $isRetryAfterEnd;
+                if ($lockedLastRejected !== null) {
+                    if ($lockedLastRejected->clock_out_at !== null || $nowLocal->greaterThanOrEqualTo($retryDeadline)) {
+                        throw ValidationException::withMessages([
+                            'attendance' => ['Batas waktu absen ulang sudah berakhir. Hubungi HR Admin untuk koreksi status.'],
+                        ]);
+                    }
+                    $lockedAttemptNo = $lockedLastRejected->attempt_no + 1;
+                    $lockedIsRetryAfterEnd = $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
+                    if ($lockedIsRetryAfterEnd && mb_strlen($notes) < 10) {
+                        throw ValidationException::withMessages([
+                            'notes' => ['Alasan wajib diisi minimal 10 karakter saat absen ulang setelah jam kerja berakhir.'],
+                        ]);
+                    }
+                }
+
                 $this->helper->cancelPendingLeaveDayOnPresence($user->id, $workDate);
 
                 $fraud = $this->antiFraud->evaluate(
@@ -435,7 +489,7 @@ class OfficeAttendanceController extends Controller
                     $flags[] = 'LATE_PERMISSION';
                 }
                 $flags = array_values(array_unique($flags));
-                $needsReview = $flags !== [] || $isDayOff || $isRetryAfterEnd;
+                $needsReview = $flags !== [] || $isDayOff || $lockedIsRetryAfterEnd;
 
                 $created = AttendanceLog::query()->create([
                     'user_id' => $user->id,
@@ -452,7 +506,7 @@ class OfficeAttendanceController extends Controller
                     'office_radius_m' => $office->radius_m,
                     'source' => AttendanceSource::APP,
                     'work_date' => $workDate,
-                    'attempt_no' => $attemptNo,
+                    'attempt_no' => $lockedAttemptNo,
                     'is_active_attempt' => 1,
                     'clock_in_at' => $nowUtc,
                     'clock_in_photo_url' => $photoPath,
@@ -496,6 +550,12 @@ class OfficeAttendanceController extends Controller
             $this->imageEvidence->delete($photoPath);
 
             throw $e;
+        }
+
+        if ($idempotentReplay) {
+            $this->imageEvidence->delete($photoPath);
+
+            return response()->json(['attendance' => $log, 'idempotent_replay' => true]);
         }
 
         return response()->json(['attendance' => $log], 201);
@@ -556,7 +616,9 @@ class OfficeAttendanceController extends Controller
 
         $shift = $log->shift;
         $dinasLuar = $log->leaveRequest;
-        $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $workDate);
+        $isHoliday = $this->scheduleResolver->isHoliday($workDate, $lockedLocation->id);
+        $schedule = $user->shiftSchedules()->whereDate('work_date', $workDate)->first();
+        $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($user, $workDate, $isHoliday, $schedule, $lockedLocation);
         $isDayOff = ! $isEffectiveWorkDay || $shift === null;
         $officeLat = $log->office_lat !== null ? (float) $log->office_lat : (float) $lockedLocation->latitude;
         $officeLng = $log->office_lng !== null ? (float) $log->office_lng : (float) $lockedLocation->longitude;
@@ -607,8 +669,8 @@ class OfficeAttendanceController extends Controller
             $flags[] = 'OFFSITE_DUTY';
         }
 
-        if (! $isDayOff && $effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
-            $earlyLeaveMinutes = (int) $nowLocal->diffInMinutes($effectiveEnd);
+        if ((! $isDayOff || $dinasLuar !== null) && $effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
+            $earlyLeaveMinutes = max(1, (int) ceil($nowLocal->diffInSeconds($effectiveEnd) / 60));
             $flags[] = 'EARLY_LEAVE';
         }
 
@@ -645,8 +707,10 @@ class OfficeAttendanceController extends Controller
             distanceM: $distanceM,
         );
 
+        $idempotentReplay = false;
+
         try {
-            DB::transaction(function () use (
+            $updatedLog = DB::transaction(function () use (
                 $log,
                 $workDate,
                 $officeRadius,
@@ -668,7 +732,32 @@ class OfficeAttendanceController extends Controller
                 $earlyLeaveMinutes,
                 $validated,
                 $user,
-            ): void {
+                &$idempotentReplay,
+            ): AttendanceLog {
+                $lockedLog = AttendanceLog::query()
+                    ->whereKey($log->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($lockedLog !== null && $lockedLog->clock_out_idempotency_key === $idempotencyKey) {
+                    $idempotentReplay = true;
+
+                    return $lockedLog;
+                }
+
+                if (
+                    $lockedLog === null
+                    || $lockedLog->is_active_attempt !== 1
+                    || $lockedLog->clock_out_at !== null
+                    || $lockedLog->clock_out_status !== null
+                    || $lockedLog->clock_in_status === VerificationStatus::REJECTED
+                    || in_array('MISSED_CLOCK_OUT', $lockedLog->clock_out_anomaly_flags ?? [], true)
+                ) {
+                    throw ValidationException::withMessages([
+                        'attendance' => ['Sesi Clock-In sudah ditutup atau tidak lagi aktif.'],
+                    ]);
+                }
+
                 $fraud = $this->antiFraud->evaluate(
                     userId: $user->id,
                     localDate: $workDate,
@@ -691,10 +780,10 @@ class OfficeAttendanceController extends Controller
                     ? array_values(array_diff($fraud['flags'], ['REPEATED_COORDS', 'CONSTANT_ACCURACY']))
                     : $fraud['flags'];
 
-                $allFlags = array_values(array_unique([...$flags, ...$fraudFlags]));
+                $allFlags = array_values(array_unique([...($lockedLog->clock_out_anomaly_flags ?? []), ...$flags, ...$fraudFlags]));
                 $needsReview = $allFlags !== [] || $isDayOff || $isRetryAfterEnd;
 
-                $log->update([
+                $lockedLog->update([
                     'clock_out_at' => $nowUtc,
                     'clock_out_photo_url' => $photoPath,
                     'clock_out_lat' => $lat,
@@ -713,13 +802,38 @@ class OfficeAttendanceController extends Controller
 
                 $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
                 $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+
+                return $lockedLog->fresh();
             });
+        } catch (QueryException $e) {
+            if ((string) $e->getCode() === '23000') {
+                $replayed = AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->where('clock_out_idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($replayed !== null) {
+                    $this->imageEvidence->delete($photoPath);
+
+                    return response()->json(['attendance' => $replayed, 'idempotent_replay' => true]);
+                }
+            }
+
+            $this->imageEvidence->delete($photoPath);
+
+            throw $e;
         } catch (Throwable $e) {
             $this->imageEvidence->delete($photoPath);
 
             throw $e;
         }
 
-        return response()->json(['attendance' => $log->fresh()]);
+        if ($idempotentReplay) {
+            $this->imageEvidence->delete($photoPath);
+
+            return response()->json(['attendance' => $updatedLog, 'idempotent_replay' => true]);
+        }
+
+        return response()->json(['attendance' => $updatedLog]);
     }
 }

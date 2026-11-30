@@ -12,11 +12,16 @@ use Intervention\Image\Drivers\Gd\Driver as GdDriver;
 use Intervention\Image\Format;
 use Intervention\Image\ImageManager;
 use Intervention\Image\Typography\FontFactory;
+use RuntimeException;
 use Throwable;
 
 class ImageEvidenceService
 {
     public const int MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+    public const int MAX_IMAGE_PIXELS = 25_000_000;
+
+    public const int MAX_IMAGE_DIMENSION = 6000;
 
     public const int SIGNED_URL_MINUTES = 10;
 
@@ -92,7 +97,9 @@ class ImageEvidenceService
             (string) Str::uuid()
         );
 
-        Storage::disk('local')->put($relativePath, (string) $encoded);
+        if (! Storage::disk('local')->put($relativePath, (string) $encoded)) {
+            throw new RuntimeException('Gagal menyimpan berkas foto bukti.');
+        }
 
         return $relativePath;
     }
@@ -128,11 +135,15 @@ class ImageEvidenceService
             $extension
         );
 
-        Storage::disk('local')->putFileAs(
+        $stored = Storage::disk('local')->putFileAs(
             dirname($relativePath),
             $file,
             basename($relativePath)
         );
+
+        if ($stored === false) {
+            throw new RuntimeException('Gagal menyimpan lampiran.');
+        }
 
         return $relativePath;
     }
@@ -166,7 +177,9 @@ class ImageEvidenceService
         }
 
         $relativePath = sprintf('evidence/%d/reference/%s.jpg', $userId, (string) Str::uuid());
-        Storage::disk('local')->put($relativePath, (string) $image->encodeUsingFormat(Format::JPEG, quality: 85));
+        if (! Storage::disk('local')->put($relativePath, (string) $image->encodeUsingFormat(Format::JPEG, quality: 85))) {
+            throw new RuntimeException('Gagal menyimpan foto referensi.');
+        }
 
         return $relativePath;
     }
@@ -202,6 +215,21 @@ class ImageEvidenceService
         if (! in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
             throw ValidationException::withMessages([
                 'photo' => ['Format foto wajib gambar asli (JPG, PNG, atau WebP).'],
+            ]);
+        }
+
+        $realPath = $file->getRealPath();
+        $dims = $realPath !== false ? @getimagesize($realPath) : false;
+
+        if ($dims === false || $dims[0] <= 0 || $dims[1] <= 0) {
+            throw ValidationException::withMessages([
+                'photo' => ['Berkas foto tidak valid atau rusak.'],
+            ]);
+        }
+
+        if (($dims[0] * $dims[1]) > self::MAX_IMAGE_PIXELS || max($dims[0], $dims[1]) > self::MAX_IMAGE_DIMENSION) {
+            throw ValidationException::withMessages([
+                'photo' => ['Dimensi foto terlalu besar (maksimal 6000px atau 25 megapiksel).'],
             ]);
         }
     }

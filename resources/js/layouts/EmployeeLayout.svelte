@@ -89,7 +89,7 @@
         return [
             primary,
             {
-                label: isSales ? 'Cuti & Izin' : 'Pengajuan',
+                label: isSales ? 'Cuti & Izin' : 'Cuti & Dinas',
                 href: toUrl(leaveIndex()),
                 icon: CalendarCheck,
             },

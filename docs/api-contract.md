@@ -30,6 +30,13 @@ Dokumen kontrak sinkronisasi resmi antara `[BACKEND]` (Laravel 13 + Inertia v3) 
 | `POST /notifications/read-all` | `auth, verified, active, password.changed, consent` | — | `302` back (mark all `unreadNotifications` as read) | `401` |
 | `GET /settings/security` | `auth, verified, active` | — | Inertia `settings/Security` dengan props `{ passwordRules: string, mustChangePassword: boolean }` (tanpa middleware `RequirePassword` agar alur `must_change_password = true` langsung menuju form ganti password tanpa loop konfirmasi) | `401` |
 | `GET /settings/appearance` | `auth, verified, active` | — | Inertia `settings/Appearance` (informasi Light Mode Only sesuai `docs/design.md`) | `401` |
+
+**Rute Starter-Kit Dinonaktifkan (US-002):**
+- Registrasi publik (`GET/POST /register`) dan self-service lupa/reset password (`GET/POST /forgot-password`, `GET/POST /reset-password`) **dinonaktifkan** (`404 Not Found`); manajemen akun & reset password wajib dilakukan oleh `HR_ADMIN` melalui `/admin/master-data`.
+
+**Kontrak Scheduler & Queue (M6):**
+- 5 command terjadwal (`attendance:close-missed`, `attendance:generate-schedules`, `leave:annual-maintenance`, `attendance:prune-retention`, `evidence:prune-orphans`) wajib idempoten dan aman dijalankan ulang (catch-up).
+- `AttendanceRejectedMail` wajib mengimplementasikan `ShouldQueue` dengan `$tries = 3` dan backoff.
 ### 1.2 Single-Use Security Tokens (GPS & Kamera)
 | Method & Path | Middleware | Request | Response `200 OK` | Error |
 | :--- | :--- | :--- | :--- | :--- |
@@ -305,3 +312,33 @@ type UpcomingGantiHari = {
 | `POST /admin/users/{user}/schedule-override` | `role:HR_ADMIN` (non-self `403`) | `{ work_date: YYYY-MM-DD, is_day_off: bool, shift_id?: int\|null, replacement_for_date?: YYYY-MM-DD\|null, notes?: string\|null }` | `200 OK` `{ schedule }`. Untuk Ganti Hari (`replacement_for_date != null`): (1) hanya `EMPLOYEE_OFFICE` & `EMPLOYEE_SALES`, `is_day_off = true`, `notes` wajib; (2) tolak `422` jika `work_date < todayLocal` atau hari ini sudah ada `AttendanceLog`/`SalesVisit` aktif; (3) tolak `422` jika `source_date` adalah `COLLECTIVE_LEAVE`; (4) batas mutlak tanggal 25: `DAY(source_date) <= 24` → `<= YYYY-MM-25` bulan sama, `>= 25` → `<= YYYY-(MM+1)-25` bulan berikutnya (lintas tahun ke 25 Jan), tolak `422` bila `work_date > batas_25` atau `todayLocal > batas_25`; (5) bukti sah: `ATTENDANCE_LOG` wajib `clock_in_status = APPROVED` AND `clock_out_status = APPROVED` AND `clock_out_at IS NOT NULL`; `SALES_VISIT` wajib `verification_status = APPROVED` AND `visit_status IN ('COMPLETED', 'AUTO_CLOSED')`; (6) `UNIQUE(user_id, compensation_source_date)` cegah penukaran ganda; (7) panggil `recalculateLeaveRequestDays()` & catat `audit_logs`. |
 | `POST /admin/users/{user}/schedule-override/cancel` | `role:HR_ADMIN` (non-self `403`) | `{ work_date: YYYY-MM-DD, reason?: string }` | `200 OK` `{ cancelled: true }`. Syarat `work_date >= todayLocal`, belum ada `AttendanceLog`/`SalesVisit` aktif di tanggal tsb, dan baris override ada (`422`). Kembalikan ke jadwal `PATTERN` (atau hapus baris override untuk sales) sehingga `compensation_source_*` terlepas untuk reschedule dalam batas tanggal 25, panggil `recalculateLeaveRequestDays()`, catat `audit_logs`. |
 | `POST /admin/users/leave-balances/import` | `role:HR_ADMIN` | `{ year?: int, rows: { nik: string, year?: int, adjustment_days: number (kelipatan 0.5, -30..30), notes?: string }[] }` | `200 OK` `{ updated_count: int }`. Header CSV resmi: `nik,year,adjustment_days,notes` (kompatibel juga jika `year` di top-level). Transaksi atomik all-or-nothing, sanitasi formula injection (`=,+,-,@,\t,\r`) pada `nik` & `notes`, lewati akun pengimpor sendiri, tolak `422` bila karyawan `< 1 tahun` diberi `adjustment_days > 0`, jangan timpa `used_days`/`pending_days`/`base_quota`/`prorated_deduction`, simpan `notes` ke `audit_logs.reason`. |
+
+---
+
+## 6. Sprint 1 — Production Hardening & Security Contract
+
+Aturan berikut memperketat kontrak endpoint yang sudah ada tanpa memecah kompatibilitas payload klien:
+
+1. **Single Session pada Endpoint API (`/api/tokens/*` & JSON requests):**
+   - Jika sesi digantikan oleh login perangkat lain, `EnsureSingleSession` WAJIB mengembalikan `401 Unauthorized` JSON `{ "message": "Sesi Anda telah berakhir karena akun digunakan di perangkat lain. Silakan login ulang." }` saat `$request->expectsJson() || $request->is('api/*')` (bukan `302 Redirect` HTML).
+   - Klien `gpsClient.ts` membedakan kegagalan GPS hardware/izin browser (`GPS_UNAVAILABLE` / `GPS_DENIED`) dari kegagalan token server/sesi (`401`/`419`/`5xx`, status `SESSION_EXPIRED` / `TOKEN_ERROR`).
+2. **User Baru, Reset Password & Settings Middleware:**
+   - User baru buatan `POST /admin/users` (dan seeder) langsung memiliki `email_verified_at` terisi via `forceFill` (tidak lewat mass-assignment dari request) agar tidak terkunci middleware `verified` saat login pertama.
+   - `POST /admin/users/{user}/reset-password` WAJIB mencabut sesi aktif user (`sessions`, `remember_token`, dan cache `EnsureSingleSession`).
+   - `/settings`, `/settings/profile` (`GET`/`PATCH`), dan `/settings/appearance` menerapkan `['auth', 'verified', 'active', 'password.changed', 'consent']`; hanya `/settings/security` dan `PUT /settings/password` yang dikecualikan dari `password.changed` & `consent`.
+3. **Guard Validasi & Batas Batch:**
+   - `POST /leave`: `start_date` wajib dibatasi dalam rentang maksimal 90 hari sebelum `end_date` (dan untuk `SAKIT`/`IZIN` tidak melewati batas backdate yang wajar); `DINAS_LUAR` menghitung durasi dari `shift.start_time..end_time` penuh dengan batas akhir dijepit `<= 23:59:59`.
+   - `POST /admin/reviews/bulk-approve`: `items` maksimal `100` entri; wajib melewati `visit_status` `IN_PROGRESS` dan `CANCELLED`.
+   - `POST /admin/users/leave-balances/import` dan `POST /admin/locations/outlets/import`: `rows` maksimal `500` entri.
+   - `POST /admin/attendance/{attendanceLog}/review` & `POST /admin/visits/{salesVisit}/review`: hanya menerima baris dengan status `PENDING_REVIEW` (dan kunjungan bukan `CANCELLED`), memvalidasi `visit_out_at > visit_in_at`, serta ikut menolak `clock_out` saat `clock_in` ditolak.
+   - `GET /admin/dashboard?date=`: parameter `date` divalidasi `Y-m-d` (fallback ke `todayLocal` bila tidak valid).
+   - `POST/PUT /admin/shifts`: `start_time` dan `end_time` wajib `date_format:H:i,H:i:s`.
+   - `POST /admin/users`, `PUT /admin/users/{user}`, `POST /admin/holidays`, `POST /admin/attendance/manual`: FK kantor/outlet/shift/pola/kategori wajib berstatus aktif dan bertipe sesuai (`OFFICE` vs `OUTLET`).
+   - Upload gambar (`ImageEvidenceService`): menolak dimensi piksel tidak valid atau `width * height > 25_000_000` / sisi `> 6000 px` sebelum decode GD.
+4. **Ekspor CSV Talenta (`CsvSanitizer` & `ExportController`):**
+   - Nilai literal `'-'` dan angka/koordinat murni `/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)?$/` (mis. `-6.2088000,106.8456000`) TIDAK diberi prefix tanda petik `'`.
+   - `GET /admin/exports/talenta-office` memakai fallback `defaultShiftPattern` bila `UserShiftSchedule` belum termaterialisasi.
+5. **Peta Verifikasi & Kamera (`VerificationMap.svelte`, `LiveCameraCapture.svelte`):**
+   - Popup marker peta WAJIB merender teks murni (`document.createElement('span')` + `textContent`), tidak pernah menyuntikkan HTML dari nama outlet/lokasi.
+   - Tombol tangkap selfie hanya aktif setelah `videoEl.readyState >= 2 && videoEl.videoWidth > 0`.
+6. **Rate limit endpoint berat (Sprint 2):** `GET /admin/exports/*` dan kedua impor CSV serta `POST /admin/users/{user}/reset-password`, `POST /admin/reviews/bulk-approve`, `POST /api/tokens/*` memakai middleware `throttle`; kelebihan permintaan mengembalikan `429 Too Many Requests` dengan header `Retry-After`.

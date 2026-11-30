@@ -49,7 +49,7 @@ class AntiFraudService
             $flags[] = 'CONSTANT_ACCURACY';
         }
 
-        $sharedDevice = $this->detectAndMarkSharedDevice($userId, $deviceId, $localDate);
+        $sharedDevice = $this->detectAndMarkSharedDevice($userId, $deviceId, $localDate, $nowUtc);
         if ($sharedDevice) {
             $flags[] = 'SHARED_DEVICE';
         }
@@ -77,62 +77,82 @@ class AntiFraudService
 
         // Points with accuracy worse than 500 m are noise for travel speed (PRD v8 FR-3).
         $isUsableAccuracy = static fn (?string $acc): bool => $acc === null || (float) $acc <= 500.0;
+        $sinceUtc = $nowUtc->subHours(12);
+        $sinceTs = (int) $sinceUtc->getTimestamp();
+        $nowTs = (int) $nowUtc->getTimestamp();
 
         $logs = AttendanceLog::query()
             ->where('user_id', $userId)
-            ->whereDate('work_date', $localDate)
             ->where('source', AttendanceSource::APP)
+            ->where(function ($query) use ($sinceUtc): void {
+                $query->where('clock_in_at', '>=', $sinceUtc)
+                    ->orWhere('clock_out_at', '>=', $sinceUtc);
+            })
             ->get();
 
         foreach ($logs as $log) {
             if ($log->clock_in_at !== null && $log->clock_in_lat !== null && $log->clock_in_lng !== null
                 && $isUsableAccuracy($log->clock_in_accuracy_m)) {
-                $points[] = [
-                    'at' => (int) $log->clock_in_at->getTimestamp(),
-                    'lat' => (float) $log->clock_in_lat,
-                    'lng' => (float) $log->clock_in_lng,
-                    'acc' => (float) ($log->clock_in_accuracy_m ?? 0),
-                ];
+                $at = (int) $log->clock_in_at->getTimestamp();
+                if ($at >= $sinceTs && $at <= $nowTs) {
+                    $points[] = [
+                        'at' => $at,
+                        'lat' => (float) $log->clock_in_lat,
+                        'lng' => (float) $log->clock_in_lng,
+                        'acc' => (float) ($log->clock_in_accuracy_m ?? 0),
+                    ];
+                }
             }
             if ($log->clock_out_at !== null && $log->clock_out_lat !== null && $log->clock_out_lng !== null
                 && $isUsableAccuracy($log->clock_out_accuracy_m)) {
-                $points[] = [
-                    'at' => (int) $log->clock_out_at->getTimestamp(),
-                    'lat' => (float) $log->clock_out_lat,
-                    'lng' => (float) $log->clock_out_lng,
-                    'acc' => (float) ($log->clock_out_accuracy_m ?? 0),
-                ];
+                $at = (int) $log->clock_out_at->getTimestamp();
+                if ($at >= $sinceTs && $at <= $nowTs) {
+                    $points[] = [
+                        'at' => $at,
+                        'lat' => (float) $log->clock_out_lat,
+                        'lng' => (float) $log->clock_out_lng,
+                        'acc' => (float) ($log->clock_out_accuracy_m ?? 0),
+                    ];
+                }
             }
         }
 
         $visits = SalesVisit::query()
             ->where('user_id', $userId)
-            ->whereDate('visit_date', $localDate)
             ->where('source', AttendanceSource::APP)
             ->where('visit_status', '!=', VisitStatus::CANCELLED)
+            ->where(function ($query) use ($sinceUtc): void {
+                $query->where('visit_in_at', '>=', $sinceUtc)
+                    ->orWhere('visit_out_at', '>=', $sinceUtc);
+            })
             ->get();
 
         foreach ($visits as $visit) {
             if ($visit->visit_in_at !== null && $visit->visit_in_lat !== null && $visit->visit_in_lng !== null
                 && $isUsableAccuracy($visit->visit_in_accuracy_m)) {
-                $points[] = [
-                    'at' => (int) $visit->visit_in_at->getTimestamp(),
-                    'lat' => (float) $visit->visit_in_lat,
-                    'lng' => (float) $visit->visit_in_lng,
-                    'acc' => (float) ($visit->visit_in_accuracy_m ?? 0),
-                ];
+                $at = (int) $visit->visit_in_at->getTimestamp();
+                if ($at >= $sinceTs && $at <= $nowTs) {
+                    $points[] = [
+                        'at' => $at,
+                        'lat' => (float) $visit->visit_in_lat,
+                        'lng' => (float) $visit->visit_in_lng,
+                        'acc' => (float) ($visit->visit_in_accuracy_m ?? 0),
+                    ];
+                }
             }
             if ($visit->visit_out_at !== null && $visit->visit_out_lat !== null && $visit->visit_out_lng !== null
                 && $isUsableAccuracy($visit->visit_out_accuracy_m)) {
-                $points[] = [
-                    'at' => (int) $visit->visit_out_at->getTimestamp(),
-                    'lat' => (float) $visit->visit_out_lat,
-                    'lng' => (float) $visit->visit_out_lng,
-                    'acc' => (float) ($visit->visit_out_accuracy_m ?? 0),
-                ];
+                $at = (int) $visit->visit_out_at->getTimestamp();
+                if ($at >= $sinceTs && $at <= $nowTs) {
+                    $points[] = [
+                        'at' => $at,
+                        'lat' => (float) $visit->visit_out_lat,
+                        'lng' => (float) $visit->visit_out_lng,
+                        'acc' => (float) ($visit->visit_out_accuracy_m ?? 0),
+                    ];
+                }
             }
         }
-
         if ($points === []) {
             return false;
         }
@@ -188,6 +208,7 @@ class AntiFraudService
         $visits = SalesVisit::query()
             ->where('user_id', $userId)
             ->where('source', AttendanceSource::APP)
+            ->where('visit_status', '!=', VisitStatus::CANCELLED)
             ->where('created_at', '>=', $since)
             ->get();
 
@@ -254,6 +275,7 @@ class AntiFraudService
         $visits = SalesVisit::query()
             ->where('user_id', $userId)
             ->where('source', AttendanceSource::APP)
+            ->where('visit_status', '!=', VisitStatus::CANCELLED)
             ->where('created_at', '>=', $since)
             ->get();
 
@@ -282,22 +304,32 @@ class AntiFraudService
         return true;
     }
 
-    public function detectAndMarkSharedDevice(int $userId, string $deviceId, string $localDate): bool
-    {
+    public function detectAndMarkSharedDevice(
+        int $userId,
+        string $deviceId,
+        string $localDate,
+        ?CarbonImmutable $nowUtc = null,
+    ): bool {
         if ($deviceId === '') {
             return false;
         }
 
+        $refUtc = $nowUtc ?? CarbonImmutable::now('UTC');
+        $windowStart = $refUtc->subHours(24);
         $foundOtherUser = false;
 
         $otherLogs = AttendanceLog::query()
             ->where('user_id', '!=', $userId)
             ->where('source', AttendanceSource::APP)
-            ->whereDate('work_date', $localDate)
+            ->where(function ($query) use ($windowStart): void {
+                $query->where('clock_in_at', '>=', $windowStart)
+                    ->orWhere('clock_out_at', '>=', $windowStart);
+            })
             ->where(function ($query) use ($deviceId): void {
                 $query->where('clock_in_device_id', $deviceId)
                     ->orWhere('clock_out_device_id', $deviceId);
             })
+            ->lockForUpdate()
             ->get();
 
         foreach ($otherLogs as $log) {
@@ -334,11 +366,15 @@ class AntiFraudService
         $otherVisits = SalesVisit::query()
             ->where('user_id', '!=', $userId)
             ->where('source', AttendanceSource::APP)
-            ->whereDate('visit_date', $localDate)
+            ->where(function ($query) use ($windowStart): void {
+                $query->where('visit_in_at', '>=', $windowStart)
+                    ->orWhere('visit_out_at', '>=', $windowStart);
+            })
             ->where(function ($query) use ($deviceId): void {
                 $query->where('visit_in_device_id', $deviceId)
                     ->orWhere('visit_out_device_id', $deviceId);
             })
+            ->lockForUpdate()
             ->get();
 
         foreach ($otherVisits as $visit) {

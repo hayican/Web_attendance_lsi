@@ -23,93 +23,121 @@ class PruneRetentionCommand extends Command
         $cutoff = now('UTC')->subMonths($months);
         $disk = Storage::disk('local');
 
-        $logs = AttendanceLog::query()
+        AttendanceLog::query()
             ->where('created_at', '<', $cutoff)
             ->where(function ($q): void {
                 $q->whereNotNull('clock_in_photo_url')
                     ->orWhereNotNull('clock_out_photo_url')
                     ->orWhereNotNull('clock_in_lat')
-                    ->orWhereNotNull('clock_in_ip');
+                    ->orWhereNotNull('clock_in_lng')
+                    ->orWhereNotNull('clock_in_ip')
+                    ->orWhereNotNull('clock_out_lat')
+                    ->orWhereNotNull('clock_out_lng')
+                    ->orWhereNotNull('clock_out_ip');
             })
-            ->get();
+            ->chunkById(200, function ($logs) use ($disk): void {
+                foreach ($logs as $log) {
+                    $updates = [
+                        'clock_in_lat' => null,
+                        'clock_in_lng' => null,
+                        'clock_in_ip' => null,
+                        'clock_out_lat' => null,
+                        'clock_out_lng' => null,
+                        'clock_out_ip' => null,
+                    ];
 
-        foreach ($logs as $log) {
-            if ($log->clock_in_photo_url !== null) {
-                $disk->delete($log->clock_in_photo_url);
-            }
-            if ($log->clock_out_photo_url !== null) {
-                $disk->delete($log->clock_out_photo_url);
-            }
-            $log->update([
-                'clock_in_photo_url' => null,
-                'clock_in_lat' => null,
-                'clock_in_lng' => null,
-                'clock_in_ip' => null,
-                'clock_out_photo_url' => null,
-                'clock_out_lat' => null,
-                'clock_out_lng' => null,
-                'clock_out_ip' => null,
-            ]);
-        }
+                    if ($log->clock_in_photo_url !== null) {
+                        if ($disk->delete($log->clock_in_photo_url) || ! $disk->exists($log->clock_in_photo_url)) {
+                            $updates['clock_in_photo_url'] = null;
+                        } else {
+                            $this->warn("Gagal menghapus foto clock-in log #{$log->id}: {$log->clock_in_photo_url}");
+                        }
+                    }
 
-        $visits = SalesVisit::query()
+                    if ($log->clock_out_photo_url !== null) {
+                        if ($disk->delete($log->clock_out_photo_url) || ! $disk->exists($log->clock_out_photo_url)) {
+                            $updates['clock_out_photo_url'] = null;
+                        } else {
+                            $this->warn("Gagal menghapus foto clock-out log #{$log->id}: {$log->clock_out_photo_url}");
+                        }
+                    }
+
+                    $log->update($updates);
+                }
+            });
+
+        SalesVisit::query()
             ->where('created_at', '<', $cutoff)
             ->where(function ($q): void {
                 $q->whereNotNull('visit_in_photo_url')
                     ->orWhereNotNull('visit_in_lat')
+                    ->orWhereNotNull('visit_in_lng')
                     ->orWhereNotNull('visit_in_ip')
                     ->orWhereNotNull('visit_out_lat')
+                    ->orWhereNotNull('visit_out_lng')
                     ->orWhereNotNull('visit_out_ip');
             })
-            ->get();
+            ->chunkById(200, function ($visits) use ($disk): void {
+                foreach ($visits as $visit) {
+                    $updates = [
+                        'visit_in_lat' => null,
+                        'visit_in_lng' => null,
+                        'visit_in_ip' => null,
+                        'visit_out_lat' => null,
+                        'visit_out_lng' => null,
+                        'visit_out_ip' => null,
+                    ];
 
-        foreach ($visits as $visit) {
-            if ($visit->visit_in_photo_url !== null) {
-                $disk->delete($visit->visit_in_photo_url);
-            }
-            $visit->update([
-                'visit_in_photo_url' => null,
-                'visit_in_lat' => null,
-                'visit_in_lng' => null,
-                'visit_in_ip' => null,
-                'visit_out_lat' => null,
-                'visit_out_lng' => null,
-                'visit_out_ip' => null,
-            ]);
-        }
+                    if ($visit->visit_in_photo_url !== null) {
+                        if ($disk->delete($visit->visit_in_photo_url) || ! $disk->exists($visit->visit_in_photo_url)) {
+                            $updates['visit_in_photo_url'] = null;
+                        } else {
+                            $this->warn("Gagal menghapus foto visit-in #{$visit->id}: {$visit->visit_in_photo_url}");
+                        }
+                    }
 
-        $leaves = LeaveRequest::query()
+                    $visit->update($updates);
+                }
+            });
+
+        LeaveRequest::query()
             ->where('created_at', '<', $cutoff)
             ->whereNotNull('attachment_path')
-            ->get();
+            ->chunkById(200, function ($leaves) use ($disk): void {
+                foreach ($leaves as $leave) {
+                    $path = $leave->attachment_path;
+                    if ($path === null) {
+                        continue;
+                    }
 
-        foreach ($leaves as $leave) {
-            if ($leave->attachment_path !== null) {
-                $disk->delete($leave->attachment_path);
-            }
-            $leave->update(['attachment_path' => null]);
-        }
+                    if ($disk->delete($path) || ! $disk->exists($path)) {
+                        $leave->update(['attachment_path' => null]);
+                    } else {
+                        $this->warn("Gagal menghapus lampiran pengajuan #{$leave->id}: {$path}");
+                    }
+                }
+            });
 
-        $inactiveUsers = User::query()
+        User::query()
             ->where('is_active', false)
             ->whereNotNull('deactivated_at')
             ->where('deactivated_at', '<', $cutoff)
             ->whereNotNull('reference_photo_url')
-            ->get();
+            ->chunkById(200, function ($inactiveUsers) use ($disk): void {
+                foreach ($inactiveUsers as $user) {
+                    $path = $user->reference_photo_url;
+                    if ($path === null) {
+                        continue;
+                    }
 
-        foreach ($inactiveUsers as $user) {
-            $path = $user->reference_photo_url;
-            if ($path === null) {
-                continue;
-            }
-
-            $deleted = $disk->delete($path);
-            if ($deleted || ! $disk->exists($path)) {
-                $user->update(['reference_photo_url' => null]);
-            } else {
-                $this->warn("Gagal menghapus foto referensi user #{$user->id}: {$path}");
-            }
-        }
+                    $deleted = $disk->delete($path);
+                    if ($deleted || ! $disk->exists($path)) {
+                        $user->update(['reference_photo_url' => null]);
+                    } else {
+                        $this->warn("Gagal menghapus foto referensi user #{$user->id}: {$path}");
+                    }
+                }
+            });
 
         $this->info('Retention cleanup completed.');
 

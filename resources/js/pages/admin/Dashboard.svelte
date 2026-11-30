@@ -194,7 +194,7 @@
     async function refreshAdminGps() {
         gpsLoading = true;
         try {
-            gpsState = await requestFreshGps(100);
+            gpsState = await requestFreshGps(100, { issueToken: false });
         } finally {
             gpsLoading = false;
         }
@@ -686,7 +686,7 @@
             <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
                 Dashboard Kehadiran HR
             </h1>
-            <div class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-stone-200">
+            <div class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-stone-200">
                 <span>Periode: {selectedDate}</span>
                 <span class="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 text-[11px] text-white">
                     <MapPin class="size-3" />
@@ -774,7 +774,7 @@
                         Persetujuan Cuti/Izin
                     </span>
                     <span
-                        class="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold {pendingLeaveCount > 0
+                        class="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums {pendingLeaveCount > 0
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-stone-100 text-stone-600'}"
                     >
@@ -790,7 +790,7 @@
                         Data Master &amp; Toko Baru
                     </span>
                     <span
-                        class="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold {pendingNooCount > 0
+                        class="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums {pendingNooCount > 0
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-stone-100 text-stone-600'}"
                     >
@@ -996,11 +996,11 @@
                                     />
                                     <div>
                                         <p class="text-[13px] font-medium text-stone-900">
-                                            <span class="font-mono text-xs text-stone-600">
+                                            <span class="font-mono text-xs tabular-nums text-stone-600">
                                                 {item.nik}
                                             </span>
                                             {item.name}
-                                            <span class="ml-1 font-mono text-xs text-stone-500">
+                                            <span class="ml-1 font-mono text-xs tabular-nums text-stone-500">
                                                 ({item.date})
                                             </span>
                                         </p>
@@ -1054,7 +1054,7 @@
                         {#each filteredRecap as row (row.user_id)}
                             <tr class="hover:bg-stone-50">
                                 <td class="sticky left-0 bg-white px-2.5 py-1.5 whitespace-nowrap">
-                                    <span class="font-mono text-xs text-stone-500">
+                                    <span class="font-mono text-xs tabular-nums text-stone-500">
                                         {row.nik}
                                     </span>
                                     <span class="ml-1 font-medium text-stone-900">
@@ -1069,7 +1069,7 @@
                                 <td class="px-2.5 py-1.5 text-xs text-stone-600">
                                     {row.branch}
                                 </td>
-                                <td class="px-2.5 py-1.5 font-mono text-xs">
+                                <td class="px-2.5 py-1.5 font-mono text-xs tabular-nums">
                                     {row.shift}
                                 </td>
                                 <td class="px-2.5 py-1.5 font-mono tabular-nums">
@@ -1139,11 +1139,11 @@
                             {#each salesVisits as v (v.id)}
                                 <tr class="hover:bg-stone-50">
                                     <td class="px-2.5 py-1.5 whitespace-nowrap">
-                                        <span class="font-mono text-xs text-stone-500">{v.nik}</span>
+                                        <span class="font-mono text-xs tabular-nums text-stone-500">{v.nik}</span>
                                         <span class="ml-1 font-medium">{v.name}</span>
                                     </td>
                                     <td class="px-2.5 py-1.5 text-xs">
-                                        <span class="font-mono text-stone-500">{v.outlet_code}</span>
+                                        <span class="font-mono tabular-nums text-stone-500">{v.outlet_code}</span>
                                         {v.outlet_name}
                                     </td>
                                     <td class="px-2.5 py-1.5 font-mono text-xs tabular-nums">
@@ -1292,17 +1292,17 @@
                         <tbody class="divide-y divide-stone-200 text-xs text-stone-800">
                             {#each recentManualEntries as entry (entry.id)}
                                 <tr class="hover:bg-stone-50">
-                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] text-stone-600">
+                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-stone-600">
                                         {entry.date}
                                     </td>
                                     <td class="whitespace-nowrap px-2.5 py-1.5">
-                                        <span class="font-mono text-[11px] text-stone-500">{entry.actor_nik}</span>
+                                        <span class="font-mono text-[11px] tabular-nums text-stone-500">{entry.actor_nik}</span>
                                         <span class="ml-1 font-medium">{entry.actor_name}</span>
                                     </td>
                                     <td class="whitespace-nowrap px-2.5 py-1.5 font-medium">
                                         {entry.target_name}
                                     </td>
-                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] text-stone-600">
+                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-stone-600">
                                         {entry.entity} #{entry.record_id}
                                     </td>
                                     <td class="max-w-sm truncate px-2.5 py-1.5 text-stone-600">
@@ -1331,7 +1331,7 @@
             <div class="mb-3 flex items-center justify-between border-b border-stone-200 pb-2">
                 <div>
                     <h3 class="text-sm font-semibold text-stone-900">
-                        Verifikasi: <span class="font-mono">{activeReview.nik}</span>
+                        Verifikasi: <span class="font-mono tabular-nums">{activeReview.nik}</span>
                         {activeReview.name}
                     </h3>
                     <p class="text-xs text-stone-500">
@@ -1388,7 +1388,7 @@
                     </div>
 
                     <div class="rounded-md border border-stone-200 bg-stone-50 p-2.5 text-xs">
-                        <p class="font-mono text-stone-700">
+                        <p class="font-mono tabular-nums text-stone-700">
                             Akurasi: {activeReview.accuracy_m ?? '-'}m | Radius: {activeReview.radius_m}m
                         </p>
                         <p class="mt-1 text-stone-700">
@@ -1411,7 +1411,7 @@
                         <div class="rounded-md border border-blue-300 bg-blue-50 p-2.5 text-xs text-blue-900">
                             <p class="font-semibold">Info Dinas Luar ({verificationLabel(activeReview.dinas_info.status)})</p>
                             <p class="mt-0.5">Tujuan: {activeReview.dinas_info.destination_location}</p>
-                            <p class="font-mono text-[11px]">
+                            <p class="font-mono text-[11px] tabular-nums">
                                 Jam Mulai Terjadwal: {activeReview.dinas_info.scheduled_start_time ?? '-'}
                             </p>
                         </div>
@@ -1420,7 +1420,7 @@
                     {#if activeReview.shared_device_peers && activeReview.shared_device_peers.length > 0}
                         <div class="rounded-md border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-900">
                             <p class="font-semibold">Akun lain di perangkat yang sama</p>
-                            <ul class="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[11px]">
+                            <ul class="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[11px] tabular-nums">
                                 {#each activeReview.shared_device_peers as peer (`${peer.nik}-${peer.time ?? ''}`)}
                                     <li>
                                         {peer.nik} - {peer.name} ({peer.time ?? '-'})
@@ -1458,15 +1458,17 @@
 
                 <!-- Right Panel: Leaflet Map -->
                 <div>
-                    <VerificationMap
-                        targetLat={activeReview.target_lat}
-                        targetLng={activeReview.target_lng}
-                        radiusM={activeReview.radius_m}
-                        userLat={activeReview.user_lat}
-                        userLng={activeReview.user_lng}
-                        accuracyM={activeReview.accuracy_m}
-                        label={activeReview.location_name}
-                    />
+                    {#key `${activeReview.kind}-${activeReview.id}-${activeReview.phase}-${activeReview.target_lat}-${activeReview.target_lng}-${activeReview.user_lat ?? 'null'}-${activeReview.user_lng ?? 'null'}`}
+                        <VerificationMap
+                            targetLat={activeReview.target_lat}
+                            targetLng={activeReview.target_lng}
+                            radiusM={activeReview.radius_m}
+                            userLat={activeReview.user_lat}
+                            userLng={activeReview.user_lng}
+                            accuracyM={activeReview.accuracy_m}
+                            label={activeReview.location_name}
+                        />
+                    {/key}
                 </div>
             </div>
 
@@ -1527,7 +1529,7 @@
                 Ubah Status Jadi Disetujui
             </h3>
             <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono">{correctTarget.nik}</span> {correctTarget.name} ·
+                <span class="font-mono tabular-nums">{correctTarget.nik}</span> {correctTarget.name} ·
                 Fase <span class="font-semibold">{phaseLabel(correctTarget.rejected_phase ?? '')}</span> ({selectedDate})
             </p>
             <div class="mt-3 grid grid-cols-2 gap-2">
@@ -1596,7 +1598,7 @@
                 Ubah Status Kunjungan Jadi Disetujui
             </h3>
             <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono">{correctVisitTarget.nik}</span> {correctVisitTarget.name} ·
+                <span class="font-mono tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name} ·
                 {correctVisitTarget.outlet_name} ({selectedDate})
             </p>
             <label class="mt-3 block text-xs font-medium text-stone-700">

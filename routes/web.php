@@ -71,12 +71,12 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('attendance/{attendanceLog}/correct', [HrDashboardController::class, 'correctAttendanceStatus'])->name('attendance.correct');
         Route::post('visits/{salesVisit}/review', [HrDashboardController::class, 'reviewVisit'])->name('visits.review');
         Route::post('visits/{salesVisit}/correct', [HrDashboardController::class, 'correctVisitStatus'])->name('visits.correct');
-        Route::post('reviews/bulk-approve', [HrDashboardController::class, 'bulkApprove'])->name('reviews.bulk-approve');
+        Route::post('reviews/bulk-approve', [HrDashboardController::class, 'bulkApprove'])->middleware('throttle:20,1')->name('reviews.bulk-approve');
         Route::post('attendance/manual', [HrDashboardController::class, 'storeManualAttendance'])->name('attendance.manual');
 
-        Route::get('exports/talenta-office', [ExportController::class, 'talentaOffice'])->name('exports.talenta-office');
-        Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->name('exports.sales-visits');
-        Route::get('exports/audit', [ExportController::class, 'auditInternal'])->name('exports.audit');
+        Route::get('exports/talenta-office', [ExportController::class, 'talentaOffice'])->middleware('throttle:10,1')->name('exports.talenta-office');
+        Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:10,1')->name('exports.sales-visits');
+        Route::get('exports/audit', [ExportController::class, 'auditInternal'])->middleware('throttle:10,1')->name('exports.audit');
 
         Route::get('leaves', [LeaveApprovalController::class, 'index'])->name('leaves.index');
         Route::post('leaves/{leaveRequest}/approve', [LeaveApprovalController::class, 'approve'])->name('leaves.approve');
@@ -86,10 +86,10 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
         Route::post('users', [MasterDataController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [MasterDataController::class, 'updateUser'])->name('users.update');
-        Route::post('users/{user}/reset-password', [MasterDataController::class, 'resetPassword'])->name('users.reset-password');
+        Route::post('users/{user}/reset-password', [MasterDataController::class, 'resetPassword'])->middleware('throttle:20,1')->name('users.reset-password');
         Route::post('users/{user}/unlock', [MasterDataController::class, 'unlockUser'])->name('users.unlock');
         Route::post('users/{user}/leave-balance', [MasterDataController::class, 'adjustLeaveBalance'])->name('users.leave-balance');
-        Route::post('users/leave-balances/import', [MasterDataController::class, 'importLeaveBalancesCsv'])->name('users.leave-balances.import');
+        Route::post('users/leave-balances/import', [MasterDataController::class, 'importLeaveBalancesCsv'])->middleware('throttle:10,1')->name('users.leave-balances.import');
         Route::post('users/{user}/schedule-override', [MasterDataController::class, 'overrideSchedule'])->name('users.schedule-override');
         Route::post('users/{user}/schedule-override/cancel', [MasterDataController::class, 'cancelScheduleOverride'])->name('users.schedule-override.cancel');
 
@@ -99,7 +99,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
         Route::post('locations', [MasterDataController::class, 'storeLocation'])->name('locations.store');
         Route::patch('locations/{location}', [MasterDataController::class, 'updateLocation'])->name('locations.update');
-        Route::post('locations/outlets/import', [MasterDataController::class, 'importOutletsCsv'])->name('locations.outlets.import');
+        Route::post('locations/outlets/import', [MasterDataController::class, 'importOutletsCsv'])->middleware('throttle:10,1')->name('locations.outlets.import');
         Route::post('locations/{location}/verify-noo', [MasterDataController::class, 'verifyNooOutlet'])->name('locations.verify-noo');
         Route::post('locations/{location}/deactivate', [MasterDataController::class, 'deactivateLocation'])->name('locations.deactivate');
 
@@ -121,8 +121,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
     Route::get('admin/audit-logs', [MasterDataController::class, 'auditLogsIndex'])->name('admin.audit-logs.index');
 
-    Route::post('api/tokens/gps', [TokenController::class, 'issueGps'])->name('tokens.gps');
-    Route::post('api/tokens/camera', [TokenController::class, 'issueCamera'])->name('tokens.camera');
+    Route::post('api/tokens/gps', [TokenController::class, 'issueGps'])->middleware('throttle:30,1')->name('tokens.gps');
+    Route::post('api/tokens/camera', [TokenController::class, 'issueCamera'])->middleware('throttle:30,1')->name('tokens.camera');
 });
 
 Route::middleware(['auth', 'active', 'signed'])

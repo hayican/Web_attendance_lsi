@@ -14,16 +14,16 @@ class GenerateShiftSchedulesCommand extends Command
 
     public function handle(ShiftScheduleGeneratorService $generator): int
     {
-        $users = User::query()
-            ->with('officeLocation')
+        $total = 0;
+        User::query()
+            ->with(['officeLocation', 'defaultShiftPattern'])
             ->where('is_active', true)
             ->whereNotNull('default_shift_pattern_id')
-            ->get();
-
-        $total = 0;
-        foreach ($users as $user) {
-            $total += $generator->generateForUser($user);
-        }
+            ->chunkById(100, function ($users) use ($generator, &$total): void {
+                foreach ($users as $user) {
+                    $total += $generator->generateForUser($user);
+                }
+            });
 
         $this->info("Generated/updated {$total} schedule rows.");
 

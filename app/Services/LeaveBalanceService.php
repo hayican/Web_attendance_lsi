@@ -11,9 +11,13 @@ use App\Enums\UserRole;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
+use App\Models\Location;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class LeaveBalanceService
 {
@@ -69,8 +73,15 @@ class LeaveBalanceService
         ];
     }
 
-    public function ensureBalanceForYear(User $user, int $year, ?CarbonImmutable $asOf = null): LeaveBalance
-    {
+    /**
+     * @param  Collection<int, Holiday>|null  $collectiveHolidays
+     */
+    public function ensureBalanceForYear(
+        User $user,
+        int $year,
+        ?CarbonImmutable $asOf = null,
+        ?Collection $collectiveHolidays = null,
+    ): LeaveBalance {
         $existing = LeaveBalance::query()
             ->where('user_id', $user->id)
             ->where('year', $year)
@@ -78,7 +89,7 @@ class LeaveBalanceService
 
         $quota = $this->calculateAnnualQuotaAndProration($user, $year, $asOf);
         $collectiveDeduction = $quota['base_quota'] > 0.0
-            ? $this->countCollectiveLeaveForUser($user, $year)
+            ? $this->countCollectiveLeaveForUser($user, $year, $collectiveHolidays)
             : 0.0;
 
         if ($existing !== null) {
@@ -91,24 +102,46 @@ class LeaveBalanceService
             return $existing;
         }
 
-        return LeaveBalance::query()->create([
-            'user_id' => $user->id,
-            'year' => $year,
-            'base_quota' => $quota['base_quota'],
-            'prorated_deduction' => $quota['prorated_deduction'],
-            'collective_leave_deduction' => $collectiveDeduction,
-            'used_days' => 0.0,
-            'pending_days' => 0.0,
-            'adjustment_days' => 0.0,
-        ]);
+        try {
+            return LeaveBalance::query()->create([
+                'user_id' => $user->id,
+                'year' => $year,
+                'base_quota' => $quota['base_quota'],
+                'prorated_deduction' => $quota['prorated_deduction'],
+                'collective_leave_deduction' => $collectiveDeduction,
+                'used_days' => 0.0,
+                'pending_days' => 0.0,
+                'adjustment_days' => 0.0,
+            ]);
+        } catch (QueryException $e) {
+            if ((string) $e->getCode() !== '23000') {
+                throw $e;
+            }
+
+            $balance = LeaveBalance::query()
+                ->where('user_id', $user->id)
+                ->where('year', $year)
+                ->firstOrFail();
+
+            $balance->update([
+                'base_quota' => $quota['base_quota'],
+                'prorated_deduction' => $quota['prorated_deduction'],
+                'collective_leave_deduction' => $collectiveDeduction,
+            ]);
+
+            return $balance;
+        }
     }
 
-    public function countCollectiveLeaveForUser(User $user, int $year): float
+    /**
+     * @param  Collection<int, Holiday>|null  $collectiveHolidays
+     */
+    public function countCollectiveLeaveForUser(User $user, int $year, ?Collection $collectiveHolidays = null): float
     {
         $joinDate = CarbonImmutable::parse($user->join_date->toDateString());
         $oneYearDate = $this->oneYearAnniversary($joinDate);
 
-        $holidays = Holiday::query()
+        $holidays = $collectiveHolidays ?? Holiday::query()
             ->where('holiday_type', HolidayType::COLLECTIVE_LEAVE)
             ->whereYear('holiday_date', $year)
             ->get();
@@ -134,16 +167,26 @@ class LeaveBalanceService
         $users = $only !== null
             ? User::query()->whereKey($only->id)->get()
             : User::query()->where('is_active', true)->get();
+
+        $collectiveHolidays = Holiday::query()
+            ->where('holiday_type', HolidayType::COLLECTIVE_LEAVE)
+            ->whereYear('holiday_date', $year)
+            ->get();
+
+        $balancesByUser = LeaveBalance::query()
+            ->where('year', $year)
+            ->whereIn('user_id', $users->pluck('id'))
+            ->get()
+            ->keyBy('user_id');
+
         $changes = [];
 
         foreach ($users as $user) {
-            $balance = LeaveBalance::query()
-                ->where('user_id', $user->id)
-                ->where('year', $year)
-                ->first();
+            /** @var LeaveBalance|null $balance */
+            $balance = $balancesByUser->get($user->id);
 
             if ($balance === null) {
-                $created = $this->ensureBalanceForYear($user, $year, $asOf);
+                $created = $this->ensureBalanceForYear($user, $year, $asOf, $collectiveHolidays);
                 if ((float) $created->collective_leave_deduction > 0.0) {
                     $changes[] = [
                         'balance' => $created,
@@ -157,7 +200,7 @@ class LeaveBalanceService
 
             $oldDeduction = (float) $balance->collective_leave_deduction;
             $newDeduction = ($asOf === null || $this->isEligibleForAnnualLeave($user, $asOf))
-                ? $this->countCollectiveLeaveForUser($user, $year)
+                ? $this->countCollectiveLeaveForUser($user, $year, $collectiveHolidays)
                 : 0.0;
 
             if ($oldDeduction !== $newDeduction) {
@@ -190,14 +233,14 @@ class LeaveBalanceService
         string $date,
         bool $isHoliday,
         ?UserShiftSchedule $schedule,
+        ?Location $location = null,
     ): bool {
         if ($isHoliday) {
             return false;
         }
 
         $dayIso = CarbonImmutable::parse($date)->dayOfWeekIso;
-        $workDays = $user->officeLocation->work_days;
-
+        $workDays = ($location ?? $user->officeLocation)->work_days;
         if ($user->role === UserRole::EMPLOYEE_SALES) {
             $manualDayOff = $schedule !== null
                 && $schedule->is_day_off
@@ -218,63 +261,95 @@ class LeaveBalanceService
      */
     public function recalculateLeaveRequestDays(string $fromDate, ?int $onlyUserId = null): array
     {
-        $requests = LeaveRequest::query()
-            ->with(['user.officeLocation', 'days'])
+        $requestIds = LeaveRequest::query()
             ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
             ->whereDate('end_date', '>=', $fromDate)
             ->when($onlyUserId !== null, fn ($q) => $q->where('user_id', $onlyUserId))
-            ->get();
+            ->pluck('id');
 
         $changedIds = [];
 
-        foreach ($requests as $leaveRequest) {
-            $user = $leaveRequest->user;
-            $changed = false;
+        foreach ($requestIds as $requestId) {
+            $didChange = DB::transaction(function () use ($requestId, $fromDate): bool {
+                $leaveRequest = LeaveRequest::query()
+                    ->with('user.officeLocation')
+                    ->whereKey($requestId)
+                    ->lockForUpdate()
+                    ->first();
 
-            foreach ($leaveRequest->days as $day) {
-                if (! in_array($day->status, [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED], true)) {
-                    continue;
+                if ($leaveRequest === null || ! in_array($leaveRequest->status, [LeaveStatus::PENDING, LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED], true)) {
+                    return false;
                 }
 
-                $dateStr = $day->leave_date->toDateString();
-                if ($dateStr < $fromDate) {
-                    continue;
-                }
+                $user = $leaveRequest->user;
+                $days = $leaveRequest->days()->lockForUpdate()->get();
+                $changed = false;
 
-                $newVal = $this->isEffectiveWorkDay($user, $dateStr) ? 1.0 : 0.0;
-                $oldVal = (float) $day->day_value;
+                foreach ($days as $day) {
+                    if (! in_array($day->status, [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED], true)) {
+                        continue;
+                    }
 
-                if ($newVal !== $oldVal) {
-                    $delta = $newVal - $oldVal;
-                    $day->update(['day_value' => $newVal]);
-                    $changed = true;
+                    $dateStr = $day->leave_date->toDateString();
+                    if ($dateStr < $fromDate) {
+                        continue;
+                    }
 
-                    if ($leaveRequest->type === LeaveType::CUTI) {
-                        $balance = $this->ensureBalanceForYear($user, (int) $day->leave_date->year);
-                        if ($day->status === LeaveDayStatus::PENDING) {
-                            $balance->update(['pending_days' => max(0.0, (float) $balance->pending_days + $delta)]);
-                        } else {
-                            $balance->update(['used_days' => max(0.0, (float) $balance->used_days + $delta)]);
+                    $newVal = $this->isEffectiveWorkDay($user, $dateStr) ? 1.0 : 0.0;
+                    $oldVal = (float) $day->day_value;
+
+                    if ($newVal !== $oldVal) {
+                        $delta = $newVal - $oldVal;
+                        $day->update(['day_value' => $newVal]);
+                        $changed = true;
+
+                        if ($leaveRequest->type === LeaveType::CUTI) {
+                            $year = (int) $day->leave_date->year;
+                            $balance = LeaveBalance::query()
+                                ->where('user_id', $user->id)
+                                ->where('year', $year)
+                                ->lockForUpdate()
+                                ->first();
+
+                            if ($balance === null) {
+                                $this->ensureBalanceForYear($user, $year);
+                                $balance = LeaveBalance::query()
+                                    ->where('user_id', $user->id)
+                                    ->where('year', $year)
+                                    ->lockForUpdate()
+                                    ->firstOrFail();
+                            }
+
+                            if ($day->status === LeaveDayStatus::PENDING) {
+                                $balance->update(['pending_days' => max(0.0, (float) $balance->pending_days + $delta)]);
+                            } else {
+                                $balance->update(['used_days' => max(0.0, (float) $balance->used_days + $delta)]);
+                            }
                         }
                     }
                 }
-            }
 
-            if ($changed) {
-                $newTotal = (float) $leaveRequest->days()
-                    ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-                    ->sum('day_value');
-
-                $updates = ['total_days' => $newTotal];
-                if ($newTotal <= 0.0) {
-                    $updates['status'] = LeaveStatus::CANCELLED;
-                    $leaveRequest->days()
+                if ($changed) {
+                    $newTotal = (float) $leaveRequest->days()
                         ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-                        ->update(['status' => LeaveDayStatus::CANCELLED]);
+                        ->sum('day_value');
+
+                    $updates = ['total_days' => $newTotal];
+                    if ($newTotal <= 0.0) {
+                        $updates['status'] = LeaveStatus::CANCELLED;
+                        $leaveRequest->days()
+                            ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                            ->update(['status' => LeaveDayStatus::CANCELLED]);
+                    }
+
+                    $leaveRequest->update($updates);
                 }
 
-                $leaveRequest->update($updates);
-                $changedIds[] = $leaveRequest->id;
+                return $changed;
+            });
+
+            if ($didChange) {
+                $changedIds[] = (int) $requestId;
             }
         }
 

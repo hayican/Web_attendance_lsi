@@ -16,6 +16,7 @@ use App\Models\Location;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
 use App\Models\User;
+use App\Services\AntiFraudService;
 use App\Services\TokenGuardService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
@@ -720,8 +721,8 @@ test('close-missed command skips rejected clock-out rows and uses 23:59 deadline
     expect($rejectedClockOutLog->fresh()->clock_out_status)->toBe(VerificationStatus::REJECTED)
         ->and($holidayLog->fresh()->clock_out_status)->toBeNull();
 
-    // At 23:59 local time, holidayLog must close as MISSED_CLOCK_OUT
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 23:59:00', 'Asia/Jakarta'));
+    // At 23:59:59 local time, holidayLog must close as MISSED_CLOCK_OUT
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 23:59:59', 'Asia/Jakarta'));
     $this->artisan('attendance:close-missed')->assertSuccessful();
 
     expect($holidayLog->fresh()->clock_out_status)->toBe(VerificationStatus::PENDING_REVIEW)
@@ -838,7 +839,7 @@ test('failed clock-in with invalid photo does not retroactively mutate first use
     CarbonImmutable::setTestNow();
 });
 
-test('office clock-in inside radius keeps notes optional even with poor accuracy or day off', function () {
+test('office clock-in inside radius requires notes for UNCERTAIN_ACCURACY, LOW_ACCURACY, and OFF_DAY_ATTENDANCE', function () {
     Storage::fake('local');
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 08:05:00', 'Asia/Jakarta'));
 
@@ -847,7 +848,20 @@ test('office clock-in inside radius keeps notes optional even with poor accuracy
     $gps1 = $tokens->issueGpsSessionToken($user1->id);
     $cam1 = $tokens->issueCameraToken($user1->id);
 
-    // 1. Inside radius (d <= R) + accuracy_m = 120 without notes -> 201, PENDING_REVIEW, LOW_ACCURACY
+    // 1a. Inside radius (d <= R) + accuracy_m = 120 (> 100m -> LOW_ACCURACY) without notes -> 422
+    $this->actingAs($user1)
+        ->postJson('/attendance/office/clock-in', [
+            'idempotency_key' => (string) Str::uuid(),
+            'lat' => (float) $location1->latitude,
+            'lng' => (float) $location1->longitude,
+            'accuracy_m' => 120,
+            'gps_session_token' => $gps1['token'],
+            'camera_token' => $cam1['token'],
+            'photo' => UploadedFile::fake()->image('selfie1.jpg', 320, 240),
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('notes');
+
+    // 1b. With >= 10 char notes -> 201, PENDING_REVIEW, LOW_ACCURACY
     $res1 = $this->actingAs($user1)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
@@ -857,12 +871,30 @@ test('office clock-in inside radius keeps notes optional even with poor accuracy
             'gps_session_token' => $gps1['token'],
             'camera_token' => $cam1['token'],
             'photo' => UploadedFile::fake()->image('selfie1.jpg', 320, 240),
+            'notes' => 'Sinyal GPS di lantai basement kurang akurat',
         ])->assertCreated()
         ->assertJsonPath('attendance.clock_in_status', VerificationStatus::PENDING_REVIEW->value);
 
-    expect($res1->json('attendance.clock_in_anomaly_flags'))->toContain('UNCERTAIN_ACCURACY');
+    expect($res1->json('attendance.clock_in_anomaly_flags'))->toContain('LOW_ACCURACY');
 
-    // 2. Inside radius (d <= R) on holiday/day off without notes -> 201, PENDING_REVIEW, OFF_DAY_ATTENDANCE
+    // 2. Inside radius (d <= R=50) + accuracy_m = 80 (UNCERTAIN_ACCURACY) without notes -> 422
+    [$userUncertain, $locationUncertain] = setupOfficeUser();
+    $gpsU = $tokens->issueGpsSessionToken($userUncertain->id);
+    $camU = $tokens->issueCameraToken($userUncertain->id);
+
+    $this->actingAs($userUncertain)
+        ->postJson('/attendance/office/clock-in', [
+            'idempotency_key' => (string) Str::uuid(),
+            'lat' => (float) $locationUncertain->latitude,
+            'lng' => (float) $locationUncertain->longitude,
+            'accuracy_m' => 80,
+            'gps_session_token' => $gpsU['token'],
+            'camera_token' => $camU['token'],
+            'photo' => UploadedFile::fake()->image('selfie_u.jpg', 320, 240),
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('notes');
+
+    // 3. Inside radius (d <= R) on holiday/day off (OFF_DAY_ATTENDANCE) without notes -> 422, with notes -> 201
     [$user2, $location2] = setupOfficeUser();
     Holiday::query()->create([
         'holiday_date' => '2026-11-23',
@@ -873,6 +905,18 @@ test('office clock-in inside radius keeps notes optional even with poor accuracy
     $gps2 = $tokens->issueGpsSessionToken($user2->id);
     $cam2 = $tokens->issueCameraToken($user2->id);
 
+    $this->actingAs($user2)
+        ->postJson('/attendance/office/clock-in', [
+            'idempotency_key' => (string) Str::uuid(),
+            'lat' => (float) $location2->latitude,
+            'lng' => (float) $location2->longitude,
+            'accuracy_m' => 10,
+            'gps_session_token' => $gps2['token'],
+            'camera_token' => $cam2['token'],
+            'photo' => UploadedFile::fake()->image('selfie2.jpg', 320, 240),
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('notes');
+
     $res2 = $this->actingAs($user2)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
@@ -882,12 +926,13 @@ test('office clock-in inside radius keeps notes optional even with poor accuracy
             'gps_session_token' => $gps2['token'],
             'camera_token' => $cam2['token'],
             'photo' => UploadedFile::fake()->image('selfie2.jpg', 320, 240),
+            'notes' => 'Lembur hari libur atas instruksi manajer',
         ])->assertCreated()
         ->assertJsonPath('attendance.clock_in_status', VerificationStatus::PENDING_REVIEW->value);
 
     expect($res2->json('attendance.clock_in_anomaly_flags'))->toContain('OFF_DAY_ATTENDANCE');
 
-    // 3. Outside radius (R < d <= 200m, ~78m with R=50m) without notes -> 422 on notes
+    // 4. Outside radius (R < d <= 200m, ~78m with R=50m) without notes -> 422 on notes
     [$user3, $location3] = setupOfficeUser();
     $gps3 = $tokens->issueGpsSessionToken($user3->id);
     $cam3 = $tokens->issueCameraToken($user3->id);
@@ -905,4 +950,38 @@ test('office clock-in inside radius keeps notes optional even with poor accuracy
         ->assertJsonValidationErrors('notes');
 
     CarbonImmutable::setTestNow();
+});
+
+test('AntiFraudService detects IMPOSSIBLE_TRAVEL across midnight boundary', function () {
+    [$user, $location] = setupOfficeUser();
+
+    $clockInUtc = CarbonImmutable::parse('2026-11-23 23:55:00', 'Asia/Jakarta')->utc();
+    AttendanceLog::query()->create([
+        'user_id' => $user->id,
+        'location_id' => $location->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => $clockInUtc,
+        'clock_in_lat' => -6.2000000,
+        'clock_in_lng' => 106.8166667,
+        'clock_in_accuracy_m' => 10.0,
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $nextDayUtc = CarbonImmutable::parse('2026-11-24 00:05:00', 'Asia/Jakarta')->utc();
+    $result = app(AntiFraudService::class)->evaluate(
+        userId: $user->id,
+        localDate: '2026-11-24',
+        lat: -6.9175000,
+        lng: 107.6191000,
+        accuracyM: 10.0,
+        nowUtc: $nextDayUtc,
+        deviceId: '',
+        isInsideRadius: false,
+        isStaleTimestamp: false,
+    );
+
+    expect($result['flags'])->toContain('IMPOSSIBLE_TRAVEL');
 });

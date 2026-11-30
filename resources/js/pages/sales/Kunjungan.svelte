@@ -1191,7 +1191,7 @@
                             <span class={statusMeta.className}>{statusMeta.label}</span>
                             <span class={verifMeta.className}>{verifMeta.label}</span>
                             {#if visit.source === 'MANUAL_HR'}
-                                <span class="{badgeBase} {toneNeutral}">Input Manual HR</span>
+                                <span class="{badgeBase} {toneInfo}">Input Manual HR</span>
                             {/if}
                         </div>
                         <p class="mt-1 text-xs font-medium text-stone-800">{visit.outlet_name}</p>
@@ -1426,7 +1426,7 @@
                             <span class="font-normal text-stone-500">(kamera langsung)</span>
                         </p>
                         {#if capturedPhoto !== null}
-                            <span class="text-[11px] font-medium text-green-700">
+                            <span class="font-mono text-[11px] font-medium tabular-nums text-green-700">
                                 Siap · {Math.round(capturedPhoto.blob.size / 1024)} KB
                             </span>
                         {/if}

@@ -8,6 +8,7 @@
     import Plus from '@lucide/svelte/icons/plus';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
+    import { Dialog, DialogContent } from '@/components/ui/dialog';
     import { Input } from '@/components/ui/input';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { readXsrfToken } from '@/lib/gpsClient';
@@ -183,6 +184,7 @@
     let fileInput = $state<HTMLInputElement | null>(null);
     let submitting = $state(false);
     let cancellingId = $state<number | null>(null);
+    let cancelTarget = $state<LeaveRequestItem | null>(null);
     let formError = $state<string | null>(null);
     let pageFeedback = $state<{
         type: 'success' | 'error';
@@ -465,16 +467,17 @@
         }
     }
 
-    async function cancelRequest(id: number) {
-        if (!window.confirm('Batalkan pengajuan ini?')) {
+    async function confirmCancelRequest() {
+        if (cancelTarget === null || cancellingId !== null) {
             return;
         }
 
-        cancellingId = id;
+        const targetId = cancelTarget.id;
+        cancellingId = targetId;
         pageFeedback = null;
 
         try {
-            const res = await fetch(`/leave/${id}/cancel`, {
+            const res = await fetch(`/leave/${targetId}/cancel`, {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: {
@@ -497,15 +500,18 @@
                         data.message ??
                         'Gagal membatalkan pengajuan.',
                 };
+                cancelTarget = null;
                 return;
             }
 
+            cancelTarget = null;
             pageFeedback = {
                 type: 'success',
                 message: 'Pengajuan berhasil dibatalkan.',
             };
             router.reload();
         } catch {
+            cancelTarget = null;
             pageFeedback = {
                 type: 'error',
                 message: 'Koneksi bermasalah. Silakan coba lagi.',
@@ -577,7 +583,7 @@
                     Saldo Cuti Tahunan {balance.year}
                 </p>
                 <p
-                    class="mt-0.5 text-2xl font-bold tabular-nums {balance.available_balance <
+                    class="mt-0.5 font-mono text-2xl font-bold tabular-nums {balance.available_balance <
                     0
                         ? 'text-red-600'
                         : 'text-stone-900'}"
@@ -598,13 +604,13 @@
         <div class="mt-3 grid grid-cols-4 gap-1.5 text-center">
             <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
                 <p class="text-[10px] text-stone-500">Jatah</p>
-                <p class="font-mono text-sm font-semibold text-stone-900">
+                <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
                     {formatDays(balance.base_quota)}
                 </p>
             </div>
             <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
                 <p class="text-[10px] text-stone-500">Terpakai</p>
-                <p class="font-mono text-sm font-semibold text-stone-900">
+                <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
                     {formatDays(
                         balance.used_days +
                             balance.collective_leave_deduction,
@@ -613,14 +619,14 @@
             </div>
             <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
                 <p class="text-[10px] text-stone-500">Menunggu</p>
-                <p class="font-mono text-sm font-semibold text-stone-900">
+                <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
                     {formatDays(balance.pending_days)}
                 </p>
             </div>
             <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
                 <p class="text-[10px] text-stone-500">Sisa</p>
                 <p
-                    class="font-mono text-sm font-semibold {balance.available_balance <
+                    class="font-mono text-sm font-semibold tabular-nums {balance.available_balance <
                     0
                         ? 'text-red-600'
                         : 'text-stone-900'}"
@@ -793,9 +799,11 @@
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                class="min-h-9"
-                                disabled={cancellingId === item.id}
-                                onclick={() => cancelRequest(item.id)}
+                                class={desktop ? 'h-8 px-2.5 text-xs' : 'min-h-11'}
+                                disabled={cancellingId !== null}
+                                onclick={() => {
+                                    cancelTarget = item;
+                                }}
                             >
                                 {cancellingId === item.id
                                     ? 'Membatalkan…'
@@ -884,7 +892,7 @@
             <div class="flex items-baseline justify-between gap-2">
                 <p class="text-[11px] text-stone-600">Hari kerja efektif</p>
                 <p
-                    class="font-mono text-base font-semibold text-stone-900"
+                    class="font-mono text-base font-semibold tabular-nums text-stone-900"
                 >
                     {previewTotalDays}
                     <span class="text-[10px] font-normal text-stone-500">
@@ -1104,3 +1112,64 @@
         </SheetContent>
     </Sheet>
 {/if}
+
+<Dialog
+    open={cancelTarget !== null}
+    onOpenChange={(open) => {
+        if (!open && cancellingId === null) {
+            cancelTarget = null;
+        }
+    }}
+>
+    <DialogContent class="max-w-sm border-stone-200 bg-white p-4 shadow-lg">
+        {#if cancelTarget}
+            {@const targetType = typeMeta(cancelTarget.type)}
+            <h2 class="text-sm font-semibold text-stone-900">
+                Batalkan pengajuan ini?
+            </h2>
+            <p class="mt-1 text-xs leading-snug text-stone-600">
+                Pengajuan yang dibatalkan tidak dapat dikembalikan.
+            </p>
+            <div
+                class="mt-3 rounded-md border border-stone-200 bg-stone-50 p-2.5 text-xs text-stone-700"
+            >
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class={targetType.className}>{targetType.label}</span>
+                    <span class="font-mono text-[11px] tabular-nums text-stone-600">
+                        {formatDate(cancelTarget.start_date)}
+                        {#if cancelTarget.start_date.slice(0, 10) !== cancelTarget.end_date.slice(0, 10)}
+                            – {formatDate(cancelTarget.end_date)}
+                        {/if}
+                    </span>
+                </div>
+                <p class="mt-1 font-mono text-[11px] font-medium tabular-nums text-stone-900">
+                    {formatDays(cancelTarget.total_days)} hari kerja efektif
+                </p>
+            </div>
+            <div class="mt-4 flex gap-2">
+                <Button
+                    type="button"
+                    variant="outline"
+                    class={desktop
+                        ? 'h-9 flex-1 border-stone-300 text-xs'
+                        : 'min-h-11 flex-1 border-stone-300'}
+                    disabled={cancellingId !== null}
+                    onclick={() => {
+                        cancelTarget = null;
+                    }}
+                >
+                    Kembali
+                </Button>
+                <Button
+                    type="button"
+                    variant="destructive"
+                    class={desktop ? 'h-9 flex-1 text-xs' : 'min-h-12 flex-1'}
+                    disabled={cancellingId !== null}
+                    onclick={confirmCancelRequest}
+                >
+                    {cancellingId !== null ? 'Membatalkan…' : 'Ya, Batalkan'}
+                </Button>
+            </div>
+        {/if}
+    </DialogContent>
+</Dialog>

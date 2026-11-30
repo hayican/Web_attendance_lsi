@@ -20,6 +20,21 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class ShiftPattern extends Model
 {
+    /** ISO weekday (1=Mon … 7=Sun) → the shift id configured for that day. */
+    public function shiftIdForIsoDay(int $isoDay): ?int
+    {
+        return match ($isoDay) {
+            1 => $this->mon_shift_id,
+            2 => $this->tue_shift_id,
+            3 => $this->wed_shift_id,
+            4 => $this->thu_shift_id,
+            5 => $this->fri_shift_id,
+            6 => $this->sat_shift_id,
+            7 => $this->sun_shift_id,
+            default => null,
+        };
+    }
+
     /**
      * @return array<string, string>
      */

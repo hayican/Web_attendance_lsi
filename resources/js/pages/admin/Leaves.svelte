@@ -417,7 +417,7 @@
                                 <tr class="align-top hover:bg-stone-50">
                                     <td class="px-2.5 py-2 whitespace-nowrap">
                                         <span
-                                            class="font-mono text-xs text-stone-500"
+                                            class="font-mono text-xs tabular-nums text-stone-500"
                                         >
                                             {req.user.nik}
                                         </span>
@@ -684,7 +684,7 @@
                     <label
                         class="flex cursor-pointer items-center justify-between rounded border border-stone-200 px-2.5 py-1.5 text-xs hover:bg-stone-50"
                     >
-                        <span class="flex items-center gap-2 font-mono">
+                        <span class="flex items-center gap-2 font-mono tabular-nums">
                             <input
                                 type="checkbox"
                                 checked={cancelDayIds.includes(day.id)}
@@ -701,7 +701,7 @@
                             />
                             {formatDate(day.leave_date)}
                         </span>
-                        <span class="font-mono text-stone-500">
+                        <span class="font-mono tabular-nums text-stone-500">
                             {day.day_value} hari
                         </span>
                     </label>

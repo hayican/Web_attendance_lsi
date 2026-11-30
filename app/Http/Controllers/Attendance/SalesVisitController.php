@@ -198,13 +198,14 @@ class SalesVisitController extends Controller
                     });
             })
             ->when($queryText !== '', function ($query) use ($queryText): void {
-                $like = '%'.$queryText.'%';
+                $like = '%'.addcslashes($queryText, '%_\\').'%';
                 $query->where(function ($sub) use ($like): void {
                     $sub->where('name', 'like', $like)
                         ->orWhere('code', 'like', $like)
                         ->orWhere('address', 'like', $like);
                 });
             })
+            ->when($lat === null || $lng === null, fn ($query) => $query->limit(30))
             ->get()
             ->map(function (Location $loc) use ($lat, $lng): array {
                 $distance = ($lat !== null && $lng !== null)
@@ -253,56 +254,74 @@ class SalesVisitController extends Controller
         $dayStartUtc = CarbonImmutable::parse($todayBranch, $homeOffice->timezone)->startOfDay()->utc();
         $dayEndUtc = CarbonImmutable::parse($todayBranch, $homeOffice->timezone)->endOfDay()->utc();
 
-        $todayNooCount = Location::query()
-            ->where('type', LocationType::OUTLET)
-            ->where('created_by', $user->id)
-            ->whereBetween('created_at', [$dayStartUtc, $dayEndUtc])
-            ->count();
-
-        if ($todayNooCount >= 5) {
-            throw ValidationException::withMessages([
-                'noo' => ['Batas pengajuan toko baru (NOO) maksimal 5 toko per hari.'],
-            ]);
-        }
-
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
 
-        $nearby = Location::query()
-            ->where('type', LocationType::OUTLET)
-            ->whereIn('status', [LocationStatus::ACTIVE, LocationStatus::PENDING_VERIFICATION])
-            ->get()
-            ->map(function (Location $loc) use ($lat, $lng): array {
-                $distance = $this->geo->haversineMeters($lat, $lng, (float) $loc->latitude, (float) $loc->longitude);
+        $result = DB::transaction(function () use ($user, $homeOffice, $dayStartUtc, $dayEndUtc, $lat, $lng, $validated): array {
+            User::query()->whereKey($user->id)->lockForUpdate()->first();
 
-                return $this->serializeOutlet($loc, $distance);
-            })
-            ->filter(fn (array $item): bool => ($item['distance_m'] ?? 9999) <= 100.0)
-            ->values();
+            $todayNooCount = Location::query()
+                ->where('type', LocationType::OUTLET)
+                ->where('created_by', $user->id)
+                ->whereBetween('created_at', [$dayStartUtc, $dayEndUtc])
+                ->count();
 
-        if ($nearby->isNotEmpty() && ! (bool) ($validated['confirm_duplicate'] ?? false)) {
+            if ($todayNooCount >= 5) {
+                throw ValidationException::withMessages([
+                    'noo' => ['Batas pengajuan toko baru (NOO) maksimal 5 toko per hari.'],
+                ]);
+            }
+
+            $nearby = Location::query()
+                ->where('type', LocationType::OUTLET)
+                ->whereIn('status', [LocationStatus::ACTIVE, LocationStatus::PENDING_VERIFICATION])
+                ->whereBetween('latitude', [$lat - 0.001, $lat + 0.001])
+                ->whereBetween('longitude', [$lng - 0.001, $lng + 0.001])
+                ->get()
+                ->map(function (Location $loc) use ($lat, $lng): array {
+                    $distance = $this->geo->haversineMeters($lat, $lng, (float) $loc->latitude, (float) $loc->longitude);
+
+                    return $this->serializeOutlet($loc, $distance);
+                })
+                ->filter(fn (array $item): bool => ($item['distance_m'] ?? 9999) <= 100.0)
+                ->values();
+
+            if ($nearby->isNotEmpty() && ! (bool) ($validated['confirm_duplicate'] ?? false)) {
+                return [
+                    'duplicate' => true,
+                    'nearby_outlets' => $nearby,
+                ];
+            }
+
+            $outlet = Location::query()->create([
+                'code' => 'NOO-'.strtoupper(Str::random(6)),
+                'name' => trim((string) $validated['name']),
+                'type' => LocationType::OUTLET,
+                'address' => trim((string) $validated['address']),
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'radius_m' => 100,
+                'timezone' => (string) ($validated['timezone'] ?? $homeOffice->timezone),
+                'work_days' => [1, 2, 3, 4, 5, 6],
+                'status' => LocationStatus::PENDING_VERIFICATION,
+                'created_by' => $user->id,
+            ]);
+
+            return [
+                'duplicate' => false,
+                'outlet' => $outlet,
+            ];
+        });
+
+        if ($result['duplicate']) {
             return response()->json([
                 'duplicate_warning' => true,
-                'nearby_outlets' => $nearby,
+                'nearby_outlets' => $result['nearby_outlets'],
             ], 409);
         }
 
-        $outlet = Location::query()->create([
-            'code' => 'NOO-'.strtoupper(Str::random(6)),
-            'name' => trim((string) $validated['name']),
-            'type' => LocationType::OUTLET,
-            'address' => trim((string) $validated['address']),
-            'latitude' => $lat,
-            'longitude' => $lng,
-            'radius_m' => 100,
-            'timezone' => (string) ($validated['timezone'] ?? $homeOffice->timezone),
-            'work_days' => [1, 2, 3, 4, 5, 6],
-            'status' => LocationStatus::PENDING_VERIFICATION,
-            'created_by' => $user->id,
-        ]);
-
         return response()->json([
-            'outlet' => $this->serializeOutlet($outlet, 0.0),
+            'outlet' => $this->serializeOutlet($result['outlet'], 0.0),
         ], 201);
     }
 
@@ -410,6 +429,8 @@ class SalesVisitController extends Controller
             distanceM: $distanceM,
         );
 
+        $idempotentReplay = false;
+
         try {
             $visit = DB::transaction(function () use (
                 $user,
@@ -430,9 +451,25 @@ class SalesVisitController extends Controller
                 $isEffectiveWorkDay,
                 $isUnverifiedOutlet,
                 $validated,
+                &$idempotentReplay,
             ): SalesVisit {
-                User::query()->where('id', $user->id)->lockForUpdate()->first();
+                User::query()->whereKey($user->id)->lockForUpdate()->first();
 
+                $existingIdempotent = SalesVisit::query()
+                    ->where('user_id', $user->id)
+                    ->where('visit_in_idempotency_key', $idempotencyKey)
+                    ->first();
+                if ($existingIdempotent !== null) {
+                    $idempotentReplay = true;
+
+                    return $existingIdempotent;
+                }
+
+                if ($this->scheduleResolver->hasApprovedTimeOff($user->id, $visitDate)) {
+                    throw ValidationException::withMessages([
+                        'visit' => ['Anda tidak dapat melakukan kunjungan karena sedang dalam status Cuti/Izin/Sakit yang telah disetujui hari ini.'],
+                    ]);
+                }
                 $this->autoCloseStaleVisits($user->id, $visitDate);
 
                 $hasInProgress = SalesVisit::query()
@@ -523,6 +560,12 @@ class SalesVisitController extends Controller
             throw $e;
         }
 
+        if ($idempotentReplay) {
+            $this->imageEvidence->delete($photoPath);
+
+            return response()->json(['visit' => $visit, 'idempotent_replay' => true]);
+        }
+
         return response()->json(['visit' => $visit], 201);
     }
 
@@ -539,39 +582,46 @@ class SalesVisitController extends Controller
             'cancel_reason' => ['required', 'string', 'min:10', 'max:255'],
         ]);
 
-        if ($visit->visit_status !== VisitStatus::IN_PROGRESS || $visit->visit_out_at !== null) {
-            throw ValidationException::withMessages([
-                'visit' => ['Kunjungan sudah selesai atau tidak dapat dibatalkan.'],
+        $updatedVisit = DB::transaction(function () use ($visit, $user, $validated): SalesVisit {
+            User::query()->whereKey($user->id)->lockForUpdate()->first();
+            $lockedVisit = SalesVisit::query()->whereKey($visit->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedVisit->visit_status !== VisitStatus::IN_PROGRESS || $lockedVisit->visit_out_at !== null) {
+                throw ValidationException::withMessages([
+                    'visit' => ['Kunjungan sudah selesai atau tidak dapat dibatalkan.'],
+                ]);
+            }
+
+            if ($lockedVisit->visit_in_at === null || $lockedVisit->visit_in_at->diffInSeconds(now('UTC')) > 300) {
+                throw ValidationException::withMessages([
+                    'visit' => ['Batas waktu pembatalan Visit In (5 menit) sudah terlewati.'],
+                ]);
+            }
+
+            $cancelledToday = SalesVisit::query()
+                ->where('user_id', $user->id)
+                ->whereDate('visit_date', $lockedVisit->visit_date->toDateString())
+                ->where('visit_status', VisitStatus::CANCELLED)
+                ->count();
+
+            if ($cancelledToday >= self::MAX_CANCELS_PER_DAY) {
+                throw ValidationException::withMessages([
+                    'visit' => [sprintf(
+                        'Batas pembatalan Visit In maksimal %d kali per hari telah tercapai.',
+                        self::MAX_CANCELS_PER_DAY,
+                    )],
+                ]);
+            }
+
+            $lockedVisit->update([
+                'visit_status' => VisitStatus::CANCELLED,
+                'cancel_reason' => trim((string) $validated['cancel_reason']),
             ]);
-        }
 
-        if ($visit->visit_in_at === null || $visit->visit_in_at->diffInSeconds(now('UTC')) > 300) {
-            throw ValidationException::withMessages([
-                'visit' => ['Batas waktu pembatalan Visit In (5 menit) sudah terlewati.'],
-            ]);
-        }
+            return $lockedVisit->fresh();
+        });
 
-        $cancelledToday = SalesVisit::query()
-            ->where('user_id', $user->id)
-            ->whereDate('visit_date', $visit->visit_date->toDateString())
-            ->where('visit_status', VisitStatus::CANCELLED)
-            ->count();
-
-        if ($cancelledToday >= self::MAX_CANCELS_PER_DAY) {
-            throw ValidationException::withMessages([
-                'visit' => [sprintf(
-                    'Batas pembatalan Visit In maksimal %d kali per hari telah tercapai.',
-                    self::MAX_CANCELS_PER_DAY,
-                )],
-            ]);
-        }
-
-        $visit->update([
-            'visit_status' => VisitStatus::CANCELLED,
-            'cancel_reason' => trim((string) $validated['cancel_reason']),
-        ]);
-
-        return response()->json(['visit' => $visit->fresh()]);
+        return response()->json(['visit' => $updatedVisit]);
     }
 
     public function visitOut(Request $request, SalesVisit $visit): JsonResponse
@@ -668,81 +718,122 @@ class SalesVisitController extends Controller
             ? (int) $visit->visit_in_at->diffInMinutes($nowUtc)
             : 0;
 
-        DB::transaction(function () use (
-            $visit,
-            $visitDate,
-            $outlet,
-            $outletRadiusM,
-            $geoEval,
-            $gpsTokenResult,
-            $nowUtc,
-            $durationMinutes,
-            $category,
-            $validated,
-            $lat,
-            $lng,
-            $accuracyM,
-            $distanceM,
-            $deviceId,
-            $request,
-            $idempotencyKey,
-            $user,
-        ): void {
-            $fraud = $this->antiFraud->evaluate(
-                userId: $user->id,
-                localDate: $visitDate,
-                lat: $lat,
-                lng: $lng,
-                accuracyM: $accuracyM,
-                nowUtc: $nowUtc,
-                deviceId: $deviceId,
-                isInsideRadius: $distanceM <= $outletRadiusM,
-                isStaleTimestamp: $gpsTokenResult['stale'],
-                currentOutletId: $outlet->id,
-            );
+        $idempotentReplay = false;
 
-            $existingFlags = $visit->anomaly_flags ?? [];
-            $outFlags = [...$existingFlags, ...$geoEval['flags'], ...$fraud['flags']];
+        try {
+            $updatedVisit = DB::transaction(function () use (
+                $visit,
+                $visitDate,
+                $outlet,
+                $outletRadiusM,
+                $geoEval,
+                $gpsTokenResult,
+                $nowUtc,
+                $durationMinutes,
+                $category,
+                $validated,
+                $lat,
+                $lng,
+                $accuracyM,
+                $distanceM,
+                $deviceId,
+                $request,
+                $idempotencyKey,
+                $user,
+                &$idempotentReplay,
+            ): SalesVisit {
+                $lockedVisit = SalesVisit::query()
+                    ->whereKey($visit->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            if (! $this->balanceService->isEffectiveWorkDay($user, $visitDate)) {
-                $outFlags[] = 'OFF_DAY_ATTENDANCE';
+                if ($lockedVisit->visit_out_idempotency_key === $idempotencyKey) {
+                    $idempotentReplay = true;
+
+                    return $lockedVisit;
+                }
+
+                if ($lockedVisit->visit_status !== VisitStatus::IN_PROGRESS || $lockedVisit->visit_out_at !== null) {
+                    throw ValidationException::withMessages([
+                        'visit' => ['Kunjungan ini sudah selesai atau dibatalkan.'],
+                    ]);
+                }
+
+                $fraud = $this->antiFraud->evaluate(
+                    userId: $user->id,
+                    localDate: $visitDate,
+                    lat: $lat,
+                    lng: $lng,
+                    accuracyM: $accuracyM,
+                    nowUtc: $nowUtc,
+                    deviceId: $deviceId,
+                    isInsideRadius: $distanceM <= $outletRadiusM,
+                    isStaleTimestamp: $gpsTokenResult['stale'],
+                    currentOutletId: $outlet->id,
+                );
+
+                $existingFlags = $lockedVisit->anomaly_flags ?? [];
+                $outFlags = [...$existingFlags, ...$geoEval['flags'], ...$fraud['flags']];
+
+                if (! $this->balanceService->isEffectiveWorkDay($user, $visitDate)) {
+                    $outFlags[] = 'OFF_DAY_ATTENDANCE';
+                }
+
+                if ($durationMinutes < 3 && ! $category->exempt_short_duration) {
+                    $outFlags[] = 'SHORT_DURATION';
+                }
+
+                if ($outlet->status !== LocationStatus::ACTIVE) {
+                    $outFlags[] = 'UNVERIFIED_OUTLET';
+                }
+
+                $outFlags = array_values(array_unique($outFlags));
+                $verificationStatus = $outFlags !== []
+                    ? VerificationStatus::PENDING_REVIEW
+                    : VerificationStatus::AUTO_APPROVED;
+
+                $lockedVisit->update([
+                    'visit_out_at' => $nowUtc,
+                    'duration_minutes' => $durationMinutes,
+                    'activity_category_id' => $category->id,
+                    'visit_notes' => trim((string) $validated['visit_notes']),
+                    'visit_out_lat' => $lat,
+                    'visit_out_lng' => $lng,
+                    'visit_out_accuracy_m' => $accuracyM,
+                    'visit_out_distance_m' => $distanceM,
+                    'visit_out_device_id' => $deviceId !== '' ? $deviceId : null,
+                    'visit_out_ip' => $request->ip(),
+                    'visit_out_user_agent' => $request->userAgent(),
+                    'visit_out_idempotency_key' => $idempotencyKey,
+                    'visit_status' => VisitStatus::COMPLETED,
+                    'verification_status' => $verificationStatus,
+                    'anomaly_flags' => $outFlags !== [] ? $outFlags : null,
+                ]);
+
+                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+
+                return $lockedVisit->fresh();
+            });
+        } catch (QueryException $e) {
+            if ((string) $e->getCode() === '23000') {
+                $replayed = SalesVisit::query()
+                    ->where('user_id', $user->id)
+                    ->where('visit_out_idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($replayed !== null) {
+                    return response()->json(['visit' => $replayed, 'idempotent_replay' => true]);
+                }
             }
 
-            if ($durationMinutes < 3 && ! $category->exempt_short_duration) {
-                $outFlags[] = 'SHORT_DURATION';
-            }
+            throw $e;
+        }
 
-            if ($outlet->status !== LocationStatus::ACTIVE) {
-                $outFlags[] = 'UNVERIFIED_OUTLET';
-            }
+        if ($idempotentReplay) {
+            return response()->json(['visit' => $updatedVisit, 'idempotent_replay' => true]);
+        }
 
-            $outFlags = array_values(array_unique($outFlags));
-            $verificationStatus = $outFlags !== []
-                ? VerificationStatus::PENDING_REVIEW
-                : VerificationStatus::AUTO_APPROVED;
-
-            $visit->update([
-                'visit_out_at' => $nowUtc,
-                'duration_minutes' => $durationMinutes,
-                'activity_category_id' => $category->id,
-                'visit_notes' => trim((string) $validated['visit_notes']),
-                'visit_out_lat' => $lat,
-                'visit_out_lng' => $lng,
-                'visit_out_accuracy_m' => $accuracyM,
-                'visit_out_distance_m' => $distanceM,
-                'visit_out_device_id' => $deviceId !== '' ? $deviceId : null,
-                'visit_out_ip' => $request->ip(),
-                'visit_out_user_agent' => $request->userAgent(),
-                'visit_out_idempotency_key' => $idempotencyKey,
-                'visit_status' => VisitStatus::COMPLETED,
-                'verification_status' => $verificationStatus,
-                'anomaly_flags' => $outFlags !== [] ? $outFlags : null,
-            ]);
-
-            $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-        });
-
-        return response()->json(['visit' => $visit->fresh()]);
+        return response()->json(['visit' => $updatedVisit]);
     }
 
     private function autoCloseStaleVisits(int $userId, string $todayBranch): void

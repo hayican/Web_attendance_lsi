@@ -404,3 +404,79 @@ test('hr leave has separate mobile and desktop page components', function () {
             ->component('admin/PengajuanSaya')
         );
 });
+
+test('SAKIT and IZIN reject ancient start_date exceeding 90-day lookback guard', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $user = makePatternedUser('2024-01-01');
+    app(ShiftScheduleGeneratorService::class)->generateForUser($user);
+
+    $this->actingAs($user)
+        ->postJson('/leave', [
+            'type' => LeaveType::SAKIT->value,
+            'start_date' => '1970-01-01',
+            'end_date' => '2026-11-23',
+            'reason' => 'Sakit berkepanjangan test',
+            'attachment' => UploadedFile::fake()->create('skd.pdf', 100, 'application/pdf'),
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('start_date');
+
+    $this->actingAs($user)
+        ->postJson('/leave', [
+            'type' => LeaveType::IZIN->value,
+            'start_date' => '1970-01-01',
+            'end_date' => '2026-11-23',
+            'reason' => 'Izin test batas tanggal',
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('start_date');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('DINAS_LUAR rejects scheduled_start_time that would push 9-hour shift past 23:59', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $loc = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $shift = Shift::query()->create([
+        'code' => 'S9-'.Str::random(4),
+        'name' => 'Nine Hour Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '17:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Pat9-'.Str::random(4),
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
+        'sat_shift_id' => null,
+        'sun_shift_id' => null,
+        'is_active' => true,
+    ]);
+    $user = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $loc->id,
+        'default_shift_pattern_id' => $pattern->id,
+        'join_date' => '2024-01-01',
+    ]);
+    app(ShiftScheduleGeneratorService::class)->generateForUser($user);
+
+    // 9-hour shift (08:00-17:00) starting at 15:30 would end at 00:30 (> 23:59) -> must fail 422
+    $this->actingAs($user)
+        ->postJson('/leave', [
+            'type' => LeaveType::DINAS_LUAR->value,
+            'start_date' => '2026-11-24',
+            'end_date' => '2026-11-24',
+            'reason' => 'Kunjungan klien luar kota',
+            'destination_location' => 'PT Klien Bandung',
+            'scheduled_start_time' => '15:30',
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('scheduled_start_time');
+
+    CarbonImmutable::setTestNow();
+});

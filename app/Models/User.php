@@ -59,7 +59,7 @@ use Illuminate\Support\Carbon;
     'can_view_audit_logs',
     'deactivated_at',
 ])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */

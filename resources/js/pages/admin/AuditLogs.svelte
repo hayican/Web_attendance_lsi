@@ -214,13 +214,13 @@
             type="date"
             bind:value={filterDateFrom}
             aria-label="Dari tanggal"
-            class="h-8 w-36 border-stone-300 font-mono text-xs"
+            class="h-8 w-36 border-stone-300 font-mono text-xs tabular-nums"
         />
         <Input
             type="date"
             bind:value={filterDateTo}
             aria-label="Sampai tanggal"
-            class="h-8 w-36 border-stone-300 font-mono text-xs"
+            class="h-8 w-36 border-stone-300 font-mono text-xs tabular-nums"
         />
         <Button
             size="sm"
@@ -272,7 +272,7 @@
                             log.has_hash && log.hash_valid && log.chain_valid}
                         <tr class="border-t border-stone-200 align-top">
                             <td
-                                class="whitespace-nowrap px-2.5 py-2 font-mono text-[11px] text-stone-700"
+                                class="whitespace-nowrap px-2.5 py-2 font-mono text-[11px] tabular-nums text-stone-700"
                             >
                                 {formatDateTime(log.created_at)}
                             </td>
@@ -281,7 +281,7 @@
                                     <p class="font-medium text-stone-900">
                                         {log.actor.name}
                                     </p>
-                                    <p class="font-mono text-[10px] text-stone-500">
+                                    <p class="font-mono text-[10px] tabular-nums text-stone-500">
                                         {log.actor.nik}
                                     </p>
                                 {:else}
@@ -297,7 +297,7 @@
                                 <p class="font-medium text-stone-800">
                                     {entityLabel(log.entity)}
                                 </p>
-                                <p class="font-mono text-[10px] text-stone-500">
+                                <p class="font-mono text-[10px] tabular-nums text-stone-500">
                                     #{log.record_id}
                                 </p>
                             </td>
@@ -325,7 +325,7 @@
                                     </span>
                                     {#if log.row_hash}
                                         <p
-                                            class="mt-0.5 max-w-36 truncate font-mono text-[10px] text-stone-500"
+                                            class="mt-0.5 max-w-36 truncate font-mono text-[10px] tabular-nums text-stone-500"
                                             title={log.row_hash}
                                         >
                                             {log.row_hash.slice(0, 16)}…
@@ -384,7 +384,7 @@
                                     {/if}
 
                                     <div
-                                        class="mt-2 grid gap-2 font-mono text-[10px] text-stone-500 lg:grid-cols-2"
+                                        class="mt-2 grid gap-2 font-mono text-[10px] tabular-nums text-stone-500 lg:grid-cols-2"
                                     >
                                         <p class="break-all">
                                             Hash sebelumnya: {log.prev_hash ?? '-'}

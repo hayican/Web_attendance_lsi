@@ -219,3 +219,25 @@ test('first-time login enforces password change before UU PDP consent and office
         ->get('/attendance/office')
         ->assertOk();
 });
+
+test('public registration and self-service password reset routes return 404', function () {
+    $this->get('/register')->assertNotFound();
+    $this->post('/register', [])->assertNotFound();
+    $this->get('/forgot-password')->assertNotFound();
+    $this->post('/forgot-password', ['email' => 'user@example.com'])->assertNotFound();
+    $this->get('/reset-password/fake-token')->assertNotFound();
+    $this->post('/reset-password', [])->assertNotFound();
+});
+
+test('EnsureSingleSession returns JSON 401 on API endpoints when session is replaced or revoked', function () {
+    $user = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+    ]);
+
+    Cache::put(EnsureSingleSession::key($user->id), 'other-session-id', now()->addMinutes(30));
+
+    $this->actingAs($user)
+        ->postJson('/api/tokens/gps')
+        ->assertUnauthorized()
+        ->assertJsonStructure(['message']);
+});

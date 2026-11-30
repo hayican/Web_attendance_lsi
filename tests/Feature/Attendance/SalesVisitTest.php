@@ -447,7 +447,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
         ])->assertOk()->assertJsonPath('visit.visit_status', VisitStatus::CANCELLED->value);
 
     // Test scheduler AUTO_CLOSED
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 23:59:30', 'Asia/Jakarta'));
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 23:59:59', 'Asia/Jakarta'));
     $stale = SalesVisit::query()->create([
         'user_id' => $sales->id,
         'outlet_location_id' => $outlet->id,
