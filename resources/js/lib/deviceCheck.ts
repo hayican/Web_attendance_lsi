@@ -7,7 +7,7 @@ export function isInAppBrowser(userAgent?: string): boolean {
         return false;
     }
 
-    return /(WhatsApp|Line\/|Instagram|FBAN|FBAV|BytedanceWebview|TikTok|MicroMessenger)/i.test(
+    return /(WhatsApp|Line\/|Instagram|FBAN|FBAV|BytedanceWebview|TikTok|MicroMessenger|;\s*wv\b|Telegram|LinkedIn|Twitter|\bGSA\/|\bGmail\b)/i.test(
         ua,
     );
 }

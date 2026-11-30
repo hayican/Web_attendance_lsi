@@ -15,18 +15,22 @@ class AnnualLeaveMaintenanceCommand extends Command
 
     public function handle(LeaveBalanceService $balanceService): int
     {
-        $today = CarbonImmutable::now('Asia/Jakarta')->startOfDay();
-        $year = $today->year;
-
-        $users = User::query()->where('is_active', true)->get();
+        $nowUtc = CarbonImmutable::now('UTC');
         $processed = 0;
 
-        foreach ($users as $user) {
-            $balanceService->ensureBalanceForYear($user, $year, $today);
-            $processed++;
-        }
+        User::query()
+            ->with('officeLocation')
+            ->where('is_active', true)
+            ->chunkById(100, function ($users) use ($balanceService, $nowUtc, &$processed): void {
+                foreach ($users as $user) {
+                    $timezone = $user->officeLocation->timezone ?? 'Asia/Jakarta';
+                    $today = $nowUtc->setTimezone($timezone)->startOfDay();
+                    $balanceService->ensureBalanceForYear($user, $today->year, $today);
+                    $processed++;
+                }
+            });
 
-        $this->info("Processed annual leave balances for {$processed} active users ({$year}).");
+        $this->info("Processed annual leave balances for {$processed} active users.");
 
         return self::SUCCESS;
     }

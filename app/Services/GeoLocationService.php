@@ -54,15 +54,14 @@ class GeoLocationService
             if ($distanceM > $radiusM) {
                 $flags[] = $isVisitOut ? 'OUT_OF_RADIUS_VISIT_OUT' : 'OUT_OF_RADIUS';
                 $requiresNotes = true;
-            } elseif ($accuracyM > $radiusM) {
-                $flags[] = 'UNCERTAIN_ACCURACY';
-                $requiresNotes = true;
-            } elseif ($accuracyM > 100.0) {
-                $flags[] = 'LOW_ACCURACY';
-                $requiresNotes = true;
             }
-        } elseif ($accuracyM > 100.0) {
+        }
+
+        if ($accuracyM > 100.0) {
             $flags[] = 'LOW_ACCURACY';
+            $requiresNotes = true;
+        } elseif (! $bypassRadius && $accuracyM > $radiusM) {
+            $flags[] = 'UNCERTAIN_ACCURACY';
             $requiresNotes = true;
         }
 

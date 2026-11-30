@@ -20,13 +20,32 @@
     let stream = $state<MediaStream | null>(null);
     let cameraToken = $state<string | null>(null);
     let errorMessage = $state<string | null>(null);
-    let busy = $state(false);
+    let isStarting = $state(false);
+    let isCapturing = $state(false);
+    let isVideoReady = $state(false);
     let previewUrl = $state<string | null>(null);
+    let capturedSizeKb = $state<number | null>(null);
     let destroyed = false;
 
+    function handleVideoReady() {
+        if (
+            videoEl &&
+            videoEl.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+            videoEl.videoWidth > 0
+        ) {
+            isVideoReady = true;
+        }
+    }
+
     async function startCamera() {
+        if (isStarting) {
+            return;
+        }
+
         errorMessage = null;
-        busy = true;
+        isStarting = true;
+        isVideoReady = false;
+        stopStream();
 
         try {
             if (!navigator.mediaDevices?.getUserMedia) {
@@ -63,28 +82,37 @@
 
             stream = media;
         } catch (err) {
+            cameraToken = null;
+            isVideoReady = false;
             errorMessage =
                 err instanceof Error
                     ? err.message
                     : 'Izin kamera ditolak atau kamera tidak tersedia.';
             stopStream();
         } finally {
-            busy = false;
+            isStarting = false;
         }
     }
 
     async function captureFrame() {
-        if (!videoEl || !cameraToken) {
+        if (
+            !videoEl ||
+            !cameraToken ||
+            !isVideoReady ||
+            isCapturing ||
+            videoEl.videoWidth === 0 ||
+            videoEl.videoHeight === 0
+        ) {
             return;
         }
 
-        busy = true;
+        isCapturing = true;
         errorMessage = null;
 
         try {
             const canvas = document.createElement('canvas');
-            canvas.width = videoEl.videoWidth || 640;
-            canvas.height = videoEl.videoHeight || 480;
+            canvas.width = videoEl.videoWidth;
+            canvas.height = videoEl.videoHeight;
 
             const ctx = canvas.getContext('2d');
             if (!ctx) {
@@ -98,7 +126,7 @@
                 URL.revokeObjectURL(previewUrl);
             }
             previewUrl = URL.createObjectURL(blob);
-
+            capturedSizeKb = Math.max(1, Math.round(blob.size / 1024));
             const tokenToEmit = cameraToken;
             stopStream();
             onCapture({ blob, cameraToken: tokenToEmit });
@@ -106,11 +134,12 @@
             errorMessage =
                 err instanceof Error ? err.message : 'Gagal mengambil foto.';
         } finally {
-            busy = false;
+            isCapturing = false;
         }
     }
 
     function stopStream() {
+        isVideoReady = false;
         if (stream) {
             for (const track of stream.getTracks()) {
                 track.stop();
@@ -118,7 +147,6 @@
             stream = null;
         }
     }
-
     $effect(() => {
         if (videoEl && stream) {
             videoEl.srcObject = stream;
@@ -157,6 +185,8 @@
                 autoplay
                 playsinline
                 muted
+                onloadeddata={handleVideoReady}
+                oncanplay={handleVideoReady}
                 class="aspect-3/4 max-h-72 w-full object-cover"
             ></video>
         </div>
@@ -164,25 +194,40 @@
         <Button
             type="button"
             class="min-h-12 w-full"
-            disabled={busy || disabled}
+            disabled={!isVideoReady || isCapturing || disabled}
             onclick={captureFrame}
         >
             Ambil Foto Selfie
         </Button>
     {:else}
         {#if previewUrl}
-            <img
-                src={previewUrl}
-                alt="Hasil foto kamera"
-                class="aspect-3/4 max-h-72 w-full rounded-lg border object-cover"
-            />
+            <div class="space-y-1">
+                <img
+                    src={previewUrl}
+                    alt="Hasil foto kamera"
+                    class="aspect-3/4 max-h-72 w-full rounded-lg border object-cover"
+                />
+                {#if capturedSizeKb !== null}
+                    <p
+                        class="text-right font-mono text-[11px] tabular-nums {capturedSizeKb < 300
+                            ? 'text-green-700'
+                            : 'text-yellow-800'}"
+                    >
+                        {#if capturedSizeKb < 300}
+                            Ukuran berkas: {capturedSizeKb} KB (&lt; 300 KB)
+                        {:else}
+                            Ukuran berkas: {capturedSizeKb} KB (&gt;= 300 KB, mendekati batas maksimal)
+                        {/if}
+                    </p>
+                {/if}
+            </div>
         {/if}
 
         <Button
             type="button"
             variant="secondary"
             class="min-h-12 w-full"
-            disabled={busy || disabled}
+            disabled={isStarting || isCapturing || disabled}
             onclick={startCamera}
         >
             {previewUrl ? 'Ulangi Foto Kamera' : 'Buka Kamera Langsung'}

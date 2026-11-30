@@ -246,9 +246,12 @@ class DatabaseSeeder extends Seeder
                     'join_date' => now()->subYears(2)->toDateString(),
                     'consent_accepted_at' => now(),
                     'is_active' => true,
-                    'email_verified_at' => now(),
                 ]
             );
+
+            if ($user->email_verified_at === null) {
+                $user->forceFill(['email_verified_at' => now('UTC')])->save();
+            }
 
             LeaveBalance::query()->firstOrCreate(
                 ['user_id' => $user->id, 'year' => $currentYear],

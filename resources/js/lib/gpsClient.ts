@@ -20,7 +20,15 @@ export function readXsrfToken(): string {
     }
 
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : '';
+    if (!match) {
+        return '';
+    }
+
+    try {
+        return decodeURIComponent(match[1]);
+    } catch {
+        return '';
+    }
 }
 
 export function haversineDistanceMeters(
@@ -42,6 +50,15 @@ export function haversineDistanceMeters(
     return Math.round(earthRadiusM * c * 100) / 100;
 }
 
+class GpsTokenHttpError extends Error {
+    constructor(
+        public readonly status: number,
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
 export async function issueGpsSessionToken(): Promise<{
     token: string;
     issued_at: number;
@@ -57,7 +74,10 @@ export async function issueGpsSessionToken(): Promise<{
     });
 
     if (!response.ok) {
-        throw new Error('Gagal menerbitkan token sesi GPS dari server.');
+        throw new GpsTokenHttpError(
+            response.status,
+            'Gagal menerbitkan token sesi GPS dari server.',
+        );
     }
 
     return (await response.json()) as {
@@ -69,7 +89,10 @@ export async function issueGpsSessionToken(): Promise<{
 
 export async function requestFreshGps(
     radiusM: number,
+    options?: { issueToken?: boolean },
 ): Promise<FreshGpsResult> {
+    const issueToken = options?.issueToken ?? true;
+
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
         return {
             status: 'GPS_UNAVAILABLE',
@@ -82,32 +105,15 @@ export async function requestFreshGps(
         };
     }
 
+    let position: GeolocationPosition;
     try {
-        const position = await new Promise<GeolocationPosition>(
-            (resolve, reject) => {
-                navigator.geolocation.getCurrentPosition(resolve, reject, {
-                    enableHighAccuracy: true,
-                    maximumAge: 0,
-                    timeout: 15000,
-                });
-            },
-        );
-
-        const tokenPayload = await issueGpsSessionToken();
-        const accuracyM = Math.round(position.coords.accuracy * 100) / 100;
-        const isPoor = accuracyM > 100 || accuracyM > radiusM;
-
-        return {
-            status: isPoor ? 'POOR_ACCURACY' : 'OK',
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            accuracyM,
-            gpsSessionToken: tokenPayload.token,
-            issuedAt: tokenPayload.issued_at,
-            message: isPoor
-                ? `Sinyal GPS kurang akurat (+/-${Math.round(accuracyM)}m). Anda dapat menekan Muat Ulang GPS atau tetap melanjutkan dengan mengisi alasan.`
-                : null,
-        };
+        position = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+                enableHighAccuracy: true,
+                maximumAge: 0,
+                timeout: 15000,
+            });
+        });
     } catch (error) {
         const geoError = error as GeolocationPositionError | undefined;
         if (geoError && geoError.code === 1) {
@@ -134,4 +140,57 @@ export async function requestFreshGps(
                 'Gagal mendapatkan lokasi GPS. Pastikan GPS aktif lalu tekan Muat Ulang GPS.',
         };
     }
+
+    let gpsSessionToken: string | null = null;
+    let issuedAt: number | null = null;
+
+    if (issueToken) {
+        try {
+            const tokenPayload = await issueGpsSessionToken();
+            gpsSessionToken = tokenPayload.token;
+            issuedAt = tokenPayload.issued_at;
+        } catch (error) {
+            if (
+                error instanceof GpsTokenHttpError &&
+                (error.status === 401 || error.status === 419)
+            ) {
+                return {
+                    status: 'GPS_UNAVAILABLE',
+                    lat: null,
+                    lng: null,
+                    accuracyM: null,
+                    gpsSessionToken: null,
+                    issuedAt: null,
+                    message:
+                        'Sesi Anda telah berakhir. Silakan muat ulang halaman dan login kembali.',
+                };
+            }
+
+            return {
+                status: 'GPS_UNAVAILABLE',
+                lat: null,
+                lng: null,
+                accuracyM: null,
+                gpsSessionToken: null,
+                issuedAt: null,
+                message:
+                    'Gagal menghubungi server untuk token GPS. Periksa koneksi internet Anda.',
+            };
+        }
+    }
+
+    const accuracyM = Math.round(position.coords.accuracy * 100) / 100;
+    const isPoor = accuracyM > 100 || accuracyM > radiusM;
+
+    return {
+        status: isPoor ? 'POOR_ACCURACY' : 'OK',
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+        accuracyM,
+        gpsSessionToken,
+        issuedAt,
+        message: isPoor
+            ? `Sinyal GPS kurang akurat (+/-${Math.round(accuracyM)}m). Anda dapat menekan Muat Ulang GPS atau tetap melanjutkan dengan mengisi alasan.`
+            : null,
+    };
 }

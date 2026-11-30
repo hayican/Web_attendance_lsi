@@ -30,6 +30,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class LeaveController extends Controller
 {
@@ -132,6 +133,18 @@ class LeaveController extends Controller
         $startDate = CarbonImmutable::parse((string) $validated['start_date'], $timezone)->startOfDay();
         $endDate = CarbonImmutable::parse((string) $validated['end_date'], $timezone)->startOfDay();
 
+        if (in_array($type, [LeaveType::IZIN, LeaveType::SAKIT], true) && $startDate->lessThan($todayLocal->subDays(90))) {
+            throw ValidationException::withMessages([
+                'start_date' => ['Tanggal mulai pengajuan terlalu jauh di masa lalu (maksimal 90 hari ke belakang).'],
+            ]);
+        }
+
+        if ($startDate->diffInDays($endDate) > 90) {
+            throw ValidationException::withMessages([
+                'end_date' => ['Rentang tanggal pengajuan maksimal 90 hari.'],
+            ]);
+        }
+
         if ($type === LeaveType::DINAS_LUAR) {
             if ($user->role === UserRole::EMPLOYEE_SALES) {
                 throw ValidationException::withMessages([
@@ -185,16 +198,22 @@ class LeaveController extends Controller
             ]);
         }
 
+        $startStr = $startDate->toDateString();
+        $endStr = $endDate->toDateString();
+
+        $schedulesByDate = UserShiftSchedule::query()
+            ->with('shift:id,start_time,end_time')
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', '>=', $startStr)
+            ->whereDate('work_date', '<=', $endStr)
+            ->get()
+            ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->work_date->toDateString());
+
         // Horizon 3 months / 90 days check
         if ($user->default_shift_pattern_id !== null) {
             $cursor = $startDate;
             while ($cursor->lessThanOrEqualTo($endDate)) {
-                $exists = UserShiftSchedule::query()
-                    ->where('user_id', $user->id)
-                    ->whereDate('work_date', $cursor->toDateString())
-                    ->exists();
-
-                if (! $exists) {
+                if (! $schedulesByDate->has($cursor->toDateString())) {
                     throw ValidationException::withMessages([
                         'end_date' => ['Jadwal kerja untuk tanggal tersebut belum diterbitkan. Pengajuan hanya dapat dilakukan untuk tanggal yang jadwalnya sudah tersedia (maksimal 3 bulan ke depan).'],
                     ]);
@@ -205,6 +224,86 @@ class LeaveController extends Controller
             throw ValidationException::withMessages([
                 'end_date' => ['Pengajuan maksimal 90 hari ke depan.'],
             ]);
+        }
+
+        $holidaySet = array_fill_keys(
+            Holiday::query()
+                ->whereDate('holiday_date', '>=', $startStr)
+                ->whereDate('holiday_date', '<=', $endStr)
+                ->where(function ($query) use ($user): void {
+                    $query->whereNull('location_id')
+                        ->orWhere('location_id', $user->office_location_id);
+                })
+                ->pluck('holiday_date')
+                ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->toDateString())
+                ->all(),
+            true,
+        );
+
+        $overlapLeaveSet = array_fill_keys(
+            LeaveRequestDay::query()
+                ->where('user_id', $user->id)
+                ->whereDate('leave_date', '>=', $startStr)
+                ->whereDate('leave_date', '<=', $endStr)
+                ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                ->pluck('leave_date')
+                ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->toDateString())
+                ->all(),
+            true,
+        );
+
+        $activeAttendanceSet = array_fill_keys(
+            AttendanceLog::query()
+                ->where('user_id', $user->id)
+                ->whereDate('work_date', '>=', $startStr)
+                ->whereDate('work_date', '<=', $endStr)
+                ->where('is_active_attempt', 1)
+                ->pluck('work_date')
+                ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->toDateString())
+                ->all(),
+            true,
+        );
+
+        $activeVisitSet = array_fill_keys(
+            SalesVisit::query()
+                ->where('user_id', $user->id)
+                ->whereDate('visit_date', '>=', $startStr)
+                ->whereDate('visit_date', '<=', $endStr)
+                ->where('visit_status', '!=', VisitStatus::CANCELLED)
+                ->where('verification_status', '!=', VerificationStatus::REJECTED)
+                ->pluck('visit_date')
+                ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->toDateString())
+                ->all(),
+            true,
+        );
+
+        $rejectedAttendanceSet = [];
+        $rejectedVisitSet = [];
+        if ($type === LeaveType::IZIN) {
+            $rejectedAttendanceSet = array_fill_keys(
+                AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('work_date', '>=', $startStr)
+                    ->whereDate('work_date', '<=', $endStr)
+                    ->where('clock_in_status', VerificationStatus::REJECTED)
+                    ->where('source', AttendanceSource::APP)
+                    ->pluck('work_date')
+                    ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->toDateString())
+                    ->all(),
+                true,
+            );
+
+            $rejectedVisitSet = array_fill_keys(
+                SalesVisit::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('visit_date', '>=', $startStr)
+                    ->whereDate('visit_date', '<=', $endStr)
+                    ->where('verification_status', VerificationStatus::REJECTED)
+                    ->pluck('visit_date')
+                    ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->toDateString())
+                    ->all(),
+                true,
+            );
         }
 
         // Build per-date breakdown & check overlaps
@@ -218,67 +317,30 @@ class LeaveController extends Controller
         while ($cursor->lessThanOrEqualTo($endDate)) {
             $dateStr = $cursor->toDateString();
 
-            $overlapLeave = LeaveRequestDay::query()
-                ->where('user_id', $user->id)
-                ->whereDate('leave_date', $dateStr)
-                ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-                ->exists();
-
-            if ($overlapLeave) {
+            if (isset($overlapLeaveSet[$dateStr])) {
                 throw ValidationException::withMessages([
                     'start_date' => ["Pengajuan gagal: Tanggal {$dateStr} sudah memiliki pengajuan Cuti/Izin/Sakit/Dinas Luar lain yang sedang diproses atau disetujui."],
                 ]);
             }
 
-            $hasActiveAttendance = AttendanceLog::query()
-                ->where('user_id', $user->id)
-                ->whereDate('work_date', $dateStr)
-                ->where('is_active_attempt', 1)
-                ->exists();
-
-            $hasActiveVisit = SalesVisit::query()
-                ->where('user_id', $user->id)
-                ->whereDate('visit_date', $dateStr)
-                ->where('visit_status', '!=', VisitStatus::CANCELLED)
-                ->where('verification_status', '!=', VerificationStatus::REJECTED)
-                ->exists();
-
-            if ($hasActiveAttendance || $hasActiveVisit) {
+            if (isset($activeAttendanceSet[$dateStr]) || isset($activeVisitSet[$dateStr])) {
                 throw ValidationException::withMessages([
                     'start_date' => ["Pengajuan gagal: Tanggal {$dateStr} sudah memiliki riwayat kehadiran/kunjungan aktif."],
                 ]);
             }
 
-            if ($type === LeaveType::IZIN) {
-                $hasRejectedAttendance = AttendanceLog::query()
-                    ->where('user_id', $user->id)
-                    ->whereDate('work_date', $dateStr)
-                    ->where('clock_in_status', VerificationStatus::REJECTED)
-                    ->where('source', AttendanceSource::APP)
-                    ->exists();
-
-                $hasRejectedVisit = SalesVisit::query()
-                    ->where('user_id', $user->id)
-                    ->whereDate('visit_date', $dateStr)
-                    ->where('verification_status', VerificationStatus::REJECTED)
-                    ->exists();
-
-                if ($hasRejectedAttendance || $hasRejectedVisit) {
-                    throw ValidationException::withMessages([
-                        'start_date' => ["Pengajuan Izin backdate ditolak pada {$dateStr} karena ada absen/kunjungan REJECTED. Selesaikan lewat Koreksi Status HR."],
-                    ]);
-                }
+            if ($type === LeaveType::IZIN && (isset($rejectedAttendanceSet[$dateStr]) || isset($rejectedVisitSet[$dateStr]))) {
+                throw ValidationException::withMessages([
+                    'start_date' => ["Pengajuan Izin backdate ditolak pada {$dateStr} karena ada absen/kunjungan REJECTED. Selesaikan lewat Koreksi Status HR."],
+                ]);
             }
 
-            $val = $this->balanceService->isEffectiveWorkDay($user, $dateStr) ? 1.0 : 0.0;
+            /** @var UserShiftSchedule|null $daySchedule */
+            $daySchedule = $schedulesByDate->get($dateStr);
+            $val = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, isset($holidaySet[$dateStr]), $daySchedule) ? 1.0 : 0.0;
 
             if ($type === LeaveType::DINAS_LUAR && $val > 0.0) {
                 $scheduledStart = substr((string) $validated['scheduled_start_time'], 0, 5);
-                $daySchedule = UserShiftSchedule::query()
-                    ->with('shift:id,end_time')
-                    ->where('user_id', $user->id)
-                    ->whereDate('work_date', $dateStr)
-                    ->first();
                 $shiftEnd = $daySchedule?->shift?->end_time;
 
                 if ($shiftEnd !== null && $scheduledStart > substr($shiftEnd, 0, 5)) {
@@ -374,52 +436,142 @@ class LeaveController extends Controller
             $attachmentPath = $this->imageEvidence->storeLeaveAttachment($file, $user->id);
         }
 
-        $leaveRequest = DB::transaction(function () use (
-            $user,
-            $type,
-            $startDate,
-            $endDate,
-            $totalDays,
-            $validated,
-            $attachmentPath,
-            $dayRows,
-            $perYearCuti,
-            $todayLocal,
-        ): LeaveRequest {
-            $header = LeaveRequest::query()->create([
-                'user_id' => $user->id,
-                'type' => $type,
-                'start_date' => $startDate->toDateString(),
-                'end_date' => $endDate->toDateString(),
-                'total_days' => $totalDays,
-                'destination_location' => $type === LeaveType::DINAS_LUAR ? trim((string) $validated['destination_location']) : null,
-                'scheduled_start_time' => $type === LeaveType::DINAS_LUAR ? ((string) $validated['scheduled_start_time']).':00' : null,
-                'reason' => trim((string) $validated['reason']),
-                'attachment_path' => $attachmentPath,
-                'status' => LeaveStatus::PENDING,
-            ]);
+        try {
+            $leaveRequest = DB::transaction(function () use (
+                $user,
+                $type,
+                $startStr,
+                $endStr,
+                $timezone,
+                $totalDays,
+                $validated,
+                $attachmentPath,
+                $dayRows,
+                $perYearCuti,
+                $todayLocal,
+            ): LeaveRequest {
+                User::query()->whereKey($user->id)->lockForUpdate()->first();
 
-            foreach ($dayRows as $row) {
-                LeaveRequestDay::query()->create([
-                    'leave_request_id' => $header->id,
-                    'user_id' => $user->id,
-                    'leave_date' => $row['date'],
-                    'day_value' => $row['value'],
-                    'status' => LeaveDayStatus::PENDING,
-                ]);
-            }
-
-            if ($type === LeaveType::CUTI) {
-                foreach ($perYearCuti as $yr => $needed) {
-                    $bal = $this->balanceService->ensureBalanceForYear($user, $yr, $todayLocal);
-                    $bal->update([
-                        'pending_days' => (float) $bal->pending_days + $needed,
+                $lockedOverlapLeave = LeaveRequestDay::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('leave_date', '>=', $startStr)
+                    ->whereDate('leave_date', '<=', $endStr)
+                    ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                    ->exists();
+                if ($lockedOverlapLeave) {
+                    throw ValidationException::withMessages([
+                        'start_date' => ['Pengajuan gagal: Terdapat tanggal pada rentang ini yang sudah memiliki pengajuan lain yang sedang diproses atau disetujui.'],
                     ]);
                 }
+
+                $lockedHasActiveAttendance = AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('work_date', '>=', $startStr)
+                    ->whereDate('work_date', '<=', $endStr)
+                    ->where('is_active_attempt', 1)
+                    ->exists();
+                $lockedHasActiveVisit = SalesVisit::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('visit_date', '>=', $startStr)
+                    ->whereDate('visit_date', '<=', $endStr)
+                    ->where('visit_status', '!=', VisitStatus::CANCELLED)
+                    ->where('verification_status', '!=', VerificationStatus::REJECTED)
+                    ->exists();
+                if ($lockedHasActiveAttendance || $lockedHasActiveVisit) {
+                    throw ValidationException::withMessages([
+                        'start_date' => ['Pengajuan gagal: Terdapat tanggal pada rentang ini yang sudah memiliki riwayat kehadiran/kunjungan aktif.'],
+                    ]);
+                }
+
+                if ($type === LeaveType::IZIN) {
+                    /** @var array<string, float> $lockedPerMonth */
+                    $lockedPerMonth = [];
+                    foreach ($dayRows as $row) {
+                        $lockedPerMonth[$row['month']] = ($lockedPerMonth[$row['month']] ?? 0.0) + $row['value'];
+                    }
+
+                    foreach ($lockedPerMonth as $month => $requested) {
+                        $monthStart = CarbonImmutable::parse($month.'-01', $timezone)->toDateString();
+                        $monthEnd = CarbonImmutable::parse($month.'-01', $timezone)->endOfMonth()->toDateString();
+
+                        $used = (float) LeaveRequestDay::query()
+                            ->where('user_id', $user->id)
+                            ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                            ->whereDate('leave_date', '>=', $monthStart)
+                            ->whereDate('leave_date', '<=', $monthEnd)
+                            ->whereHas('leaveRequest', fn ($query) => $query->where('type', LeaveType::IZIN))
+                            ->sum('day_value');
+
+                        if ($used + $requested > 2.0) {
+                            throw ValidationException::withMessages([
+                                'end_date' => ["Akumulasi Izin bulan {$month} melebihi 2 hari kerja efektif (terpakai {$used} hari)."],
+                            ]);
+                        }
+                    }
+                }
+
+                /** @var array<int, LeaveBalance> $lockedBalances */
+                $lockedBalances = [];
+                if ($type === LeaveType::CUTI) {
+                    foreach ($perYearCuti as $yr => $needed) {
+                        $this->balanceService->ensureBalanceForYear($user, $yr, $todayLocal);
+                        $bal = LeaveBalance::query()
+                            ->where('user_id', $user->id)
+                            ->where('year', $yr)
+                            ->lockForUpdate()
+                            ->firstOrFail();
+
+                        if ($bal->availableBalance() < $needed) {
+                            throw ValidationException::withMessages([
+                                'start_date' => ["Saldo cuti tahun {$yr} tidak mencukupi (tersedia {$bal->availableBalance()} hari, dibutuhkan {$needed} hari)."],
+                            ]);
+                        }
+
+                        $lockedBalances[$yr] = $bal;
+                    }
+                }
+
+                $header = LeaveRequest::query()->create([
+                    'user_id' => $user->id,
+                    'type' => $type,
+                    'start_date' => $startStr,
+                    'end_date' => $endStr,
+                    'total_days' => $totalDays,
+                    'destination_location' => $type === LeaveType::DINAS_LUAR ? trim((string) $validated['destination_location']) : null,
+                    'scheduled_start_time' => $type === LeaveType::DINAS_LUAR ? ((string) $validated['scheduled_start_time']).':00' : null,
+                    'reason' => trim((string) $validated['reason']),
+                    'attachment_path' => $attachmentPath,
+                    'status' => LeaveStatus::PENDING,
+                ]);
+
+                foreach ($dayRows as $row) {
+                    LeaveRequestDay::query()->create([
+                        'leave_request_id' => $header->id,
+                        'user_id' => $user->id,
+                        'leave_date' => $row['date'],
+                        'day_value' => $row['value'],
+                        'status' => LeaveDayStatus::PENDING,
+                    ]);
+                }
+
+                if ($type === LeaveType::CUTI) {
+                    foreach ($perYearCuti as $yr => $needed) {
+                        $bal = $lockedBalances[$yr];
+                        $bal->update([
+                            'pending_days' => (float) $bal->pending_days + $needed,
+                        ]);
+                    }
+                }
+
+                return $header;
+            });
+        } catch (Throwable $e) {
+            if ($attachmentPath !== null) {
+                $this->imageEvidence->delete($attachmentPath);
             }
 
-            return $header;
-        });
+            throw $e;
+        }
 
         $hrConflictWarning = false;
         if ($user->role === UserRole::HR_ADMIN && in_array($type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)) {
@@ -457,23 +609,30 @@ class LeaveController extends Controller
             abort(403);
         }
 
-        if ($leaveRequest->status !== LeaveStatus::PENDING) {
-            throw ValidationException::withMessages([
-                'leave' => ['Hanya pengajuan berstatus PENDING yang dapat dibatalkan sendiri.'],
-            ]);
-        }
-
         DB::transaction(function () use ($leaveRequest, $user): void {
-            $pendingDays = $leaveRequest->days()
+            $lockedRequest = LeaveRequest::query()
+                ->whereKey($leaveRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedRequest->status !== LeaveStatus::PENDING) {
+                throw ValidationException::withMessages([
+                    'leave' => ['Hanya pengajuan berstatus PENDING yang dapat dibatalkan sendiri.'],
+                ]);
+            }
+
+            $pendingDays = $lockedRequest->days()
                 ->where('status', LeaveDayStatus::PENDING)
+                ->lockForUpdate()
                 ->get();
 
-            if ($leaveRequest->type === LeaveType::CUTI) {
+            if ($lockedRequest->type === LeaveType::CUTI) {
                 foreach ($pendingDays->groupBy(fn (LeaveRequestDay $d): int => (int) $d->leave_date->year) as $year => $days) {
                     $sum = (float) $days->sum(fn (LeaveRequestDay $d): float => (float) $d->day_value);
                     $bal = LeaveBalance::query()
                         ->where('user_id', $user->id)
                         ->where('year', (int) $year)
+                        ->lockForUpdate()
                         ->first();
                     if ($bal !== null && $sum > 0.0) {
                         $bal->update(['pending_days' => max(0.0, (float) $bal->pending_days - $sum)]);
@@ -481,7 +640,7 @@ class LeaveController extends Controller
                 }
             }
 
-            $leaveRequest->days()
+            $lockedRequest->days()
                 ->where('status', LeaveDayStatus::PENDING)
                 ->update([
                     'status' => LeaveDayStatus::CANCELLED,
@@ -490,7 +649,7 @@ class LeaveController extends Controller
                     'cancel_reason' => 'Dibatalkan oleh pemohon',
                 ]);
 
-            $leaveRequest->update(['status' => LeaveStatus::CANCELLED]);
+            $lockedRequest->update(['status' => LeaveStatus::CANCELLED]);
         });
 
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);
@@ -508,10 +667,10 @@ class LeaveController extends Controller
     private function buildCalendarContext(User $user, CarbonImmutable $todayLocal): array
     {
         $timezone = $user->officeLocation->timezone;
-        $isSales = $user->role === UserRole::EMPLOYEE_SALES;
+        $usesPatternSchedule = $user->default_shift_pattern_id !== null;
         $windowStart = $todayLocal->subDays(21);
 
-        if ($isSales) {
+        if (! $usesPatternSchedule) {
             $maxDate = $todayLocal->addDays(90);
         } else {
             $latestSchedule = $user->shiftSchedules()->max('work_date');
@@ -539,7 +698,7 @@ class LeaveController extends Controller
         $workDates = [];
         $publishedDates = [];
 
-        if ($isSales) {
+        if (! $usesPatternSchedule) {
             $locationWorkDays = $user->officeLocation->work_days;
             $manualDayOffDates = $user->shiftSchedules()
                 ->whereDate('work_date', '>=', $windowStart->toDateString())
@@ -610,7 +769,7 @@ class LeaveController extends Controller
             'max_date' => $maxDate->toDateString(),
             'work_dates' => $workDates,
             'published_dates' => $publishedDates,
-            'requires_published_schedule' => ! $isSales,
+            'requires_published_schedule' => $usesPatternSchedule,
             'min_start_dates' => $minStartDates,
         ];
     }

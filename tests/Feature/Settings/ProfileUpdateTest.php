@@ -71,3 +71,23 @@ test('email verification status is unchanged when the email address is unchanged
 
     expect($user->refresh()->email_verified_at)->not->toBeNull();
 });
+
+test('settings profile and appearance require password change and consent while security remains accessible', function () {
+    $mustChangeUser = User::factory()->create([
+        'must_change_password' => true,
+        'consent_accepted_at' => null,
+    ]);
+
+    $this->actingAs($mustChangeUser)->get(route('profile.edit'))->assertRedirect('/settings/security');
+    $this->actingAs($mustChangeUser)->get(route('appearance.edit'))->assertRedirect('/settings/security');
+    $this->actingAs($mustChangeUser)->get('/settings/security')->assertOk();
+
+    $unconsentedUser = User::factory()->create([
+        'must_change_password' => false,
+        'consent_accepted_at' => null,
+    ]);
+
+    $this->actingAs($unconsentedUser)->get(route('profile.edit'))->assertRedirect('/consent');
+    $this->actingAs($unconsentedUser)->get(route('appearance.edit'))->assertRedirect('/consent');
+    $this->actingAs($unconsentedUser)->get('/settings/security')->assertOk();
+});

@@ -32,7 +32,7 @@ test('gps_session_token and camera_token are single-use, user-bound, and enforce
 
     // 150s old camera token is accepted as stale (STALE_TIMESTAMP)
     $cam = $guard->issueCameraToken($user->id);
-    Cache::put("camera_token:{$cam['token']}", [
+    Cache::put("camera_token:{$user->id}:{$cam['token']}", [
         'user_id' => $user->id,
         'issued_at' => now()->subSeconds(150)->timestamp,
     ], 300);
@@ -42,7 +42,7 @@ test('gps_session_token and camera_token are single-use, user-bound, and enforce
 
     // > 300s old token is rejected
     $expired = $guard->issueGpsSessionToken($user->id);
-    Cache::put("gps_token:{$expired['token']}", [
+    Cache::put("gps_token:{$user->id}:{$expired['token']}", [
         'user_id' => $user->id,
         'issued_at' => now()->subSeconds(305)->timestamp,
     ], 300);
@@ -129,4 +129,65 @@ test('image evidence service rejects fake images, watermarks valid photos, and p
 test('device cookie middleware issues httpOnly lsi_device_id cookie', function () {
     $this->get('/login')
         ->assertCookie(EnsureDeviceCookie::COOKIE_NAME);
+});
+
+test('failed token consume attempt by another user does not destroy the owner token', function () {
+    $owner = User::factory()->create();
+    $attacker = User::factory()->create();
+    $guard = app(TokenGuardService::class);
+
+    $gps = $guard->issueGpsSessionToken($owner->id);
+    $cam = $guard->issueCameraToken($owner->id);
+
+    expect(fn () => $guard->consumeGpsSessionToken($gps['token'], $attacker->id))
+        ->toThrow(ValidationException::class);
+    expect(fn () => $guard->consumeCameraToken($cam['token'], $attacker->id))
+        ->toThrow(ValidationException::class);
+
+    // Owner's tokens must still be intact and consumable
+    $gpsResult = $guard->consumeGpsSessionToken($gps['token'], $owner->id);
+    $camResult = $guard->consumeCameraToken($cam['token'], $owner->id);
+
+    expect($gpsResult['stale'])->toBeFalse()
+        ->and($camResult['stale'])->toBeFalse();
+});
+
+test('image evidence service rejects decompression-bomb images exceeding 6000px or 25MP', function () {
+    Storage::fake('local');
+
+    $owner = User::factory()->create(['nik' => 'OFF501', 'role' => UserRole::EMPLOYEE_OFFICE]);
+    $service = app(ImageEvidenceService::class);
+
+    $makePngHeader = static function (int $width, int $height): string {
+        $ihdrData = pack('NNCCCCC', $width, $height, 8, 2, 0, 0, 0);
+        $ihdr = pack('N', 13).'IHDR'.$ihdrData.pack('N', crc32('IHDR'.$ihdrData));
+        $iend = pack('N', 0).'IEND'.pack('N', crc32('IEND'));
+
+        return "\x89PNG\r\n\x1a\n".$ihdr.$iend;
+    };
+
+    foreach ([[6001, 100], [5500, 5500]] as [$w, $h]) {
+        $tmpPath = tempnam(sys_get_temp_dir(), 'bomb_');
+        expect($tmpPath)->not->toBeFalse();
+        file_put_contents((string) $tmpPath, $makePngHeader($w, $h));
+
+        try {
+            $bomb = new UploadedFile((string) $tmpPath, "bomb_{$w}x{$h}.png", 'image/png', null, true);
+
+            expect(fn () => $service->storeWatermarkedPhoto(
+                file: $bomb,
+                userId: $owner->id,
+                nik: $owner->nik,
+                locationLabel: 'Jakarta',
+                lat: -6.2,
+                lng: 106.8,
+                accuracyM: 12.0,
+                serverTime: now(),
+                timezone: 'Asia/Jakarta',
+                employeeName: $owner->name,
+            ))->toThrow(ValidationException::class);
+        } finally {
+            @unlink((string) $tmpPath);
+        }
+    }
 });

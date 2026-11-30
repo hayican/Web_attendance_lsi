@@ -18,64 +18,59 @@ class ShiftScheduleGeneratorService
             return 0;
         }
 
-        $pattern = ShiftPattern::query()->find($user->default_shift_pattern_id);
+        $pattern = $user->relationLoaded('defaultShiftPattern')
+            ? $user->defaultShiftPattern
+            : ShiftPattern::query()->find($user->default_shift_pattern_id);
         if ($pattern === null) {
             return 0;
         }
 
         $timezone = $user->officeLocation->timezone ?? 'Asia/Jakarta';
         $start = ($fromDate ?? CarbonImmutable::now($timezone))->startOfDay();
-        $createdOrUpdated = 0;
+        $end = $start->addDays($days);
+
+        $existingByDate = UserShiftSchedule::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', '>=', $start->toDateString())
+            ->whereDate('work_date', '<=', $end->toDateString())
+            ->get()
+            ->keyBy(static fn (UserShiftSchedule $row): string => $row->work_date->toDateString());
+
+        $rows = [];
 
         for ($i = 0; $i <= $days; $i++) {
             $date = $start->addDays($i);
             $dateStr = $date->toDateString();
 
-            $existing = UserShiftSchedule::query()
-                ->where('user_id', $user->id)
-                ->whereDate('work_date', $dateStr)
-                ->first();
-
+            /** @var UserShiftSchedule|null $existing */
+            $existing = $existingByDate->get($dateStr);
             if ($existing !== null && $existing->source === ScheduleSource::MANUAL_OVERRIDE) {
                 continue;
             }
 
-            $shiftId = $this->shiftForIsoDay($pattern, $date->dayOfWeekIso);
+            $shiftId = $pattern->shiftIdForIsoDay($date->dayOfWeekIso);
+            $rawWorkDate = $existing !== null
+                ? (string) $existing->getRawOriginal('work_date')
+                : $dateStr;
 
-            if ($existing !== null) {
-                $existing->update([
-                    'shift_id' => $shiftId,
-                    'is_day_off' => $shiftId === null,
-                    'source' => ScheduleSource::PATTERN,
-                ]);
-            } else {
-                UserShiftSchedule::query()->create([
-                    'user_id' => $user->id,
-                    'work_date' => $dateStr,
-                    'shift_id' => $shiftId,
-                    'is_day_off' => $shiftId === null,
-                    'source' => ScheduleSource::PATTERN,
-                    'created_by' => $user->id,
-                ]);
-            }
-
-            $createdOrUpdated++;
+            $rows[] = [
+                'user_id' => $user->id,
+                'work_date' => $rawWorkDate,
+                'shift_id' => $shiftId,
+                'is_day_off' => $shiftId === null,
+                'source' => ScheduleSource::PATTERN->value,
+                'created_by' => $user->id,
+            ];
         }
 
-        return $createdOrUpdated;
-    }
+        if ($rows !== []) {
+            UserShiftSchedule::query()->upsert(
+                $rows,
+                ['user_id', 'work_date'],
+                ['shift_id', 'is_day_off', 'source', 'updated_at'],
+            );
+        }
 
-    private function shiftForIsoDay(ShiftPattern $pattern, int $isoDay): ?int
-    {
-        return match ($isoDay) {
-            1 => $pattern->mon_shift_id,
-            2 => $pattern->tue_shift_id,
-            3 => $pattern->wed_shift_id,
-            4 => $pattern->thu_shift_id,
-            5 => $pattern->fri_shift_id,
-            6 => $pattern->sat_shift_id,
-            7 => $pattern->sun_shift_id,
-            default => null,
-        };
+        return count($rows);
     }
 }

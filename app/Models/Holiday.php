@@ -26,6 +26,13 @@ use Illuminate\Support\Carbon;
 ])]
 class Holiday extends Model
 {
+    protected static function booted(): void
+    {
+        static::saving(function (Holiday $holiday): void {
+            $holiday->location_scope_id = $holiday->location_id ?? 0;
+        });
+    }
+
     /**
      * @return array<string, string>
      */
@@ -33,6 +40,7 @@ class Holiday extends Model
     {
         return [
             'holiday_date' => 'date',
+            'location_scope_id' => 'integer',
             'holiday_type' => HolidayType::class,
         ];
     }

@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\AttendanceSource;
 use App\Enums\AuditAction;
+use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\LocationStatus;
+use App\Enums\LocationType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
@@ -16,6 +18,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\AttendanceRejectedMail;
 use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
+use App\Models\AuditLog;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
@@ -35,6 +38,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -64,14 +68,18 @@ class HrDashboardController extends Controller
 
     public function index(Request $request): Response
     {
-        $selectedDate = (string) $request->query('date', CarbonImmutable::now('Asia/Jakarta')->toDateString());
+        $rawDate = $request->query('date');
+        $parsedDate = is_string($rawDate) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $rawDate) : false;
+        $selectedDate = ($parsedDate !== false && $parsedDate->format('Y-m-d') === $rawDate)
+            ? $rawDate
+            : CarbonImmutable::now('Asia/Jakarta')->toDateString();
         $activeHrCount = User::query()
             ->where('role', UserRole::HR_ADMIN)
             ->where('is_active', true)
             ->count();
 
         $users = User::query()
-            ->with(['officeLocation:id,name,timezone,work_days,latitude,longitude,radius_m'])
+            ->with(['officeLocation:id,name,timezone,work_days,latitude,longitude,radius_m', 'defaultShiftPattern'])
             ->where('is_active', true)
             ->whereDate('join_date', '<=', $selectedDate)
             ->where(fn ($query) => $query
@@ -92,13 +100,25 @@ class HrDashboardController extends Controller
         $holidayLocationIds = $holidays->whereNotNull('location_id')->pluck('location_id')->all();
 
         $schedulesByUser = UserShiftSchedule::query()
+            ->with('shift:id,code,start_time,end_time')
             ->whereIn('user_id', $userIds)
             ->whereDate('work_date', $selectedDate)
             ->get()
             ->keyBy('user_id');
 
+        $dayOfWeekIso = CarbonImmutable::parse($selectedDate)->dayOfWeekIso;
+        $patternShiftIds = $users
+            ->filter(fn (User $u): bool => ! $schedulesByUser->has($u->id) && $u->defaultShiftPattern !== null)
+            ->map(fn (User $u): ?int => $u->defaultShiftPattern->shiftIdForIsoDay($dayOfWeekIso))
+            ->filter()
+            ->unique()
+            ->values();
+        $patternShiftsById = $patternShiftIds->isNotEmpty()
+            ? Shift::query()->whereIn('id', $patternShiftIds)->get(['id', 'code', 'start_time', 'end_time'])->keyBy('id')
+            : collect();
+
         $leaveDaysByUser = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type')
+            ->with('leaveRequest:id,type,scheduled_start_time')
             ->whereIn('user_id', $userIds)
             ->whereDate('leave_date', $selectedDate)
             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
@@ -120,7 +140,7 @@ class HrDashboardController extends Controller
             ->get()
             ->groupBy('user_id');
 
-        $dailyRecap = $users->map(function (User $u) use ($selectedDate, $schedulesByUser, $leaveDaysByUser, $logsByUser, $visitsByUser, $globalHoliday, $holidayLocationIds): array {
+        $dailyRecap = $users->map(function (User $u) use ($selectedDate, $schedulesByUser, $patternShiftsById, $dayOfWeekIso, $leaveDaysByUser, $logsByUser, $visitsByUser, $globalHoliday, $holidayLocationIds): array {
             $tz = $u->officeLocation->timezone;
             $nowLocal = CarbonImmutable::now('UTC')->setTimezone($tz);
             $todayLocal = $nowLocal->toDateString();
@@ -157,12 +177,7 @@ class HrDashboardController extends Controller
 
                 $status = 'Belum Absen';
                 if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null) {
-                    $status = match ($approvedLeave->leaveRequest->type) {
-                        LeaveType::CUTI => 'Cuti',
-                        LeaveType::IZIN => 'Izin',
-                        LeaveType::SAKIT => 'Sakit',
-                        LeaveType::DINAS_LUAR => 'Dinas Luar',
-                    };
+                    $status = $approvedLeave->leaveRequest->type->label();
                 } elseif ($validVisits->isNotEmpty()) {
                     $status = 'Hadir';
                 } elseif (! $isEffectiveWorkDay) {
@@ -197,11 +212,7 @@ class HrDashboardController extends Controller
 
             $status = 'Belum Absen';
             if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null && $approvedLeave->leaveRequest->type !== LeaveType::DINAS_LUAR) {
-                $status = match ($approvedLeave->leaveRequest->type) {
-                    LeaveType::CUTI => 'Cuti',
-                    LeaveType::IZIN => 'Izin',
-                    LeaveType::SAKIT => 'Sakit',
-                };
+                $status = $approvedLeave->leaveRequest->type->label();
             } elseif ($activeLog !== null) {
                 $status = $activeLog->leave_request_id !== null
                     ? 'Dinas Luar'
@@ -210,8 +221,30 @@ class HrDashboardController extends Controller
                 $status = $dayOffLabel;
             } elseif ($selectedDate < $todayLocal) {
                 $status = $lastRejectedLog !== null ? 'Alpa (Ditolak HR)' : 'Alpa';
-            } elseif ($pendingLeave !== null && $pendingLeave->leaveRequest !== null) {
-                $status = 'Belum Absen (Pending '.$pendingLeave->leaveRequest->type->value.')';
+            } else {
+                $effectiveShift = $schedule?->shift;
+                if ($effectiveShift === null && $schedule === null && $u->defaultShiftPattern !== null) {
+                    $patternShiftId = $u->defaultShiftPattern->shiftIdForIsoDay($dayOfWeekIso);
+                    $effectiveShift = $patternShiftId !== null ? $patternShiftsById->get($patternShiftId) : null;
+                }
+                $dinasLeave = ($approvedLeave !== null && $approvedLeave->leaveRequest?->type === LeaveType::DINAS_LUAR)
+                    ? $approvedLeave->leaveRequest
+                    : null;
+                $effectiveEnd = $selectedDate === $todayLocal
+                    ? $this->scheduleResolver->effectiveEndTime($selectedDate, $tz, $effectiveShift, $dinasLeave)
+                    : null;
+
+                if ($selectedDate === $todayLocal && $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd)) {
+                    if ($pendingLeave !== null) {
+                        $status = 'Alpa (Ada Pengajuan Pending)';
+                    } elseif ($lastRejectedLog !== null) {
+                        $status = 'Alpa (Ditolak HR)';
+                    } else {
+                        $status = 'Alpa';
+                    }
+                } elseif ($pendingLeave !== null && $pendingLeave->leaveRequest !== null) {
+                    $status = 'Belum Absen (Pending '.$pendingLeave->leaveRequest->type->value.')';
+                }
             }
 
             $rejectedLogId = null;
@@ -245,8 +278,13 @@ class HrDashboardController extends Controller
             ];
         })->values();
 
-        $pendingAttendance = AttendanceLog::query()
-            ->with(['user:id,nik,name,reference_photo_url', 'location:id,name,latitude,longitude,radius_m,timezone', 'shift:id,code,end_time', 'leaveRequest:id,status'])
+        $pendingAttendanceRecords = AttendanceLog::query()
+            ->with([
+                'user:id,nik,name,reference_photo_url',
+                'location:id,name,latitude,longitude,radius_m,timezone',
+                'shift:id,code,start_time,end_time',
+                'leaveRequest:id,status,destination_location,scheduled_start_time',
+            ])
             ->where(function ($q): void {
                 $q->where('clock_in_status', VerificationStatus::PENDING_REVIEW)
                     ->orWhere('clock_out_status', VerificationStatus::PENDING_REVIEW);
@@ -254,11 +292,111 @@ class HrDashboardController extends Controller
             ->orderByRaw('CASE WHEN work_date = ? THEN 0 ELSE 1 END', [$selectedDate])
             ->orderByDesc('work_date')
             ->limit(100)
-            ->get()
-            ->map(function (AttendanceLog $log): array {
-                $phase = $log->clock_in_status === VerificationStatus::PENDING_REVIEW ? 'clock_in' : 'clock_out';
+            ->get();
+
+        $pendingVisitRecords = SalesVisit::query()
+            ->with(['user:id,nik,name,reference_photo_url', 'outletLocation:id,name,latitude,longitude,radius_m,timezone'])
+            ->where('verification_status', VerificationStatus::PENDING_REVIEW)
+            ->orderByRaw('CASE WHEN visit_date = ? THEN 0 ELSE 1 END', [$selectedDate])
+            ->orderByDesc('visit_date')
+            ->limit(100)
+            ->get();
+
+        $queueDates = $pendingAttendanceRecords
+            ->map(fn (AttendanceLog $l): string => $l->work_date->toDateString())
+            ->concat($pendingVisitRecords->map(fn (SalesVisit $v): string => $v->visit_date->toDateString()))
+            ->unique()
+            ->values();
+
+        $collectiveLeaveHolidays = $queueDates->isNotEmpty()
+            ? Holiday::query()
+                ->where('holiday_type', HolidayType::COLLECTIVE_LEAVE)
+                ->whereIn('holiday_date', $queueDates)
+                ->get(['holiday_date', 'location_id'])
+            : collect();
+
+        $isCollectiveLeave = fn (string $date, int $locationId): bool => $collectiveLeaveHolidays->contains(
+            fn (Holiday $h): bool => $h->holiday_date->toDateString() === $date
+                && ($h->location_id === null || $h->location_id === $locationId)
+        );
+
+        // Peers per pending date: 2 queries per date instead of 2 per review item.
+        $sharedPeerLookup = [];
+        $addPeer = function (string $date, ?string $device, int $userId, string $nik, string $name, ?string $time) use (&$sharedPeerLookup): void {
+            if ($device === null || $device === '') {
+                return;
+            }
+
+            $sharedPeerLookup["{$date}|{$device}"][] = ['user_id' => $userId, 'nik' => $nik, 'name' => $name, 'time' => $time];
+        };
+
+        foreach ($queueDates as $peerDate) {
+            foreach (AttendanceLog::query()
+                ->with(['user:id,nik,name', 'location:id,timezone'])
+                ->whereDate('work_date', $peerDate)
+                ->where(fn ($q) => $q->whereNotNull('clock_in_device_id')->orWhereNotNull('clock_out_device_id'))
+                ->get() as $peer) {
+                $addPeer($peerDate, $peer->clock_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_in_at?->setTimezone($peer->location->timezone)->format('H:i'));
+                $addPeer($peerDate, $peer->clock_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_out_at?->setTimezone($peer->location->timezone)->format('H:i'));
+            }
+
+            foreach (SalesVisit::query()
+                ->with(['user:id,nik,name', 'outletLocation:id,timezone'])
+                ->whereDate('visit_date', $peerDate)
+                ->where(fn ($q) => $q->whereNotNull('visit_in_device_id')->orWhereNotNull('visit_out_device_id'))
+                ->get() as $peer) {
+                $addPeer($peerDate, $peer->visit_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_in_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
+                $addPeer($peerDate, $peer->visit_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_out_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
+            }
+        }
+
+        $sharedDevicePeers = function (array $flags, ?string $deviceId, string $date, int $excludeUserId) use ($sharedPeerLookup): array {
+            if (! in_array('SHARED_DEVICE', $flags, true) || $deviceId === null || $deviceId === '') {
+                return [];
+            }
+
+            return array_values(array_map(
+                fn (array $peer): array => ['nik' => $peer['nik'], 'name' => $peer['name'], 'time' => $peer['time']],
+                array_filter(
+                    $sharedPeerLookup["{$date}|{$deviceId}"] ?? [],
+                    fn (array $peer): bool => $peer['user_id'] !== $excludeUserId,
+                ),
+            ));
+        };
+
+        $pendingAttendance = $pendingAttendanceRecords->flatMap(function (AttendanceLog $log) use ($isCollectiveLeave, $sharedDevicePeers): array {
+            $phases = [];
+            if ($log->clock_in_status === VerificationStatus::PENDING_REVIEW) {
+                $phases[] = 'clock_in';
+            }
+            if ($log->clock_out_status === VerificationStatus::PENDING_REVIEW) {
+                $phases[] = 'clock_out';
+            }
+
+            $date = $log->work_date->toDateString();
+            $dinasInfo = $log->leaveRequest !== null ? [
+                'destination_location' => $log->leaveRequest->destination_location,
+                'scheduled_start_time' => $log->leaveRequest->scheduled_start_time,
+                'status' => $log->leaveRequest->status->value,
+            ] : null;
+            $collective = $isCollectiveLeave($date, $log->location_id);
+
+            return array_map(function (string $phase) use ($log, $date, $dinasInfo, $collective, $sharedDevicePeers): array {
                 $flags = $phase === 'clock_in' ? ($log->clock_in_anomaly_flags ?? []) : ($log->clock_out_anomaly_flags ?? []);
                 $photoPath = $phase === 'clock_in' ? $log->clock_in_photo_url : $log->clock_out_photo_url;
+                $deviceId = $phase === 'clock_in' ? $log->clock_in_device_id : $log->clock_out_device_id;
+
+                $defaultOutTime = null;
+                if (in_array('MISSED_CLOCK_OUT', $flags, true)) {
+                    $defaultOutTime = $log->schedule_end_time !== null
+                        ? substr($log->schedule_end_time, 0, 5)
+                        : $this->scheduleResolver->effectiveEndTime(
+                            $date,
+                            $log->location->timezone,
+                            $log->shift,
+                            $log->leaveRequest,
+                        )?->format('H:i');
+                }
 
                 return [
                     'kind' => 'attendance',
@@ -267,11 +405,11 @@ class HrDashboardController extends Controller
                     'user_id' => $log->user_id,
                     'nik' => $log->user->nik,
                     'name' => $log->user->name,
-                    'date' => $log->work_date->toDateString(),
+                    'date' => $date,
                     'location_name' => $log->location->name,
-                    'target_lat' => (float) $log->location->latitude,
-                    'target_lng' => (float) $log->location->longitude,
-                    'radius_m' => $log->location->radius_m,
+                    'target_lat' => (float) ($log->office_lat ?? $log->location->latitude),
+                    'target_lng' => (float) ($log->office_lng ?? $log->location->longitude),
+                    'radius_m' => $log->office_radius_m ?? $log->location->radius_m,
                     'user_lat' => $phase === 'clock_in' ? ($log->clock_in_lat !== null ? (float) $log->clock_in_lat : null) : ($log->clock_out_lat !== null ? (float) $log->clock_out_lat : null),
                     'user_lng' => $phase === 'clock_in' ? ($log->clock_in_lng !== null ? (float) $log->clock_in_lng : null) : ($log->clock_out_lng !== null ? (float) $log->clock_out_lng : null),
                     'accuracy_m' => $phase === 'clock_in' ? ($log->clock_in_accuracy_m !== null ? (float) $log->clock_in_accuracy_m : null) : ($log->clock_out_accuracy_m !== null ? (float) $log->clock_out_accuracy_m : null),
@@ -282,42 +420,46 @@ class HrDashboardController extends Controller
                     'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
                     'review_locked' => $log->leave_request_id !== null
                         && $log->leaveRequest?->status === LeaveStatus::PENDING,
+                    'default_out_time' => $defaultOutTime,
+                    'dinas_info' => $dinasInfo,
+                    'is_collective_leave_date' => $collective,
+                    'shared_device_peers' => $sharedDevicePeers($flags, $deviceId, $date, $log->user_id),
                 ];
-            });
+            }, $phases);
+        })->values();
 
-        $pendingVisits = SalesVisit::query()
-            ->with(['user:id,nik,name,reference_photo_url', 'outletLocation:id,name,latitude,longitude,radius_m,timezone'])
-            ->where('verification_status', VerificationStatus::PENDING_REVIEW)
-            ->orderByRaw('CASE WHEN visit_date = ? THEN 0 ELSE 1 END', [$selectedDate])
-            ->orderByDesc('visit_date')
-            ->limit(100)
-            ->get()
-            ->map(function (SalesVisit $visit): array {
-                $flags = $visit->anomaly_flags ?? [];
+        $pendingVisits = $pendingVisitRecords->map(function (SalesVisit $visit) use ($isCollectiveLeave, $sharedDevicePeers): array {
+            $flags = $visit->anomaly_flags ?? [];
+            $date = $visit->visit_date->toDateString();
 
-                return [
-                    'kind' => 'visit',
-                    'id' => $visit->id,
-                    'phase' => 'visit',
-                    'user_id' => $visit->user_id,
-                    'nik' => $visit->user->nik,
-                    'name' => $visit->user->name,
-                    'date' => $visit->visit_date->toDateString(),
-                    'location_name' => $visit->outletLocation->name,
-                    'target_lat' => (float) $visit->outletLocation->latitude,
-                    'target_lng' => (float) $visit->outletLocation->longitude,
-                    'radius_m' => $visit->outletLocation->radius_m,
-                    'user_lat' => $visit->visit_in_lat !== null ? (float) $visit->visit_in_lat : null,
-                    'user_lng' => $visit->visit_in_lng !== null ? (float) $visit->visit_in_lng : null,
-                    'accuracy_m' => $visit->visit_in_accuracy_m !== null ? (float) $visit->visit_in_accuracy_m : null,
-                    'flags' => $flags,
-                    'notes' => $visit->visit_in_notes ?? $visit->visit_notes,
-                    'photo_url' => $visit->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($visit->visit_in_photo_url) : null,
-                    'reference_photo_url' => $visit->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($visit->user->reference_photo_url) : null,
-                    'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
-                    'review_locked' => false,
-                ];
-            });
+            return [
+                'kind' => 'visit',
+                'id' => $visit->id,
+                'phase' => 'visit',
+                'user_id' => $visit->user_id,
+                'nik' => $visit->user->nik,
+                'name' => $visit->user->name,
+                'date' => $date,
+                'location_name' => $visit->outletLocation->name,
+                'target_lat' => (float) ($visit->outlet_lat ?? $visit->outletLocation->latitude),
+                'target_lng' => (float) ($visit->outlet_lng ?? $visit->outletLocation->longitude),
+                'radius_m' => $visit->outlet_radius_m ?? $visit->outletLocation->radius_m,
+                'user_lat' => $visit->visit_in_lat !== null ? (float) $visit->visit_in_lat : null,
+                'user_lng' => $visit->visit_in_lng !== null ? (float) $visit->visit_in_lng : null,
+                'accuracy_m' => $visit->visit_in_accuracy_m !== null ? (float) $visit->visit_in_accuracy_m : null,
+                'flags' => $flags,
+                'notes' => $visit->visit_in_notes ?? $visit->visit_notes,
+                'photo_url' => $visit->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($visit->visit_in_photo_url) : null,
+                'reference_photo_url' => $visit->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($visit->user->reference_photo_url) : null,
+                'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
+                'review_locked' => $visit->visit_status === VisitStatus::IN_PROGRESS,
+                'visit_status' => $visit->visit_status->value,
+                'default_out_time' => null,
+                'dinas_info' => null,
+                'is_collective_leave_date' => $isCollectiveLeave($date, $visit->outlet_location_id),
+                'shared_device_peers' => $sharedDevicePeers($flags, $visit->visit_in_device_id, $date, $visit->user_id),
+            ];
+        });
 
         $pendingLeaveCount = LeaveRequest::query()
             ->where('status', LeaveStatus::PENDING)
@@ -348,6 +490,7 @@ class HrDashboardController extends Controller
 
                     return [
                         'id' => $v->id,
+                        'user_id' => $u->id,
                         'nik' => $u->nik,
                         'name' => $u->name,
                         'outlet_name' => $v->outletLocation->name,
@@ -365,6 +508,42 @@ class HrDashboardController extends Controller
             })
             ->values();
 
+        /** @var User $actor */
+        $actor = $request->user();
+        $recentManualRaw = AuditLog::query()
+            ->with('actor:id,nik,name')
+            ->where('action', AuditAction::MANUAL_ATTENDANCE)
+            ->where('actor_id', '!=', $actor->id)
+            ->where('created_at', '>=', now('UTC')->subDays(7))
+            ->latest('id')
+            ->limit(20)
+            ->get();
+
+        $manualTargetIds = $recentManualRaw
+            ->map(fn (AuditLog $entry): ?int => isset($entry->new_values['user_id']) ? (int) $entry->new_values['user_id'] : null)
+            ->filter()
+            ->unique()
+            ->values();
+        $manualTargetNames = $manualTargetIds->isNotEmpty()
+            ? User::query()->whereIn('id', $manualTargetIds)->pluck('name', 'id')
+            : collect();
+
+        $recentManualEntries = $recentManualRaw->map(function (AuditLog $entry) use ($manualTargetNames): array {
+            $targetId = isset($entry->new_values['user_id']) ? (int) $entry->new_values['user_id'] : null;
+
+            return [
+                'id' => $entry->id,
+                'actor_nik' => $entry->actor?->nik,
+                'actor_name' => $entry->actor?->name,
+                'entity' => $entry->entity,
+                'record_id' => $entry->record_id,
+                'target_name' => $targetId !== null ? ($manualTargetNames->get($targetId) ?? '-') : '-',
+                'date' => $entry->new_values['work_date'] ?? $entry->new_values['visit_date'] ?? null,
+                'reason' => $entry->reason,
+                'created_at' => $entry->created_at->toIso8601String(),
+            ];
+        })->values();
+
         return Inertia::render('admin/Dashboard', [
             'selectedDate' => $selectedDate,
             'todayDate' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
@@ -375,8 +554,11 @@ class HrDashboardController extends Controller
             'dailyRecap' => $dailyRecap,
             'salesVisits' => $salesVisits,
             'pendingQueue' => $pendingAttendance->concat($pendingVisits)->values(),
+            'recentManualEntries' => $recentManualEntries,
             'employees' => $users->map(fn (User $u): array => ['id' => $u->id, 'nik' => $u->nik, 'name' => $u->name, 'role' => $u->role->value]),
             'shifts' => Shift::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']),
+            'outlets' => Location::query()->where('type', LocationType::OUTLET)->where('status', LocationStatus::ACTIVE)->orderBy('name')->get(['id', 'code', 'name']),
+            'categories' => ActivityCategory::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -389,12 +571,6 @@ class HrDashboardController extends Controller
             abort(403, 'Dilarang memverifikasi absensi milik sendiri.');
         }
 
-        if ($this->linkedDinasIsPending($attendanceLog)) {
-            throw ValidationException::withMessages([
-                'attendance' => ['Tunggu persetujuan Dinas Luar sebelum memverifikasi absensi ini.'],
-            ]);
-        }
-
         $validated = $request->validate([
             'phase' => ['required', 'in:clock_in,clock_out'],
             'decision' => ['required', 'in:APPROVED,REJECTED'],
@@ -404,51 +580,101 @@ class HrDashboardController extends Controller
 
         $phase = (string) $validated['phase'];
         $decision = VerificationStatus::from((string) $validated['decision']);
+        $rejectReason = trim((string) ($validated['reject_reason'] ?? ''));
 
-        if ($decision === VerificationStatus::REJECTED && trim((string) ($validated['reject_reason'] ?? '')) === '') {
+        if ($decision === VerificationStatus::REJECTED && $rejectReason === '') {
             throw ValidationException::withMessages([
                 'reject_reason' => ['Alasan penolakan wajib diisi.'],
             ]);
         }
 
-        if ($phase === 'clock_in') {
-            $updates = [
-                'clock_in_status' => $decision,
-                'clock_in_reviewed_by' => $actor->id,
-                'clock_in_reviewed_at' => now('UTC'),
-                'clock_in_reject_reason' => $decision === VerificationStatus::REJECTED ? trim((string) $validated['reject_reason']) : null,
-            ];
-            if ($decision === VerificationStatus::REJECTED) {
-                $updates['is_active_attempt'] = null;
-            }
-            $this->applyAttendanceReview($attendanceLog, $updates);
-        } else {
-            $updates = [
-                'clock_out_status' => $decision,
-                'clock_out_reviewed_by' => $actor->id,
-                'clock_out_reviewed_at' => now('UTC'),
-                'clock_out_reject_reason' => $decision === VerificationStatus::REJECTED ? trim((string) $validated['reject_reason']) : null,
-            ];
-            if ($decision === VerificationStatus::APPROVED && $attendanceLog->clock_out_at === null) {
-                if (! empty($validated['clock_out_at'])) {
-                    $updates['clock_out_at'] = CarbonImmutable::parse((string) $validated['clock_out_at'])->utc();
-                } else {
-                    // PRD v8: default to effective_end_time (covers day-off / no-shift rows too).
-                    $tz = $attendanceLog->location->timezone;
-                    $effectiveEnd = $this->scheduleResolver->effectiveEndTime(
-                        $attendanceLog->work_date->toDateString(),
-                        $tz,
-                        $attendanceLog->shift,
-                        $attendanceLog->leaveRequest,
-                    );
+        $updatedLog = DB::transaction(function () use ($attendanceLog, $actor, $phase, $decision, $rejectReason, $validated): AttendanceLog {
+            $locked = AttendanceLog::query()
+                ->with(['location', 'shift', 'leaveRequest', 'user'])
+                ->whereKey($attendanceLog->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-                    if ($effectiveEnd !== null) {
-                        $updates['clock_out_at'] = $effectiveEnd->utc();
+            if ($this->linkedDinasIsPending($locked)) {
+                throw ValidationException::withMessages([
+                    'attendance' => ['Tunggu persetujuan Dinas Luar sebelum memverifikasi absensi ini.'],
+                ]);
+            }
+
+            $nowUtc = now('UTC');
+
+            if ($phase === 'clock_in') {
+                if ($locked->clock_in_status !== VerificationStatus::PENDING_REVIEW) {
+                    throw ValidationException::withMessages([
+                        'attendance' => ['Status clock-in tidak lagi PENDING_REVIEW.'],
+                    ]);
+                }
+
+                $updates = [
+                    'clock_in_status' => $decision,
+                    'clock_in_reviewed_by' => $actor->id,
+                    'clock_in_reviewed_at' => $nowUtc,
+                    'clock_in_reject_reason' => $decision === VerificationStatus::REJECTED ? $rejectReason : null,
+                ];
+
+                if ($decision === VerificationStatus::REJECTED) {
+                    $updates['is_active_attempt'] = null;
+                    if ($locked->clock_out_status !== null || $locked->clock_out_at !== null) {
+                        $updates['clock_out_status'] = VerificationStatus::REJECTED;
+                        $updates['clock_out_reviewed_by'] = $actor->id;
+                        $updates['clock_out_reviewed_at'] = $nowUtc;
+                        $updates['clock_out_reject_reason'] = $rejectReason;
+                    }
+                }
+            } else {
+                if ($locked->clock_out_status !== VerificationStatus::PENDING_REVIEW) {
+                    throw ValidationException::withMessages([
+                        'attendance' => ['Status clock-out tidak lagi PENDING_REVIEW.'],
+                    ]);
+                }
+
+                $updates = [
+                    'clock_out_status' => $decision,
+                    'clock_out_reviewed_by' => $actor->id,
+                    'clock_out_reviewed_at' => $nowUtc,
+                    'clock_out_reject_reason' => $decision === VerificationStatus::REJECTED ? $rejectReason : null,
+                ];
+
+                if ($decision === VerificationStatus::APPROVED && $locked->clock_out_at === null) {
+                    $outAt = null;
+                    if (! empty($validated['clock_out_at'])) {
+                        $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'])->utc();
+                    } else {
+                        // PRD v8: default to effective_end_time (covers day-off / no-shift rows too).
+                        $tz = $locked->location->timezone;
+                        $effectiveEnd = $this->scheduleResolver->effectiveEndTime(
+                            $locked->work_date->toDateString(),
+                            $tz,
+                            $locked->shift,
+                            $locked->leaveRequest,
+                        );
+
+                        if ($effectiveEnd !== null) {
+                            $outAt = $effectiveEnd->utc();
+                        }
+                    }
+
+                    if ($outAt !== null) {
+                        if ($locked->clock_in_at !== null && $outAt->lessThanOrEqualTo($locked->clock_in_at)) {
+                            throw ValidationException::withMessages([
+                                'clock_out_at' => ['Jam pulang harus setelah jam masuk.'],
+                            ]);
+                        }
+                        $updates['clock_out_at'] = $outAt;
                     }
                 }
             }
-            $this->applyAttendanceReview($attendanceLog, $updates);
-        }
+
+            $locked->update($updates);
+            $this->syncCollectiveLeaveFor($locked->user, $locked->work_date->toDateString());
+
+            return $locked->fresh();
+        });
 
         if ($decision === VerificationStatus::REJECTED) {
             $owner = $attendanceLog->user;
@@ -456,11 +682,11 @@ class HrDashboardController extends Controller
                 employeeName: $owner->name,
                 dateLabel: $attendanceLog->work_date->toDateString(),
                 phaseLabel: $phase === 'clock_in' ? 'Clock-In' : 'Clock-Out',
-                rejectReason: trim((string) $validated['reject_reason']),
+                rejectReason: $rejectReason,
             ));
         }
 
-        return response()->json(['attendance' => $attendanceLog->fresh()]);
+        return response()->json(['attendance' => $updatedLog]);
     }
 
     public function correctAttendanceStatus(Request $request, AttendanceLog $attendanceLog): JsonResponse
@@ -475,56 +701,210 @@ class HrDashboardController extends Controller
         $validated = $request->validate([
             'phase' => ['required', 'in:clock_in,clock_out'],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'clock_in_time' => ['nullable', 'date_format:H:i'],
+            'clock_out_time' => ['nullable', 'date_format:H:i'],
         ]);
 
         $phase = (string) $validated['phase'];
-        $workDate = $attendanceLog->work_date->toDateString();
+        $reason = trim((string) $validated['reason']);
 
-        if ($phase === 'clock_in') {
-            $newerExists = AttendanceLog::query()
-                ->where('user_id', $attendanceLog->user_id)
-                ->whereDate('work_date', $workDate)
-                ->where('attempt_no', '>', $attendanceLog->attempt_no)
-                ->exists();
+        $result = DB::transaction(function () use ($attendanceLog, $actor, $phase, $reason, $validated): array {
+            User::query()->whereKey($attendanceLog->user_id)->lockForUpdate()->firstOrFail();
 
-            $activeOtherExists = AttendanceLog::query()
-                ->where('user_id', $attendanceLog->user_id)
-                ->whereDate('work_date', $workDate)
-                ->where('is_active_attempt', 1)
-                ->where('id', '!=', $attendanceLog->id)
-                ->exists();
+            $locked = AttendanceLog::query()
+                ->with(['location', 'shift', 'leaveRequest', 'user'])
+                ->whereKey($attendanceLog->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            if ($newerExists || $activeOtherExists || $this->scheduleResolver->hasApprovedTimeOff($attendanceLog->user_id, $workDate)) {
-                return response()->json([
-                    'message' => 'Koreksi ditolak karena sudah ada percobaan lebih baru, baris aktif lain, atau cuti/izin/sakit APPROVED.',
-                ], 409);
+            $currentStatus = $phase === 'clock_in' ? $locked->clock_in_status : $locked->clock_out_status;
+            if ($currentStatus !== VerificationStatus::REJECTED) {
+                throw ValidationException::withMessages([
+                    'attendance' => ['Hanya status REJECTED yang dapat dikoreksi.'],
+                ]);
             }
 
-            $this->applyAttendanceReview($attendanceLog, [
-                'clock_in_status' => VerificationStatus::APPROVED,
-                'is_active_attempt' => 1,
-                'clock_in_reviewed_by' => $actor->id,
-                'clock_in_reviewed_at' => now('UTC'),
-            ], cancelPendingLeave: true);
-        } else {
-            $this->applyAttendanceReview($attendanceLog, [
-                'clock_out_status' => VerificationStatus::APPROVED,
-                'clock_out_reviewed_by' => $actor->id,
-                'clock_out_reviewed_at' => now('UTC'),
-            ]);
+            $workDate = $locked->work_date->toDateString();
+            $tz = $locked->location->timezone;
+
+            $newClockInAt = ! empty($validated['clock_in_time'])
+                ? CarbonImmutable::parse("{$workDate} {$validated['clock_in_time']}:00", $tz)->utc()
+                : $locked->clock_in_at;
+            $newClockOutAt = ! empty($validated['clock_out_time'])
+                ? CarbonImmutable::parse("{$workDate} {$validated['clock_out_time']}:00", $tz)->utc()
+                : $locked->clock_out_at;
+
+            if ($newClockInAt !== null && $newClockOutAt !== null && $newClockOutAt->lessThanOrEqualTo($newClockInAt)) {
+                throw ValidationException::withMessages([
+                    'clock_out_time' => ['Jam pulang harus setelah jam masuk.'],
+                ]);
+            }
+
+            $timeUpdates = [];
+            $oldValues = [$phase => VerificationStatus::REJECTED->value];
+            $newValues = [$phase => VerificationStatus::APPROVED->value];
+
+            if (! empty($validated['clock_in_time']) && $newClockInAt !== null) {
+                $oldValues['clock_in_at'] = $locked->clock_in_at?->toIso8601String();
+                $newValues['clock_in_at'] = $newClockInAt->toIso8601String();
+                $timeUpdates['clock_in_at'] = $newClockInAt;
+
+                $effectiveStart = $locked->schedule_start_time !== null
+                    ? CarbonImmutable::parse("{$workDate} {$locked->schedule_start_time}", $tz)
+                    : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift, $locked->leaveRequest);
+                if ($effectiveStart !== null) {
+                    $shift = $locked->getRelationValue('shift');
+                    $grace = $locked->grace_period_minutes ?? ($shift instanceof Shift ? $shift->grace_period_minutes : 10);
+                    $localIn = $newClockInAt->setTimezone($tz);
+                    $lateLimit = $effectiveStart->addMinutes($grace);
+                    $timeUpdates['late_minutes'] = $localIn->greaterThan($lateLimit)
+                        ? (int) ceil($effectiveStart->diffInSeconds($localIn) / 60)
+                        : 0;
+                    $oldValues['late_minutes'] = $locked->late_minutes;
+                    $newValues['late_minutes'] = $timeUpdates['late_minutes'];
+                }
+            }
+
+            if (! empty($validated['clock_out_time']) && $newClockOutAt !== null) {
+                $oldValues['clock_out_at'] = $locked->clock_out_at?->toIso8601String();
+                $newValues['clock_out_at'] = $newClockOutAt->toIso8601String();
+                $timeUpdates['clock_out_at'] = $newClockOutAt;
+
+                $effectiveEnd = $locked->schedule_end_time !== null
+                    ? CarbonImmutable::parse("{$workDate} {$locked->schedule_end_time}", $tz)
+                    : $this->scheduleResolver->effectiveEndTime($workDate, $tz, $locked->shift, $locked->leaveRequest);
+                if ($effectiveEnd !== null) {
+                    $localOut = $newClockOutAt->setTimezone($tz);
+                    $timeUpdates['early_leave_minutes'] = $localOut->lessThan($effectiveEnd)
+                        ? (int) ceil($localOut->diffInSeconds($effectiveEnd) / 60)
+                        : 0;
+                    $oldValues['early_leave_minutes'] = $locked->early_leave_minutes;
+                    $newValues['early_leave_minutes'] = $timeUpdates['early_leave_minutes'];
+                }
+            }
+
+            if ($phase === 'clock_in') {
+                $newerExists = AttendanceLog::query()
+                    ->where('user_id', $locked->user_id)
+                    ->whereDate('work_date', $workDate)
+                    ->where('attempt_no', '>', $locked->attempt_no)
+                    ->lockForUpdate()
+                    ->exists();
+
+                $activeOtherExists = AttendanceLog::query()
+                    ->where('user_id', $locked->user_id)
+                    ->whereDate('work_date', $workDate)
+                    ->where('is_active_attempt', 1)
+                    ->where('id', '!=', $locked->id)
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($newerExists || $activeOtherExists || $this->scheduleResolver->hasApprovedTimeOff($locked->user_id, $workDate)) {
+                    return ['conflict' => true, 'attendance' => null];
+                }
+
+                $this->helper->cancelPendingLeaveDayOnPresence($locked->user_id, $workDate);
+                $locked->update(array_merge([
+                    'clock_in_status' => VerificationStatus::APPROVED,
+                    'is_active_attempt' => 1,
+                    'clock_in_reviewed_by' => $actor->id,
+                    'clock_in_reviewed_at' => now('UTC'),
+                ], $timeUpdates));
+            } else {
+                $locked->update(array_merge([
+                    'clock_out_status' => VerificationStatus::APPROVED,
+                    'clock_out_reviewed_by' => $actor->id,
+                    'clock_out_reviewed_at' => now('UTC'),
+                ], $timeUpdates));
+            }
+
+            $this->syncCollectiveLeaveFor($locked->user, $workDate);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'attendance_logs',
+                recordId: $locked->id,
+                action: AuditAction::CORRECT_STATUS,
+                oldValues: $oldValues,
+                newValues: $newValues,
+                reason: $reason,
+            );
+
+            return ['conflict' => false, 'attendance' => $locked->fresh()];
+        });
+
+        if ($result['conflict']) {
+            return response()->json([
+                'message' => 'Koreksi ditolak karena sudah ada percobaan lebih baru, baris aktif lain, atau cuti/izin/sakit APPROVED.',
+            ], 409);
         }
 
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'attendance_logs',
-            recordId: $attendanceLog->id,
-            action: AuditAction::CORRECT_STATUS,
-            oldValues: [$phase => VerificationStatus::REJECTED->value],
-            newValues: [$phase => VerificationStatus::APPROVED->value],
-            reason: trim((string) $validated['reason']),
-        );
+        return response()->json(['attendance' => $result['attendance']]);
+    }
 
-        return response()->json(['attendance' => $attendanceLog->fresh()]);
+    public function correctVisitStatus(Request $request, SalesVisit $salesVisit): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($salesVisit->user_id === $actor->id) {
+            abort(403, 'Dilarang mengoreksi status kunjungan milik sendiri.');
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $reason = trim((string) $validated['reason']);
+
+        $result = DB::transaction(function () use ($salesVisit, $actor, $reason): array {
+            $locked = SalesVisit::query()
+                ->with('user')
+                ->whereKey($salesVisit->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->verification_status !== VerificationStatus::REJECTED) {
+                throw ValidationException::withMessages([
+                    'visit' => ['Hanya kunjungan berstatus REJECTED yang dapat dikoreksi.'],
+                ]);
+            }
+
+            $visitDate = $locked->visit_date->toDateString();
+            if ($this->scheduleResolver->hasApprovedTimeOff($locked->user_id, $visitDate)) {
+                return ['conflict' => true, 'visit' => null];
+            }
+
+            $locked->update([
+                'verification_status' => VerificationStatus::APPROVED,
+                'reviewed_by' => $actor->id,
+                'reviewed_at' => now('UTC'),
+                'reject_reason' => null,
+            ]);
+
+            $this->helper->cancelPendingLeaveDayOnPresence($locked->user_id, $visitDate);
+            $this->syncCollectiveLeaveFor($locked->user, $visitDate);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'sales_visits',
+                recordId: $locked->id,
+                action: AuditAction::CORRECT_STATUS,
+                oldValues: ['verification_status' => VerificationStatus::REJECTED->value],
+                newValues: ['verification_status' => VerificationStatus::APPROVED->value],
+                reason: $reason,
+            );
+
+            return ['conflict' => false, 'visit' => $locked->fresh()];
+        });
+
+        if ($result['conflict']) {
+            return response()->json([
+                'message' => 'Koreksi ditolak karena terdapat Cuti/Izin/Sakit APPROVED pada tanggal tersebut.',
+            ], 409);
+        }
+
+        return response()->json(['visit' => $result['visit']]);
     }
 
     public function reviewVisit(Request $request, SalesVisit $salesVisit): JsonResponse
@@ -536,12 +916,6 @@ class HrDashboardController extends Controller
             abort(403, 'Dilarang memverifikasi kunjungan milik sendiri.');
         }
 
-        if ($salesVisit->visit_status === VisitStatus::IN_PROGRESS) {
-            throw ValidationException::withMessages([
-                'visit' => ['Kunjungan masih berjalan. Tunggu Visit Out sebelum meninjau.'],
-            ]);
-        }
-
         $validated = $request->validate([
             'decision' => ['required', 'in:APPROVED,REJECTED'],
             'reject_reason' => ['nullable', 'string', 'max:500'],
@@ -549,30 +923,62 @@ class HrDashboardController extends Controller
         ]);
 
         $decision = VerificationStatus::from((string) $validated['decision']);
-        if ($decision === VerificationStatus::REJECTED && trim((string) ($validated['reject_reason'] ?? '')) === '') {
+        $rejectReason = trim((string) ($validated['reject_reason'] ?? ''));
+        if ($decision === VerificationStatus::REJECTED && $rejectReason === '') {
             throw ValidationException::withMessages([
                 'reject_reason' => ['Alasan penolakan wajib diisi.'],
             ]);
         }
 
-        $updates = [
-            'verification_status' => $decision,
-            'reviewed_by' => $actor->id,
-            'reviewed_at' => now('UTC'),
-            'reject_reason' => $decision === VerificationStatus::REJECTED ? trim((string) $validated['reject_reason']) : null,
-        ];
+        $updatedVisit = DB::transaction(function () use ($salesVisit, $actor, $decision, $rejectReason, $validated): SalesVisit {
+            $locked = SalesVisit::query()
+                ->with('user')
+                ->whereKey($salesVisit->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ($decision === VerificationStatus::APPROVED && $salesVisit->visit_out_at === null && ! empty($validated['visit_out_at'])) {
-            $outAt = CarbonImmutable::parse((string) $validated['visit_out_at'])->utc();
-            $updates['visit_out_at'] = $outAt;
-            $updates['duration_minutes'] = $salesVisit->visit_in_at !== null
-                ? (int) $salesVisit->visit_in_at->diffInMinutes($outAt)
-                : null;
-        }
+            if ($locked->visit_status === VisitStatus::IN_PROGRESS) {
+                throw ValidationException::withMessages([
+                    'visit' => ['Kunjungan masih berjalan. Tunggu Visit Out sebelum meninjau.'],
+                ]);
+            }
 
-        DB::transaction(function () use ($salesVisit, $updates): void {
-            $salesVisit->update($updates);
-            $this->syncCollectiveLeaveFor($salesVisit->user, $salesVisit->visit_date->toDateString());
+            if ($locked->visit_status === VisitStatus::CANCELLED) {
+                throw ValidationException::withMessages([
+                    'visit' => ['Kunjungan yang sudah dibatalkan tidak dapat diverifikasi.'],
+                ]);
+            }
+
+            if ($locked->verification_status !== VerificationStatus::PENDING_REVIEW) {
+                throw ValidationException::withMessages([
+                    'visit' => ['Status kunjungan tidak lagi PENDING_REVIEW.'],
+                ]);
+            }
+
+            $updates = [
+                'verification_status' => $decision,
+                'reviewed_by' => $actor->id,
+                'reviewed_at' => now('UTC'),
+                'reject_reason' => $decision === VerificationStatus::REJECTED ? $rejectReason : null,
+            ];
+
+            if ($decision === VerificationStatus::APPROVED && $locked->visit_out_at === null && ! empty($validated['visit_out_at'])) {
+                $outAt = CarbonImmutable::parse((string) $validated['visit_out_at'])->utc();
+                if ($locked->visit_in_at !== null && $outAt->lessThanOrEqualTo($locked->visit_in_at)) {
+                    throw ValidationException::withMessages([
+                        'visit_out_at' => ['Jam selesai kunjungan harus setelah jam mulai.'],
+                    ]);
+                }
+                $updates['visit_out_at'] = $outAt;
+                $updates['duration_minutes'] = $locked->visit_in_at !== null
+                    ? (int) $locked->visit_in_at->diffInMinutes($outAt)
+                    : null;
+            }
+
+            $locked->update($updates);
+            $this->syncCollectiveLeaveFor($locked->user, $locked->visit_date->toDateString());
+
+            return $locked->fresh();
         });
 
         if ($decision === VerificationStatus::REJECTED) {
@@ -581,11 +987,11 @@ class HrDashboardController extends Controller
                 employeeName: $owner->name,
                 dateLabel: $salesVisit->visit_date->toDateString(),
                 phaseLabel: 'Kunjungan Sales',
-                rejectReason: trim((string) $validated['reject_reason']),
+                rejectReason: $rejectReason,
             ));
         }
 
-        return response()->json(['visit' => $salesVisit->fresh()]);
+        return response()->json(['visit' => $updatedVisit]);
     }
 
     public function bulkApprove(Request $request): JsonResponse
@@ -594,7 +1000,7 @@ class HrDashboardController extends Controller
         $actor = $request->user();
 
         $validated = $request->validate([
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.kind' => ['required', 'in:attendance,visit'],
             'items.*.id' => ['required', 'integer'],
             'items.*.phase' => ['nullable', 'in:clock_in,clock_out'],
@@ -605,7 +1011,7 @@ class HrDashboardController extends Controller
         DB::transaction(function () use ($validated, $actor, &$approved): void {
             foreach ($validated['items'] as $item) {
                 if ($item['kind'] === 'attendance') {
-                    $log = AttendanceLog::query()->find((int) $item['id']);
+                    $log = AttendanceLog::query()->lockForUpdate()->find((int) $item['id']);
                     if ($log === null || $log->user_id === $actor->id || $this->linkedDinasIsPending($log)) {
                         continue;
                     }
@@ -632,8 +1038,10 @@ class HrDashboardController extends Controller
                         $approved++;
                     }
                 } else {
-                    $visit = SalesVisit::query()->find((int) $item['id']);
-                    if ($visit === null || $visit->user_id === $actor->id) {
+                    $visit = SalesVisit::query()->lockForUpdate()->find((int) $item['id']);
+                    if ($visit === null
+                        || $visit->user_id === $actor->id
+                        || in_array($visit->visit_status, [VisitStatus::IN_PROGRESS, VisitStatus::CANCELLED], true)) {
                         continue;
                     }
                     if (array_intersect($visit->anomaly_flags ?? [], self::BULK_EXCLUDED_FLAGS) !== []) {
@@ -672,54 +1080,24 @@ class HrDashboardController extends Controller
         $this->balanceService->syncCollectiveLeaveForYear(CarbonImmutable::parse($date)->year, $user);
     }
 
-    /**
-     * @param  array<string, mixed>  $updates
-     */
-    private function applyAttendanceReview(AttendanceLog $log, array $updates, bool $cancelPendingLeave = false): void
-    {
-        DB::transaction(function () use ($log, $updates, $cancelPendingLeave): void {
-            if ($cancelPendingLeave) {
-                // PRD US-008: presence wins, so a same-day pending CUTI/IZIN/SAKIT day is cancelled.
-                $this->helper->cancelPendingLeaveDayOnPresence($log->user_id, $log->work_date->toDateString());
-            }
-
-            $log->update($updates);
-            $this->syncCollectiveLeaveFor($log->user, $log->work_date->toDateString());
-        });
-    }
-
     public function storeManualAttendance(Request $request): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
 
-        $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
+        $baseValidated = $request->validate([
+            'user_id' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
             'work_date' => ['required', 'date'],
-            'shift_id' => ['nullable', 'integer', 'exists:shifts,id'],
-            'clock_in_time' => ['required', 'date_format:H:i'],
-            'clock_out_time' => ['nullable', 'date_format:H:i'],
             'reason' => ['required', 'string', 'min:10', 'max:500'],
         ]);
 
-        $targetUserId = (int) $validated['user_id'];
+        $targetUserId = (int) $baseValidated['user_id'];
         if ($targetUserId === $actor->id) {
             abort(403, 'Dilarang menginput absen manual untuk diri sendiri.');
         }
 
-        $workDate = (string) $validated['work_date'];
-
-        $hasActive = AttendanceLog::query()
-            ->where('user_id', $targetUserId)
-            ->whereDate('work_date', $workDate)
-            ->where('is_active_attempt', 1)
-            ->exists();
-
-        if ($hasActive || $this->scheduleResolver->hasApprovedTimeOff($targetUserId, $workDate)) {
-            throw ValidationException::withMessages([
-                'work_date' => ['Sudah ada absensi aktif atau pengajuan Cuti/Izin/Sakit APPROVED pada tanggal tersebut.'],
-            ]);
-        }
+        $workDate = (string) $baseValidated['work_date'];
+        $reason = trim((string) $baseValidated['reason']);
 
         /** @var User $targetUser */
         $targetUser = User::query()->with('officeLocation')->findOrFail($targetUserId);
@@ -733,6 +1111,115 @@ class HrDashboardController extends Controller
             ]);
         }
 
+        if ($targetUser->role === UserRole::EMPLOYEE_SALES) {
+            $salesValidated = $request->validate([
+                'outlet_location_id' => [
+                    'required',
+                    'integer',
+                    Rule::exists('locations', 'id')
+                        ->where('type', LocationType::OUTLET->value)
+                        ->where('status', LocationStatus::ACTIVE->value),
+                ],
+                'visit_in_time' => ['nullable', 'date_format:H:i'],
+                'clock_in_time' => ['nullable', 'date_format:H:i'],
+                'visit_out_time' => ['nullable', 'date_format:H:i'],
+                'clock_out_time' => ['nullable', 'date_format:H:i'],
+                'activity_category_id' => [
+                    'nullable',
+                    'integer',
+                    Rule::exists('activity_categories', 'id')->where('is_active', true),
+                ],
+            ]);
+
+            $inTime = $salesValidated['visit_in_time'] ?? $salesValidated['clock_in_time'] ?? null;
+            $outTime = $salesValidated['visit_out_time'] ?? $salesValidated['clock_out_time'] ?? null;
+
+            if ($inTime === null) {
+                throw ValidationException::withMessages([
+                    'visit_in_time' => ['Jam mulai kunjungan wajib diisi.'],
+                ]);
+            }
+
+            if ($outTime !== null && empty($salesValidated['activity_category_id'])) {
+                throw ValidationException::withMessages([
+                    'activity_category_id' => ['Kategori aktivitas wajib diisi bila jam selesai terisi.'],
+                ]);
+            }
+
+            /** @var Location $outlet */
+            $outlet = Location::query()->findOrFail((int) $salesValidated['outlet_location_id']);
+
+            $visitInAt = CarbonImmutable::parse("{$workDate} {$inTime}:00", $tz)->utc();
+            $visitOutAt = $outTime !== null
+                ? CarbonImmutable::parse("{$workDate} {$outTime}:00", $tz)->utc()
+                : null;
+
+            if ($visitOutAt !== null && $visitOutAt->lessThanOrEqualTo($visitInAt)) {
+                throw ValidationException::withMessages([
+                    'visit_out_time' => ['Jam selesai kunjungan harus setelah jam mulai.'],
+                ]);
+            }
+
+            $durationMinutes = $visitOutAt !== null ? (int) $visitInAt->diffInMinutes($visitOutAt) : null;
+
+            $visit = DB::transaction(function () use ($targetUser, $actor, $workDate, $outlet, $salesValidated, $visitInAt, $visitOutAt, $durationMinutes, $reason): SalesVisit {
+                User::query()->whereKey($targetUser->id)->lockForUpdate()->firstOrFail();
+
+                if ($this->scheduleResolver->hasApprovedTimeOff($targetUser->id, $workDate)) {
+                    throw ValidationException::withMessages([
+                        'work_date' => ['Terdapat pengajuan Cuti/Izin/Sakit APPROVED pada tanggal tersebut.'],
+                    ]);
+                }
+
+                $this->helper->cancelPendingLeaveDayOnPresence($targetUser->id, $workDate);
+
+                $created = SalesVisit::query()->create([
+                    'user_id' => $targetUser->id,
+                    'outlet_location_id' => $outlet->id,
+                    'outlet_lat' => $outlet->latitude,
+                    'outlet_lng' => $outlet->longitude,
+                    'outlet_radius_m' => $outlet->radius_m,
+                    'source' => AttendanceSource::MANUAL_HR,
+                    'visit_date' => $workDate,
+                    'visit_in_at' => $visitInAt,
+                    'visit_in_notes' => $reason,
+                    'visit_out_at' => $visitOutAt,
+                    'duration_minutes' => $durationMinutes,
+                    'activity_category_id' => $salesValidated['activity_category_id'] ?? null,
+                    'visit_status' => $visitOutAt !== null ? VisitStatus::COMPLETED : VisitStatus::AUTO_CLOSED,
+                    'verification_status' => VerificationStatus::APPROVED,
+                    'reviewed_by' => $actor->id,
+                    'reviewed_at' => now('UTC'),
+                ]);
+
+                $this->syncCollectiveLeaveFor($targetUser, $workDate);
+
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'sales_visits',
+                    recordId: $created->id,
+                    action: AuditAction::MANUAL_ATTENDANCE,
+                    newValues: [
+                        'user_id' => $targetUser->id,
+                        'visit_date' => $workDate,
+                        'outlet_location_id' => $outlet->id,
+                        'source' => AttendanceSource::MANUAL_HR->value,
+                    ],
+                    reason: $reason,
+                );
+
+                return $created;
+            });
+
+            return response()->json(['visit' => $visit], 201);
+        }
+
+        $validated = $request->validate([
+            'shift_id' => ['nullable', 'integer', Rule::exists('shifts', 'id')->where('is_active', true)],
+            'clock_in_time' => ['required', 'date_format:H:i'],
+            'clock_out_time' => ['nullable', 'date_format:H:i'],
+        ]);
+
         $clockInAt = CarbonImmutable::parse("{$workDate} {$validated['clock_in_time']}:00", $tz)->utc();
         $clockOutAt = ! empty($validated['clock_out_time'])
             ? CarbonImmutable::parse("{$workDate} {$validated['clock_out_time']}:00", $tz)->utc()
@@ -744,9 +1231,28 @@ class HrDashboardController extends Controller
             ]);
         }
 
-        $reason = trim((string) $validated['reason']);
-
         $log = DB::transaction(function () use ($targetUser, $actor, $workDate, $validated, $clockInAt, $clockOutAt, $reason): AttendanceLog {
+            User::query()->whereKey($targetUser->id)->lockForUpdate()->firstOrFail();
+
+            $hasActive = AttendanceLog::query()
+                ->where('user_id', $targetUser->id)
+                ->whereDate('work_date', $workDate)
+                ->where('is_active_attempt', 1)
+                ->lockForUpdate()
+                ->exists();
+
+            if ($hasActive || $this->scheduleResolver->hasApprovedTimeOff($targetUser->id, $workDate)) {
+                throw ValidationException::withMessages([
+                    'work_date' => ['Sudah ada absensi aktif atau pengajuan Cuti/Izin/Sakit APPROVED pada tanggal tersebut.'],
+                ]);
+            }
+
+            $nextAttempt = ((int) AttendanceLog::query()
+                ->where('user_id', $targetUser->id)
+                ->whereDate('work_date', $workDate)
+                ->lockForUpdate()
+                ->max('attempt_no')) + 1;
+
             $this->helper->cancelPendingLeaveDayOnPresence($targetUser->id, $workDate);
 
             $created = AttendanceLog::query()->create([
@@ -755,7 +1261,7 @@ class HrDashboardController extends Controller
                 'shift_id' => $validated['shift_id'] ?? null,
                 'source' => AttendanceSource::MANUAL_HR,
                 'work_date' => $workDate,
-                'attempt_no' => 1,
+                'attempt_no' => $nextAttempt,
                 'is_active_attempt' => 1,
                 'clock_in_at' => $clockInAt,
                 'clock_in_notes' => $reason,
@@ -767,7 +1273,6 @@ class HrDashboardController extends Controller
                 'clock_out_reviewed_by' => $clockOutAt !== null ? $actor->id : null,
                 'clock_out_reviewed_at' => $clockOutAt !== null ? now('UTC') : null,
             ]);
-
             $this->syncCollectiveLeaveFor($targetUser, $workDate);
 
             $this->audit->log(

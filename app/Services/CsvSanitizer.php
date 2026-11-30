@@ -10,12 +10,18 @@ class CsvSanitizer
             return '';
         }
 
+        $hasLeadingControl = $value !== '' && in_array($value[0], ["\t", "\r", "\n"], true);
+
         $trimmed = trim($value);
         if ($trimmed === '') {
             return '';
         }
 
-        if (in_array($trimmed[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        if (! $hasLeadingControl && ($trimmed === '-' || preg_match('/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)?$/', $trimmed) === 1)) {
+            return $trimmed;
+        }
+
+        if ($hasLeadingControl || in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
             return "'".$trimmed;
         }
 

@@ -31,6 +31,11 @@ class EnsureSingleSession
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Sesi Anda telah berakhir karena akun digunakan di perangkat lain. Silakan login ulang.',
+                ], 401);
+            }
 
             return redirect()->route('login')
                 ->with('status', 'Sesi Anda diakhiri karena akun login di perangkat lain.');

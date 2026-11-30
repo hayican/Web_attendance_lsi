@@ -21,6 +21,7 @@ use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -36,23 +37,26 @@ class LeaveApprovalController extends Controller
 
     public function index(): Response
     {
-        $requests = LeaveRequest::query()
+        $items = LeaveRequest::query()
             ->with(['user:id,nik,name,role,office_location_id', 'user.officeLocation:id,name,timezone', 'days', 'reviewer:id,name'])
             ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
             ->latest('id')
             ->limit(100)
-            ->get()
-            ->map(function (LeaveRequest $item): array {
-                $arr = $item->toArray();
-                $arr['attachment_url'] = $item->attachment_path !== null
-                    ? $this->imageEvidence->signedUrl($item->attachment_path)
-                    : null;
-                $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
-                    && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
-                    && $this->hasHrConflict($item);
+            ->get();
 
-                return $arr;
-            });
+        $hrContext = $this->hrConflictContext($items);
+
+        $requests = $items->map(function (LeaveRequest $item) use ($hrContext): array {
+            $arr = $item->toArray();
+            $arr['attachment_url'] = $item->attachment_path !== null
+                ? $this->imageEvidence->signedUrl($item->attachment_path)
+                : null;
+            $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
+                && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
+                && $this->hasHrConflict($item, $hrContext);
+
+            return $arr;
+        });
 
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,
@@ -68,33 +72,43 @@ class LeaveApprovalController extends Controller
             abort(403, 'Dilarang menyetujui pengajuan milik sendiri.');
         }
 
-        if ($leaveRequest->status !== LeaveStatus::PENDING) {
-            throw ValidationException::withMessages([
-                'leave' => ['Pengajuan ini sudah diproses.'],
-            ]);
-        }
-
         $overrideConfirmed = (bool) $request->boolean('override_monthly_limit');
-        $exceedsLimit = $this->checkExceedsMonthlyLimit($leaveRequest);
 
-        if ($exceedsLimit && ! $overrideConfirmed) {
-            return response()->json([
-                'requires_override_confirmation' => true,
-                'message' => 'Cuti 2 hari/bulan sudah terpakai. Tetap setujui pengajuan ini?',
-            ], 409);
-        }
+        $requiresOverride = DB::transaction(function () use ($leaveRequest, $actor, $overrideConfirmed): bool {
+            $locked = LeaveRequest::query()
+                ->with('user')
+                ->whereKey($leaveRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        DB::transaction(function () use ($leaveRequest, $actor, $exceedsLimit): void {
-            $pendingDays = $leaveRequest->days()
+            if ($locked->status !== LeaveStatus::PENDING) {
+                throw ValidationException::withMessages([
+                    'leave' => ['Pengajuan ini sudah diproses.'],
+                ]);
+            }
+
+            $exceedsLimit = $this->checkExceedsMonthlyLimit($locked);
+
+            if ($exceedsLimit && ! $overrideConfirmed) {
+                return true;
+            }
+
+            $pendingDays = $locked->days()
                 ->where('status', LeaveDayStatus::PENDING)
+                ->lockForUpdate()
                 ->get();
 
-            if ($leaveRequest->type === LeaveType::CUTI) {
-                $leaveUser = $leaveRequest->user;
+            if ($locked->type === LeaveType::CUTI) {
+                $leaveUser = $locked->user;
                 foreach ($pendingDays->groupBy(fn (LeaveRequestDay $d): int => (int) $d->leave_date->year) as $year => $days) {
                     $sum = (float) $days->sum(fn (LeaveRequestDay $d): float => (float) $d->day_value);
                     if ($sum > 0.0) {
-                        $bal = $this->balanceService->ensureBalanceForYear($leaveUser, (int) $year);
+                        $this->balanceService->ensureBalanceForYear($leaveUser, (int) $year);
+                        $bal = LeaveBalance::query()
+                            ->where('user_id', $leaveUser->id)
+                            ->where('year', (int) $year)
+                            ->lockForUpdate()
+                            ->firstOrFail();
                         $bal->update([
                             'pending_days' => max(0.0, (float) $bal->pending_days - $sum),
                             'used_days' => (float) $bal->used_days + $sum,
@@ -103,11 +117,11 @@ class LeaveApprovalController extends Controller
                 }
             }
 
-            $leaveRequest->days()
+            $locked->days()
                 ->where('status', LeaveDayStatus::PENDING)
                 ->update(['status' => LeaveDayStatus::APPROVED]);
 
-            $leaveRequest->update([
+            $locked->update([
                 'status' => LeaveStatus::APPROVED,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now('UTC'),
@@ -117,14 +131,23 @@ class LeaveApprovalController extends Controller
                 $this->audit->log(
                     actorId: $actor->id,
                     entity: 'leave_requests',
-                    recordId: $leaveRequest->id,
+                    recordId: $locked->id,
                     action: AuditAction::OVERRIDE_LIMIT,
                     oldValues: ['status' => LeaveStatus::PENDING->value],
                     newValues: ['status' => LeaveStatus::APPROVED->value],
                     reason: 'Override batas cuti 2 hari/bulan oleh HR',
                 );
             }
+
+            return false;
         });
+
+        if ($requiresOverride) {
+            return response()->json([
+                'requires_override_confirmation' => true,
+                'message' => 'Cuti 2 hari/bulan sudah terpakai. Tetap setujui pengajuan ini?',
+            ], 409);
+        }
 
         $leaveRequest->user->notify(new StatusChangedNotification(
             title: 'Pengajuan disetujui',
@@ -144,27 +167,36 @@ class LeaveApprovalController extends Controller
             abort(403, 'Dilarang menolak pengajuan milik sendiri.');
         }
 
-        if ($leaveRequest->status !== LeaveStatus::PENDING) {
-            throw ValidationException::withMessages([
-                'leave' => ['Pengajuan ini sudah diproses.'],
-            ]);
-        }
-
         $validated = $request->validate([
             'reject_reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        DB::transaction(function () use ($leaveRequest, $actor, $validated): void {
-            $pendingDays = $leaveRequest->days()
+        $reason = trim((string) $validated['reject_reason']);
+
+        DB::transaction(function () use ($leaveRequest, $actor, $reason): void {
+            $locked = LeaveRequest::query()
+                ->whereKey($leaveRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status !== LeaveStatus::PENDING) {
+                throw ValidationException::withMessages([
+                    'leave' => ['Pengajuan ini sudah diproses.'],
+                ]);
+            }
+
+            $pendingDays = $locked->days()
                 ->where('status', LeaveDayStatus::PENDING)
+                ->lockForUpdate()
                 ->get();
 
-            if ($leaveRequest->type === LeaveType::CUTI) {
+            if ($locked->type === LeaveType::CUTI) {
                 foreach ($pendingDays->groupBy(fn (LeaveRequestDay $d): int => (int) $d->leave_date->year) as $year => $days) {
                     $sum = (float) $days->sum(fn (LeaveRequestDay $d): float => (float) $d->day_value);
                     $bal = LeaveBalance::query()
-                        ->where('user_id', $leaveRequest->user_id)
+                        ->where('user_id', $locked->user_id)
                         ->where('year', (int) $year)
+                        ->lockForUpdate()
                         ->first();
                     if ($bal !== null && $sum > 0.0) {
                         $bal->update(['pending_days' => max(0.0, (float) $bal->pending_days - $sum)]);
@@ -172,23 +204,23 @@ class LeaveApprovalController extends Controller
                 }
             }
 
-            $leaveRequest->days()
+            $locked->days()
                 ->where('status', LeaveDayStatus::PENDING)
                 ->update(['status' => LeaveDayStatus::REJECTED]);
 
-            $leaveRequest->update([
+            $locked->update([
                 'status' => LeaveStatus::REJECTED,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now('UTC'),
-                'reject_reason' => trim((string) $validated['reject_reason']),
+                'reject_reason' => $reason,
             ]);
 
-            if ($leaveRequest->type === LeaveType::DINAS_LUAR) {
-                $reason = trim((string) $validated['reject_reason']);
+            if ($locked->type === LeaveType::DINAS_LUAR) {
                 $reviewedAt = now('UTC');
 
                 AttendanceLog::query()
-                    ->where('leave_request_id', $leaveRequest->id)
+                    ->where('leave_request_id', $locked->id)
+                    ->lockForUpdate()
                     ->get()
                     ->each(function (AttendanceLog $log) use ($actor, $reason, $reviewedAt): void {
                         $updates = [
@@ -229,30 +261,37 @@ class LeaveApprovalController extends Controller
             abort(403, 'Dilarang membatalkan pengajuan milik sendiri.');
         }
 
-        if (! in_array($leaveRequest->status, [LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED], true)) {
-            throw ValidationException::withMessages([
-                'leave' => ['Hanya pengajuan APPROVED/PARTIALLY_CANCELLED yang dapat dibatalkan HR.'],
-            ]);
-        }
-
         $validated = $request->validate([
             'day_ids' => ['required', 'array', 'min:1'],
             'day_ids.*' => ['integer'],
             'cancel_reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        $timezone = $leaveRequest->user->officeLocation->timezone ?? 'Asia/Jakarta';
-        $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
-
         /** @var list<int> $dayIds */
         $dayIds = array_map('intval', $validated['day_ids']);
         $cancelReason = trim((string) $validated['cancel_reason']);
 
-        DB::transaction(function () use ($leaveRequest, $actor, $dayIds, $todayLocal, $cancelReason): void {
+        DB::transaction(function () use ($leaveRequest, $actor, $dayIds, $cancelReason): void {
+            $locked = LeaveRequest::query()
+                ->with('user.officeLocation')
+                ->whereKey($leaveRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! in_array($locked->status, [LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED], true)) {
+                throw ValidationException::withMessages([
+                    'leave' => ['Hanya pengajuan APPROVED/PARTIALLY_CANCELLED yang dapat dibatalkan HR.'],
+                ]);
+            }
+
+            $timezone = $locked->user->officeLocation->timezone ?? 'Asia/Jakarta';
+            $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
+
             $days = LeaveRequestDay::query()
-                ->where('leave_request_id', $leaveRequest->id)
+                ->where('leave_request_id', $locked->id)
                 ->whereIn('id', $dayIds)
                 ->where('status', LeaveDayStatus::APPROVED)
+                ->lockForUpdate()
                 ->get();
 
             if ($days->isEmpty()) {
@@ -263,10 +302,27 @@ class LeaveApprovalController extends Controller
 
             $returnedTotal = 0.0;
             foreach ($days as $day) {
-                if ($day->leave_date->toDateString() < $todayLocal) {
+                $dateString = $day->leave_date->toDateString();
+
+                if ($dateString < $todayLocal) {
                     throw ValidationException::withMessages([
-                        'day_ids' => ["Tanggal {$day->leave_date->toDateString()} sudah lewat dan terkunci untuk integritas rekap."],
+                        'day_ids' => ["Tanggal {$dateString} sudah lewat dan terkunci untuk integritas rekap."],
                     ]);
+                }
+
+                if ($locked->type === LeaveType::DINAS_LUAR) {
+                    $hasActiveAttendance = AttendanceLog::query()
+                        ->where('user_id', $locked->user_id)
+                        ->whereDate('work_date', $dateString)
+                        ->where('is_active_attempt', 1)
+                        ->lockForUpdate()
+                        ->exists();
+
+                    if ($hasActiveAttendance) {
+                        throw ValidationException::withMessages([
+                            'day_ids' => ["Tanggal {$dateString} sudah memiliki absensi Dinas Luar aktif dan tidak dapat dibatalkan."],
+                        ]);
+                    }
                 }
 
                 $day->update([
@@ -279,10 +335,11 @@ class LeaveApprovalController extends Controller
                 $val = (float) $day->day_value;
                 $returnedTotal += $val;
 
-                if ($leaveRequest->type === LeaveType::CUTI && $val > 0.0) {
+                if ($locked->type === LeaveType::CUTI && $val > 0.0) {
                     $bal = LeaveBalance::query()
-                        ->where('user_id', $leaveRequest->user_id)
+                        ->where('user_id', $locked->user_id)
                         ->where('year', (int) $day->leave_date->year)
+                        ->lockForUpdate()
                         ->first();
                     if ($bal !== null) {
                         $bal->update(['used_days' => max(0.0, (float) $bal->used_days - $val)]);
@@ -290,22 +347,22 @@ class LeaveApprovalController extends Controller
                 }
             }
 
-            $remainingApproved = $leaveRequest->days()
+            $remainingApproved = $locked->days()
                 ->where('status', LeaveDayStatus::APPROVED)
                 ->exists();
 
-            $oldStatus = $leaveRequest->status->value;
+            $oldStatus = $locked->status->value;
             $newStatus = $remainingApproved ? LeaveStatus::PARTIALLY_CANCELLED : LeaveStatus::CANCELLED;
 
-            $leaveRequest->update([
-                'total_days' => max(0.0, (float) $leaveRequest->total_days - $returnedTotal),
+            $locked->update([
+                'total_days' => max(0.0, (float) $locked->total_days - $returnedTotal),
                 'status' => $newStatus,
             ]);
 
             $this->audit->log(
                 actorId: $actor->id,
                 entity: 'leave_requests',
-                recordId: $leaveRequest->id,
+                recordId: $locked->id,
                 action: AuditAction::CANCEL_LEAVE,
                 oldValues: ['status' => $oldStatus],
                 newValues: ['status' => $newStatus->value, 'cancelled_day_ids' => $dayIds],
@@ -316,24 +373,78 @@ class LeaveApprovalController extends Controller
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);
     }
 
-    private function hasHrConflict(LeaveRequest $leaveRequest): bool
+    /**
+     * Two queries for the whole page instead of two per pending HR request.
+     *
+     * @param  Collection<int, LeaveRequest>  $items
+     * @return array{active: int, days: array<string, array<int, int>>}
+     */
+    private function hrConflictContext(Collection $items): array
     {
-        $activeHrCount = User::query()
-            ->where('role', UserRole::HR_ADMIN)
-            ->where('is_active', true)
-            ->where('id', '!=', $leaveRequest->user_id)
-            ->count();
+        $hrItems = $items->filter(fn (LeaveRequest $item): bool => $item->user->role === UserRole::HR_ADMIN
+            && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
+            && $item->days->contains(fn (LeaveRequestDay $day): bool => $this->isCountedLeaveDay($day)));
 
-        $otherHrOnLeave = LeaveRequestDay::query()
-            ->where('user_id', '!=', $leaveRequest->user_id)
+        if ($hrItems->isEmpty()) {
+            return ['active' => 0, 'days' => []];
+        }
+
+        $dates = $hrItems
+            ->flatMap(fn (LeaveRequest $item): array => $item->days
+                ->filter(fn (LeaveRequestDay $day): bool => $this->isCountedLeaveDay($day))
+                ->map(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
+                ->values()
+                ->all())
+            ->unique()
+            ->values();
+
+        $days = LeaveRequestDay::query()
             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-            ->whereDate('leave_date', '>=', $leaveRequest->start_date->toDateString())
-            ->whereDate('leave_date', '<=', $leaveRequest->end_date->toDateString())
+            ->where('day_value', '>', 0)
+            ->whereDate('leave_date', '>=', $dates->min())
+            ->whereDate('leave_date', '<=', $dates->max())
             ->whereHas('user', fn ($query) => $query->where('role', UserRole::HR_ADMIN)->where('is_active', true))
-            ->distinct('user_id')
-            ->count('user_id');
+            ->get(['leave_date', 'user_id'])
+            ->groupBy(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
+            ->map(fn (Collection $group): array => $group->pluck('user_id')->unique()->map(fn ($id): int => (int) $id)->values()->all())
+            ->all();
 
-        return ($activeHrCount - $otherHrOnLeave) < 2;
+        return [
+            'active' => User::query()->where('role', UserRole::HR_ADMIN)->where('is_active', true)->count(),
+            'days' => $days,
+        ];
+    }
+
+    private function isCountedLeaveDay(LeaveRequestDay $day): bool
+    {
+        return in_array($day->status, [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED], true)
+            && (float) $day->day_value > 0.0;
+    }
+
+    /**
+     * @param  array{active: int, days: array<string, array<int, int>>}  $context
+     */
+    private function hasHrConflict(LeaveRequest $leaveRequest, array $context): bool
+    {
+        if ($context['active'] === 0) {
+            return false;
+        }
+
+        foreach ($leaveRequest->days as $day) {
+            if (! $this->isCountedLeaveDay($day)) {
+                continue;
+            }
+
+            $date = $day->leave_date->toDateString();
+            $otherHrOnDate = array_values(array_diff($context['days'][$date] ?? [], [$leaveRequest->user_id]));
+
+            // Active HR minus the requester minus peers off on that same date must stay >= 2.
+            if (($context['active'] - 1 - count($otherHrOnDate)) < 2) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function checkExceedsMonthlyLimit(LeaveRequest $leaveRequest): bool
@@ -343,6 +454,7 @@ class LeaveApprovalController extends Controller
         }
 
         $months = $leaveRequest->days()
+            ->where('status', LeaveDayStatus::PENDING)
             ->where('day_value', '>', 0)
             ->get()
             ->map(fn (LeaveRequestDay $d): string => $d->leave_date->format('Y-m'))

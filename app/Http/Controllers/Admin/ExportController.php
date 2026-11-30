@@ -50,6 +50,7 @@ class ExportController extends Controller
         if (! $request->boolean('confirm_pending')) {
             $pendingCount = LeaveRequest::query()
                 ->where('status', LeaveStatus::PENDING)
+                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN]))
                 ->whereDate('start_date', '<=', $end->toDateString())
                 ->whereDate('end_date', '>=', $start->toDateString())
                 ->count();
@@ -95,10 +96,30 @@ class ExportController extends Controller
             ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
 
         $officeUsers = User::query()
-            ->with(['officeLocation'])
+            ->with(['officeLocation', 'defaultShiftPattern'])
             ->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN])
             ->orderBy('nik')
             ->get();
+
+        $patternShiftIds = $officeUsers
+            ->pluck('defaultShiftPattern')
+            ->filter()
+            ->flatMap(fn ($pattern): array => [
+                $pattern->mon_shift_id,
+                $pattern->tue_shift_id,
+                $pattern->wed_shift_id,
+                $pattern->thu_shift_id,
+                $pattern->fri_shift_id,
+                $pattern->sat_shift_id,
+                $pattern->sun_shift_id,
+            ])
+            ->filter()
+            ->unique()
+            ->values();
+
+        $patternShiftsById = $patternShiftIds->isEmpty()
+            ? Collection::empty()
+            : Shift::query()->whereIn('id', $patternShiftIds)->get()->keyBy('id');
 
         $officeUserIds = $officeUsers->pluck('id');
         $startDate = $start->toDateString();
@@ -166,7 +187,20 @@ class ExportController extends Controller
                 $key = $user->id.'|'.$dateStr;
                 $schedule = $schedulesByUserDate->get($key);
                 $shift = $schedule?->shift;
-                $dayHolidays = ($holidaysByDate->get($dateStr) ?? Collection::empty())
+                if ($schedule === null && $user->defaultShiftPattern !== null) {
+                    $patternShiftId = match ($cursor->dayOfWeekIso) {
+                        1 => $user->defaultShiftPattern->mon_shift_id,
+                        2 => $user->defaultShiftPattern->tue_shift_id,
+                        3 => $user->defaultShiftPattern->wed_shift_id,
+                        4 => $user->defaultShiftPattern->thu_shift_id,
+                        5 => $user->defaultShiftPattern->fri_shift_id,
+                        6 => $user->defaultShiftPattern->sat_shift_id,
+                        7 => $user->defaultShiftPattern->sun_shift_id,
+                        default => null,
+                    };
+                    $shift = $patternShiftId !== null ? $patternShiftsById->get($patternShiftId) : null;
+                }
+                $dayHolidays = $holidaysByDate->get($dateStr, Collection::empty())
                     ->filter(fn (Holiday $holiday): bool => $holiday->location_id === null || $holiday->location_id === $user->office_location_id);
                 $isHoliday = $dayHolidays->isNotEmpty();
                 $isCollectiveLeave = $dayHolidays->contains(
@@ -299,6 +333,7 @@ class ExportController extends Controller
 
         $rangeVisits = SalesVisit::query()
             ->with(['user:id,nik,name,job_position', 'outletLocation'])
+            ->whereIn('user_id', $salesUserIds)
             ->whereDate('visit_date', '>=', $startDate)
             ->whereDate('visit_date', '<=', $endDate)
             ->orderBy('visit_date')
@@ -351,7 +386,8 @@ class ExportController extends Controller
                     }
 
                     $pendingReviewCount += $pending
-                        ->filter(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW)
+                        ->filter(fn (SalesVisit $visit): bool => $visit->visit_status !== VisitStatus::IN_PROGRESS
+                            && $visit->verification_status === VerificationStatus::PENDING_REVIEW)
                         ->count();
                     $pendingInProgressCount += $pending
                         ->filter(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::IN_PROGRESS)
@@ -485,7 +521,10 @@ class ExportController extends Controller
                     $statusLabel = 'Approved';
                 } elseif ($isCollectiveLeave) {
                     $type = 'Time Off';
-                    $description = 'Cuti Bersama ('.(string) ($mappings['timeoff_collective'] ?? 'CB').')';
+                    $collectiveCode = $this->balanceService->isEligibleForAnnualLeave($user, $cursor)
+                        ? (string) ($mappings['timeoff_collective'] ?? 'CB')
+                        : (string) ($mappings['timeoff_collective_unpaid'] ?? 'CBU');
+                    $description = "Cuti Bersama ({$collectiveCode})";
                     $statusLabel = 'Approved';
                 } elseif (! $isEffectiveWorkDay) {
                     $type = 'Day Off';
@@ -661,12 +700,7 @@ class ExportController extends Controller
 
                 $leaveDay = $leaveDaysByUserDate->get($key);
                 $leave = $leaveDay?->leaveRequest;
-                $leaveLabel = $leave !== null ? match ($leave->type) {
-                    LeaveType::CUTI => 'Cuti',
-                    LeaveType::IZIN => 'Izin',
-                    LeaveType::SAKIT => 'Sakit',
-                    LeaveType::DINAS_LUAR => 'Dinas Luar',
-                } : null;
+                $leaveLabel = $leave?->type->label();
 
                 $dayLogs = $logsByUserDate->get($key, Collection::empty());
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
@@ -872,7 +906,7 @@ class ExportController extends Controller
                 return;
             }
             fputcsv($out, $headers);
-            foreach ($this->sanitizeRows($rows) as $row) {
+            foreach ($rows as $row) {
                 fputcsv($out, $row);
             }
             fclose($out);
