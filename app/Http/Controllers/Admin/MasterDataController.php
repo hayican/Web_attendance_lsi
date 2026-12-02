@@ -512,12 +512,16 @@ class MasterDataController extends Controller
             abort(403, 'Dilarang mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.');
         }
 
-        if (isset($validated['role']) && UserRole::from((string) $validated['role']) !== UserRole::EMPLOYEE_SALES) {
+        $finalRole = isset($validated['role'])
+            ? UserRole::from((string) $validated['role'])
+            : $user->role;
+
+        if (isset($validated['role'])) {
             $finalPattern = array_key_exists('default_shift_pattern_id', $validated)
                 ? $validated['default_shift_pattern_id']
                 : $user->default_shift_pattern_id;
 
-            if ($finalPattern === null) {
+            if ($finalRole !== UserRole::EMPLOYEE_SALES && $finalPattern === null) {
                 throw ValidationException::withMessages([
                     'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
                 ]);

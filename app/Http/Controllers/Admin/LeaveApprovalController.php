@@ -161,9 +161,10 @@ class LeaveApprovalController extends Controller
             $hasCancelledDays = $locked->days()
                 ->where('status', LeaveDayStatus::CANCELLED)
                 ->exists();
+            $actualStatus = $hasCancelledDays ? LeaveStatus::PARTIALLY_CANCELLED : LeaveStatus::APPROVED;
 
             $locked->update([
-                'status' => $hasCancelledDays ? LeaveStatus::PARTIALLY_CANCELLED : LeaveStatus::APPROVED,
+                'status' => $actualStatus,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now('UTC'),
             ]);

@@ -703,6 +703,7 @@ class HrDashboardController extends Controller
 
                     if (! empty($validated['clock_out_at'])) {
                         $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'], $locked->location->timezone)->utc();
+                        $manualOut = true;
                     } else {
                         // PRD: snapshot schedule_end_time + DINAS_LUAR factor.
                         $effectiveEnd = $this->effectiveEndForLog(
@@ -728,6 +729,10 @@ class HrDashboardController extends Controller
                         ]);
                     }
                     $updates['clock_out_at'] = $outAt;
+
+                    if ($manualOut) {
+                        $updates['early_leave_minutes'] = $this->earlyLeaveMinutesFor($locked, $outAt, $tz);
+                    }
                 }
             }
 
