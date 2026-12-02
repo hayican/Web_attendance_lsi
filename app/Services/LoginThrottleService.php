@@ -32,13 +32,14 @@ class LoginThrottleService
 
     public function recordFailure(string $login, string $ip, ?int $userId = null): void
     {
+        $ttl = now()->addSeconds(self::LOCK_SECONDS);
         $ipKey = $this->ipKey($ip);
-        Cache::add($ipKey, 0, now()->addSeconds(self::LOCK_SECONDS));
-        Cache::increment($ipKey);
+        Cache::add($ipKey, 0, $ttl);
+        Cache::put($ipKey, Cache::increment($ipKey), $ttl);
 
         $accountKey = $this->accountKey($login, $ip, $userId);
-        Cache::add($accountKey, 0, now()->addSeconds(self::LOCK_SECONDS));
-        Cache::increment($accountKey);
+        Cache::add($accountKey, 0, $ttl);
+        Cache::put($accountKey, Cache::increment($accountKey), $ttl);
     }
 
     public function clearAccountFailures(string $login, string $ip, int $userId): void

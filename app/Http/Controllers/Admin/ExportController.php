@@ -25,6 +25,7 @@ use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
 use App\Services\LeaveBalanceService;
+use App\Services\ScheduleResolverService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,46 +42,12 @@ class ExportController extends Controller
         private readonly AuditLogger $audit,
         private readonly CsvSanitizer $sanitizer,
         private readonly LeaveBalanceService $balanceService,
+        private readonly ScheduleResolverService $scheduleResolver,
     ) {}
 
     public function talentaOffice(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
     {
         [$start, $end, $actor, $format] = $this->validateExportRange($request);
-
-        if (! $request->boolean('confirm_pending')) {
-            $pendingCount = LeaveRequest::query()
-                ->where('status', LeaveStatus::PENDING)
-                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN]))
-                ->whereDate('start_date', '<=', $end->toDateString())
-                ->whereDate('end_date', '>=', $start->toDateString())
-                ->count();
-
-            $pendingAttendanceCount = AttendanceLog::query()
-                ->whereDate('work_date', '>=', $start->toDateString())
-                ->whereDate('work_date', '<=', $end->toDateString())
-                ->where(function ($query): void {
-                    $query->where('clock_in_status', VerificationStatus::PENDING_REVIEW)
-                        ->orWhere('clock_out_status', VerificationStatus::PENDING_REVIEW);
-                })
-                ->count();
-
-            if ($pendingCount > 0 || $pendingAttendanceCount > 0) {
-                $parts = [];
-                if ($pendingCount > 0) {
-                    $parts[] = "{$pendingCount} pengajuan Cuti/Izin/Sakit PENDING";
-                }
-                if ($pendingAttendanceCount > 0) {
-                    $parts[] = "{$pendingAttendanceCount} absensi PENDING_REVIEW";
-                }
-
-                return response()->json([
-                    'requires_pending_confirmation' => true,
-                    'pending_count' => $pendingCount,
-                    'pending_attendance_count' => $pendingAttendanceCount,
-                    'message' => 'Masih ada '.implode(' dan ', $parts).' di periode ini. Data terkait akan diekspor sesuai status saat ini. Tetap export?',
-                ], 409);
-            }
-        }
 
         $mappings = TalentaMapping::query()->pluck('mapping_value', 'mapping_key');
         $presentCode = (string) ($mappings['attendance_present'] ?? 'H');
@@ -158,6 +125,86 @@ class ExportController extends Controller
                 $schedule->user_id.'|'.$schedule->compensation_source_date->toDateString() => true,
             ]);
 
+        $todayWindowOpen = false;
+
+        foreach ($officeUsers as $user) {
+            $tz = $user->officeLocation->timezone;
+            $nowLocal = CarbonImmutable::now('UTC')->setTimezone($tz);
+            $todayLocal = $nowLocal->toDateString();
+
+            if ($todayLocal < $startDate || $todayLocal > $endDate) {
+                continue;
+            }
+
+            $schedule = $schedulesByUserDate->get($user->id.'|'.$todayLocal);
+            $shift = $schedule?->shift;
+
+            if ($shift === null && $user->defaultShiftPattern !== null) {
+                $patternShiftId = match (CarbonImmutable::parse($todayLocal)->dayOfWeekIso) {
+                    1 => $user->defaultShiftPattern->mon_shift_id,
+                    2 => $user->defaultShiftPattern->tue_shift_id,
+                    3 => $user->defaultShiftPattern->wed_shift_id,
+                    4 => $user->defaultShiftPattern->thu_shift_id,
+                    5 => $user->defaultShiftPattern->fri_shift_id,
+                    6 => $user->defaultShiftPattern->sat_shift_id,
+                    7 => $user->defaultShiftPattern->sun_shift_id,
+                    default => null,
+                };
+                $shift = $patternShiftId !== null ? $patternShiftsById->get($patternShiftId) : null;
+            }
+
+            $todayLeave = $leaveDaysByUserDate->get($user->id.'|'.$todayLocal);
+            $dinasLeave = $todayLeave?->leaveRequest?->type === LeaveType::DINAS_LUAR
+                ? $todayLeave->leaveRequest
+                : null;
+            $effectiveEnd = $this->scheduleResolver->effectiveEndTime($todayLocal, $tz, $shift, $dinasLeave);
+
+            if ($effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
+                $todayWindowOpen = true;
+
+                break;
+            }
+        }
+
+        if (! $request->boolean('confirm_pending')) {
+            $pendingCount = LeaveRequest::query()
+                ->where('status', LeaveStatus::PENDING)
+                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN]))
+                ->whereDate('start_date', '<=', $endDate)
+                ->whereDate('end_date', '>=', $startDate)
+                ->count();
+
+            $pendingAttendanceCount = AttendanceLog::query()
+                ->whereDate('work_date', '>=', $startDate)
+                ->whereDate('work_date', '<=', $endDate)
+                ->where(function ($query): void {
+                    $query->where('clock_in_status', VerificationStatus::PENDING_REVIEW)
+                        ->orWhere('clock_out_status', VerificationStatus::PENDING_REVIEW);
+                })
+                ->count();
+
+            if ($pendingCount > 0 || $pendingAttendanceCount > 0 || $todayWindowOpen) {
+                $parts = [];
+                if ($pendingCount > 0) {
+                    $parts[] = "{$pendingCount} pengajuan Cuti/Izin/Sakit PENDING";
+                }
+                if ($pendingAttendanceCount > 0) {
+                    $parts[] = "{$pendingAttendanceCount} absensi PENDING_REVIEW";
+                }
+                if ($todayWindowOpen) {
+                    $parts[] = 'rentang menyertakan hari ini yang jendela absennya masih terbuka';
+                }
+
+                return response()->json([
+                    'requires_pending_confirmation' => true,
+                    'pending_count' => $pendingCount,
+                    'pending_attendance_count' => $pendingAttendanceCount,
+                    'today_window_open' => $todayWindowOpen,
+                    'message' => 'Masih ada '.implode(' dan ', $parts).' di periode ini. Data terkait akan diekspor sesuai status saat ini. Tetap export?',
+                ], 409);
+            }
+        }
+
         $headers = [
             'Employee ID*', 'Full Name', 'Date*', 'Shift', 'Schedule In', 'Schedule Out',
             'Attendance Code', 'Check In', 'Check Out', 'Overtime Check In', 'Overtime Check Out',
@@ -217,9 +264,21 @@ class ExportController extends Controller
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
 
                 $logShift = $log?->shift;
-                $shiftCode = $isDayOff ? 'dayoff' : ($logShift !== null ? $logShift->code : $shift->code);
-                $schedIn = $isDayOff ? '00:00' : substr($logShift !== null ? $logShift->start_time : $shift->start_time, 0, 5);
-                $schedOut = $isDayOff ? '00:00' : substr($logShift !== null ? $logShift->end_time : $shift->end_time, 0, 5);
+                $hasValidAttendance = $log !== null
+                    && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    && in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    && $log->clock_out_at !== null;
+                $isCollectivePresent = $isDayOff && $isCollectiveLeave && $hasValidAttendance;
+
+                if ($isCollectivePresent) {
+                    $shiftCode = $logShift?->code ?? 'dayoff';
+                    $schedIn = substr((string) ($log->schedule_start_time ?? $logShift?->start_time ?? '00:00'), 0, 5);
+                    $schedOut = substr((string) ($log->schedule_end_time ?? $logShift?->end_time ?? '00:00'), 0, 5);
+                } else {
+                    $shiftCode = $isDayOff ? 'dayoff' : ($logShift !== null ? $logShift->code : $shift->code);
+                    $schedIn = $isDayOff ? '00:00' : substr((string) ($log?->schedule_start_time ?? ($logShift !== null ? $logShift->start_time : $shift->start_time)), 0, 5);
+                    $schedOut = $isDayOff ? '00:00' : substr((string) ($log?->schedule_end_time ?? ($logShift !== null ? $logShift->end_time : $shift->end_time)), 0, 5);
+                }
 
                 if (! $isDayOff && $useOffsiteSchedule && $dinasLeave?->scheduled_start_time !== null) {
                     $shiftStart = CarbonImmutable::parse("{$dateStr} {$shift->start_time}", $tz);
@@ -250,12 +309,10 @@ class ExportController extends Controller
                     };
                 } elseif ($isDayOff) {
                     if ($isCollectiveLeave) {
-                        if ($log !== null && $log->clock_in_status !== VerificationStatus::REJECTED) {
+                        if ($hasValidAttendance) {
                             $attCode = $presentCode;
                             $checkIn = $log->clock_in_at?->setTimezone($tz)->format('H:i') ?? '';
-                            $checkOut = $log->clock_out_status === VerificationStatus::REJECTED
-                                ? ''
-                                : ($log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '');
+                            $checkOut = $log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '';
                         } else {
                             $timeOffCode = $this->balanceService->isEligibleForAnnualLeave($user, $cursor)
                                 ? (string) ($mappings['timeoff_collective'] ?? 'CB')
@@ -270,14 +327,22 @@ class ExportController extends Controller
                             ? ($log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '')
                             : '';
                     }
-                } elseif ($log !== null && $log->clock_in_status !== VerificationStatus::REJECTED) {
+                } elseif ($log !== null
+                    && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)) {
                     $attCode = $presentCode;
                     $checkIn = $log->clock_in_at?->setTimezone($tz)->format('H:i') ?? '';
                     $checkOut = $log->clock_out_status === VerificationStatus::REJECTED
                         ? ''
                         : ($log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '');
-                } elseif ($dateStr < $todayLocal) {
-                    $attCode = $absentCode;
+                } else {
+                    $effectiveEnd = $this->scheduleResolver->effectiveEndTime($dateStr, $tz, $shift, $dinasLeave);
+                    $todayWindowClosed = $dateStr === $todayLocal
+                        && $effectiveEnd !== null
+                        && CarbonImmutable::now('UTC')->setTimezone($tz)->greaterThanOrEqualTo($effectiveEnd);
+
+                    if ($dateStr < $todayLocal || $todayWindowClosed) {
+                        $attCode = $absentCode;
+                    }
                 }
 
                 $rows[] = [
@@ -373,8 +438,7 @@ class ExportController extends Controller
                         fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
                     );
 
-                    if ($nonCancelled->isEmpty()
-                        || $exportedByUserDate->get($groupKey, Collection::empty())->isNotEmpty()) {
+                    if ($nonCancelled->isEmpty()) {
                         continue;
                     }
 
@@ -574,7 +638,7 @@ class ExportController extends Controller
                 if ($visit->visit_in_at !== null) {
                     $localIn = $visit->visit_in_at->setTimezone($tz);
                     $rows[] = [
-                        $localIn->format('Y-m-d'), $localIn->format('H:i:s'), 'Clock In',
+                        $visit->visit_date->toDateString(), $localIn->format('H:i:s'), 'Clock In',
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
@@ -588,7 +652,7 @@ class ExportController extends Controller
                         ? "{$visit->visit_out_lat},{$visit->visit_out_lng}"
                         : '';
                     $rows[] = [
-                        $localOut->format('Y-m-d'), $localOut->format('H:i:s'), 'Clock Out',
+                        $visit->visit_date->toDateString(), $localOut->format('H:i:s'), 'Clock Out',
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
@@ -696,6 +760,9 @@ class ExportController extends Controller
                 $isGantiHari = $schedule !== null
                     && $schedule->source === ScheduleSource::MANUAL_OVERRIDE
                     && $schedule->is_day_off;
+                $isCollectiveLeave = $dayHolidays->contains(
+                    fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
+                );
                 $dayOffLabel = $isGantiHari ? 'Libur (Ganti Hari)' : 'Libur';
 
                 $leaveDay = $leaveDaysByUserDate->get($key);
@@ -740,11 +807,15 @@ class ExportController extends Controller
                             $row[8] = $visit->visit_in_at?->setTimezone($visitTz)->format('H:i:s') ?? '-';
                             $row[9] = $visit->visit_out_at?->setTimezone($visitTz)->format('H:i:s') ?? '-';
                             $row[10] = $visit->duration_minutes !== null ? (string) $visit->duration_minutes : '';
+                            $isValidCollectiveVisit = $visit->verification_status === VerificationStatus::APPROVED
+                                && in_array($visit->visit_status, [VisitStatus::COMPLETED, VisitStatus::AUTO_CLOSED], true);
                             $row[11] = $visit->visit_status === VisitStatus::CANCELLED
                                 ? 'Dibatalkan'
                                 : ($visit->verification_status === VerificationStatus::REJECTED
                                     ? 'Alpa (Ditolak HR)'
-                                    : 'Hadir');
+                                    : ($isCollectiveLeave && ! $isValidCollectiveVisit
+                                        ? 'Cuti Bersama (Kehadiran Belum Sah)'
+                                        : 'Hadir'));
                             $row[12] = $visit->visit_status->value.' / '.$visit->verification_status->value;
                             $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
                             $row[14] = $visit->reviewed_at?->setTimezone($visitTz)->format('Y-m-d H:i:s') ?? '-';
@@ -754,12 +825,35 @@ class ExportController extends Controller
                             $rows[] = $row;
                         }
 
+                        $validDayVisits = $dayVisits->reject(
+                            fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
+                        );
+                        $firstVisit = $validDayVisits
+                            ->filter(fn (SalesVisit $visit): bool => $visit->visit_in_at !== null)
+                            ->sortBy('visit_in_at')
+                            ->first();
+                        $lastVisit = $validDayVisits
+                            ->filter(fn (SalesVisit $visit): bool => $visit->visit_out_at !== null)
+                            ->sortByDesc('visit_out_at')
+                            ->first();
+
+                        $summaryRow = $baseRow;
+                        $summaryRow[7] = 'RINGKASAN';
+                        $summaryRow[8] = $firstVisit?->visit_in_at?->setTimezone($firstVisit->outletLocation->timezone)->format('H:i:s') ?? '-';
+                        $summaryRow[9] = $lastVisit?->visit_out_at?->setTimezone($lastVisit->outletLocation->timezone)->format('H:i:s') ?? '-';
+                        $summaryRow[10] = $firstVisit?->visit_in_at !== null && $lastVisit?->visit_out_at !== null
+                            ? (string) max(0, (int) $firstVisit->visit_in_at->diffInMinutes($lastVisit->visit_out_at))
+                            : '';
+                        $summaryRow[11] = $isCollectiveLeave ? 'Cuti Bersama' : 'Hadir';
+                        $summaryRow[16] = 'Rentang lapangan: '.($summaryRow[8] ?? '-').' - '.($summaryRow[9] ?? '-');
+                        $rows[] = $summaryRow;
+
                         continue;
                     }
 
                     $row = $baseRow;
                     $row[11] = ! $isEffectiveWorkDay
-                        ? $dayOffLabel
+                        ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
                         : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
                     $rows[] = $row;
 
@@ -787,6 +881,10 @@ class ExportController extends Controller
                         ? $log->clock_in_status->value.' / '.$log->clock_out_status->value
                         : $log->clock_in_status->value;
 
+                    $isValidCollectiveAttendance = in_array($log->clock_in_status, [VerificationStatus::APPROVED], true)
+                        && in_array($log->clock_out_status, [VerificationStatus::APPROVED], true)
+                        && $log->clock_out_at !== null;
+
                     $row = $baseRow;
                     $row[7] = $log->source->value;
                     $row[8] = $log->clock_in_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
@@ -796,7 +894,9 @@ class ExportController extends Controller
                         ? 'Alpa (Ditolak HR)'
                         : ($log->leave_request_id !== null
                             ? 'Dinas Luar'
-                            : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir'));
+                            : ($isCollectiveLeave && ! $isValidCollectiveAttendance
+                                ? 'Cuti Bersama (Kehadiran Belum Sah)'
+                                : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir')));
                     $row[12] = $verification;
                     $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
                     $row[14] = $reviewedAt?->setTimezone($timezone)->format('Y-m-d H:i:s') ?? '-';
@@ -804,6 +904,30 @@ class ExportController extends Controller
                     $row[16] = trim(($log->clock_in_notes ?? '').' | '.($log->clock_out_notes ?? ''), " \t\n\r\0\x0B|");
                     $row[17] = trim(($log->clock_in_reject_reason ?? '').' | '.($log->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|");
                     $rows[] = $row;
+
+                    foreach ($dayLogs as $attempt) {
+                        if ($attempt->id === $log->id
+                            || ($attempt->clock_in_status !== VerificationStatus::REJECTED
+                                && $attempt->clock_out_status !== VerificationStatus::REJECTED)) {
+                            continue;
+                        }
+
+                        $attemptRow = $baseRow;
+                        $attemptRow[7] = $attempt->source->value;
+                        $attemptRow[8] = $attempt->clock_in_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
+                        $attemptRow[9] = $attempt->clock_out_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
+                        $attemptRow[11] = 'Alpa (Ditolak HR)';
+                        $attemptRow[12] = $attempt->clock_out_status !== null
+                            ? $attempt->clock_in_status->value.' / '.$attempt->clock_out_status->value
+                            : $attempt->clock_in_status->value;
+                        $attemptRow[15] = implode('|', array_unique([
+                            ...($attempt->clock_in_anomaly_flags ?? []),
+                            ...($attempt->clock_out_anomaly_flags ?? []),
+                        ]));
+                        $attemptRow[16] = trim(($attempt->clock_in_notes ?? '').' | '.($attempt->clock_out_notes ?? ''), " \t\n\r\0\x0B|");
+                        $attemptRow[17] = trim(($attempt->clock_in_reject_reason ?? '').' | '.($attempt->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|");
+                        $rows[] = $attemptRow;
+                    }
 
                     continue;
                 }
@@ -814,7 +938,7 @@ class ExportController extends Controller
                     $row[16] = $leave->reason;
                     $row[17] = $leave->reject_reason ?? '';
                 } elseif (! $isEffectiveWorkDay) {
-                    $row[11] = $dayOffLabel;
+                    $row[11] = $isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel;
                 } elseif ($dateStr < $todayLocal) {
                     $row[11] = 'Alpa';
                 } else {

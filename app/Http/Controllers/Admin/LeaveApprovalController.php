@@ -13,6 +13,7 @@ use App\Models\AttendanceLog;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
+use App\Models\SalesVisit;
 use App\Models\User;
 use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
@@ -35,7 +36,7 @@ class LeaveApprovalController extends Controller
         private readonly ImageEvidenceService $imageEvidence,
     ) {}
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $items = LeaveRequest::query()
             ->with(['user:id,nik,name,role,office_location_id', 'user.officeLocation:id,name,timezone', 'days', 'reviewer:id,name'])
@@ -45,8 +46,9 @@ class LeaveApprovalController extends Controller
             ->get();
 
         $hrContext = $this->hrConflictContext($items);
+        $rejectedByUserDate = $this->rejectedAttendanceLookup($items);
 
-        $requests = $items->map(function (LeaveRequest $item) use ($hrContext): array {
+        $requests = $items->map(function (LeaveRequest $item) use ($hrContext, $rejectedByUserDate): array {
             $arr = $item->toArray();
             $arr['attachment_url'] = $item->attachment_path !== null
                 ? $this->imageEvidence->signedUrl($item->attachment_path)
@@ -54,12 +56,39 @@ class LeaveApprovalController extends Controller
             $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
                 && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
                 && $this->hasHrConflict($item, $hrContext);
+            $arr['monthly_limit_warning'] = $this->checkExceedsMonthlyLimit($item);
+
+            $timezone = $item->user->officeLocation->timezone ?? 'Asia/Jakarta';
+            $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
+            $backdatedDays = $item->days
+                ->filter(fn (LeaveRequestDay $day): bool => $day->leave_date->toDateString() < $todayLocal
+                    && (float) $day->day_value > 0.0
+                    && in_array($day->status, [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED], true));
+
+            $arr['is_backdate'] = $backdatedDays->isNotEmpty();
+            $arr['backdate_label'] = $arr['is_backdate'] && $item->type === LeaveType::SAKIT
+                ? 'Sakit (Susulan)'
+                : ($arr['is_backdate'] && $item->type === LeaveType::IZIN ? 'Izin (Susulan)' : null);
+            $arr['backdate_day_status'] = $arr['is_backdate'] ? 'ALPA' : null;
+
+            $rejectedDates = $backdatedDays
+                ->map(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
+                ->filter(fn (string $date): bool => isset($rejectedByUserDate[$item->user_id.'|'.$date]))
+                ->values()
+                ->all();
+            $arr['rejected_attendance_dates'] = $rejectedDates;
+            $arr['rejected_attendance_warning'] = $item->type === LeaveType::SAKIT && $rejectedDates !== [];
 
             return $arr;
         });
 
+        /** @var User $actor */
+        $actor = $request->user();
+        $timezone = $actor->officeLocation?->timezone ?? 'Asia/Jakarta';
+
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,
+            'todayDate' => CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString(),
         ]);
     }
 
@@ -121,8 +150,13 @@ class LeaveApprovalController extends Controller
                 ->where('status', LeaveDayStatus::PENDING)
                 ->update(['status' => LeaveDayStatus::APPROVED]);
 
+            $hasCancelledDays = $locked->days()
+                ->where('status', LeaveDayStatus::CANCELLED)
+                ->exists();
+            $actualStatus = $hasCancelledDays ? LeaveStatus::PARTIALLY_CANCELLED : LeaveStatus::APPROVED;
+
             $locked->update([
-                'status' => LeaveStatus::APPROVED,
+                'status' => $actualStatus,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now('UTC'),
             ]);
@@ -134,7 +168,7 @@ class LeaveApprovalController extends Controller
                     recordId: $locked->id,
                     action: AuditAction::OVERRIDE_LIMIT,
                     oldValues: ['status' => LeaveStatus::PENDING->value],
-                    newValues: ['status' => LeaveStatus::APPROVED->value],
+                    newValues: ['status' => $actualStatus->value],
                     reason: 'Override batas cuti 2 hari/bulan oleh HR',
                 );
             }
@@ -365,12 +399,76 @@ class LeaveApprovalController extends Controller
                 recordId: $locked->id,
                 action: AuditAction::CANCEL_LEAVE,
                 oldValues: ['status' => $oldStatus],
-                newValues: ['status' => $newStatus->value, 'cancelled_day_ids' => $dayIds],
+                newValues: ['status' => $newStatus->value, 'cancelled_day_ids' => $days->pluck('id')->map(fn ($id): int => (int) $id)->all()],
                 reason: $cancelReason,
             );
         });
 
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);
+    }
+
+    /**
+     * Dates in the current queue that already have a REJECTED attendance/visit.
+     *
+     * @param  Collection<int, LeaveRequest>  $items
+     * @return array<string, true>
+     */
+    private function rejectedAttendanceLookup(Collection $items): array
+    {
+        $lookup = [];
+        $todayByUser = [];
+        $ranges = [];
+
+        foreach ($items as $item) {
+            if (! in_array($item->type, [LeaveType::SAKIT, LeaveType::IZIN], true)) {
+                continue;
+            }
+
+            $timezone = $item->user->officeLocation->timezone ?? 'Asia/Jakarta';
+            $todayByUser[$item->user_id] ??= CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
+
+            $dates = $item->days
+                ->filter(fn (LeaveRequestDay $day): bool => $day->leave_date->toDateString() < $todayByUser[$item->user_id]
+                    && (float) $day->day_value > 0.0)
+                ->map(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
+                ->values()
+                ->all();
+
+            if ($dates === []) {
+                continue;
+            }
+
+            $ranges[$item->user_id] = array_merge($ranges[$item->user_id] ?? [], $dates);
+        }
+
+        foreach ($ranges as $userId => $dates) {
+            $from = min($dates);
+            $to = max($dates);
+
+            AttendanceLog::query()
+                ->where('user_id', $userId)
+                ->whereDate('work_date', '>=', $from)
+                ->whereDate('work_date', '<=', $to)
+                ->where(fn ($query) => $query
+                    ->where('clock_in_status', VerificationStatus::REJECTED)
+                    ->orWhere('clock_out_status', VerificationStatus::REJECTED))
+                ->get(['user_id', 'work_date'])
+                ->each(function (AttendanceLog $log) use (&$lookup): void {
+                    $lookup[$log->user_id.'|'.$log->work_date->toDateString()] = true;
+                });
+
+            SalesVisit::query()
+                ->where('user_id', $userId)
+                ->whereDate('visit_date', '>=', $from)
+                ->whereDate('visit_date', '<=', $to)
+                ->where('verification_status', VerificationStatus::REJECTED)
+                ->get(['user_id', 'visit_date'])
+                ->each(function (SalesVisit $visit) use (&$lookup): void {
+                    $lookup[$visit->user_id.'|'.$visit->visit_date->toDateString()] = true;
+                });
+        }
+
+        return $lookup;
     }
 
     /**

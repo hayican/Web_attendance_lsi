@@ -182,3 +182,39 @@ test('audit logger chains multiple writes inside one transaction', function () {
     expect($second->prev_hash)->toBe($first->row_hash)
         ->and($second->row_hash)->not->toBe($first->row_hash);
 });
+
+test('audit hashes are canonical and sensitive keys never persist', function () {
+    $logger = app(AuditLogger::class);
+
+    $log = $logger->log(
+        actorId: null,
+        entity: 'users',
+        recordId: 1,
+        action: AuditAction::CREATE,
+        newValues: [
+            'z_field' => 'last',
+            'nested' => ['z' => 2, 'a' => 1],
+            'Password' => 'secret',
+            'XSRF-TOKEN' => 'token',
+            'nested_auth' => ['Authorization' => 'Bearer abc', 'safe' => 'kept'],
+        ],
+    );
+
+    expect($log->new_values)->not->toHaveKey('Password')
+        ->and($log->new_values)->not->toHaveKey('XSRF-TOKEN')
+        ->and($log->new_values['nested_auth'])->not->toHaveKey('Authorization')
+        ->and($log->new_values['nested_auth']['safe'])->toBe('kept')
+        ->and($logger->verifyHash($log))->toBeTrue();
+
+    DB::table('audit_chain_state')->delete();
+
+    $next = $logger->log(
+        actorId: null,
+        entity: 'users',
+        recordId: 1,
+        action: AuditAction::UPDATE,
+        newValues: ['name' => 'After state reset'],
+    );
+
+    expect($next->prev_hash)->toBe($log->row_hash);
+});

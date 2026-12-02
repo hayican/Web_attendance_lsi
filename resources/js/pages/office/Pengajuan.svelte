@@ -1004,7 +1004,7 @@
             </p>
         {/if}
 
-        {#if type === 'SAKIT' || type === 'IZIN'}
+        {#if type === 'SAKIT' || type === 'IZIN' || type === 'DINAS_LUAR'}
             <div
                 class="mt-3 rounded-md border p-2.5 {type === 'SAKIT'
                     ? hasAttachment
@@ -1028,6 +1028,9 @@
                             <FileText class="size-3.5" />
                             Surat Keterangan Dokter (wajib)
                         {/if}
+                    {:else if type === 'DINAS_LUAR'}
+                        <Paperclip class="size-3.5" />
+                        Surat tugas (opsional)
                     {:else}
                         <Paperclip class="size-3.5" />
                         Lampiran (opsional)

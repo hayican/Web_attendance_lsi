@@ -19,6 +19,12 @@ class EnsureConsentAccepted
 
         if ($user !== null && $user->consent_accepted_at === null && ! $request->routeIs('consent.*', 'security.edit',
             'user-password.update', 'logout')) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Harap setujui akses kamera dan lokasi GPS jika ingin absen.',
+                ], 403);
+            }
+
             return redirect()->route('consent.show');
         }
 

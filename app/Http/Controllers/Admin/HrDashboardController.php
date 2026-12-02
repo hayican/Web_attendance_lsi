@@ -126,14 +126,14 @@ class HrDashboardController extends Controller
             ->groupBy('user_id');
 
         $logsByUser = AttendanceLog::query()
-            ->with('shift:id,code,end_time')
+            ->with(['shift:id,code,end_time', 'clockInReviewer:id,name'])
             ->whereIn('user_id', $userIds)
             ->whereDate('work_date', $selectedDate)
             ->get()
             ->groupBy('user_id');
 
         $visitsByUser = SalesVisit::query()
-            ->with(['outletLocation:id,name,code', 'activityCategory:id,name'])
+            ->with(['outletLocation:id,name,code', 'activityCategory:id,name', 'reviewer:id,name'])
             ->whereIn('user_id', $userIds)
             ->whereDate('visit_date', $selectedDate)
             ->orderBy('visit_in_at')
@@ -183,13 +183,18 @@ class HrDashboardController extends Controller
                 } elseif (! $isEffectiveWorkDay) {
                     $status = $dayOffLabel;
                 } elseif ($selectedDate < $todayLocal) {
-                    $status = $rejectedVisits->isNotEmpty() ? 'Alpa (Ditolak HR)' : 'Alpa';
+                    $status = $rejectedVisits->isNotEmpty()
+                        ? 'Alpa (Ditolak HR)'
+                        : ($pendingLeave !== null ? 'Alpa (Ada Pengajuan Pending)' : 'Alpa');
                 } elseif ($pendingLeave !== null && $pendingLeave->leaveRequest !== null) {
                     $status = 'Belum Absen (Pending '.$pendingLeave->leaveRequest->type->value.')';
                 }
 
                 $firstIn = $validVisits->first()?->visit_in_at?->setTimezone($tz)->format('H:i');
                 $lastOut = $validVisits->last()?->visit_out_at?->setTimezone($tz)->format('H:i');
+                $manualVisit = $validVisits->first(
+                    fn (SalesVisit $visit): bool => $visit->source === AttendanceSource::MANUAL_HR
+                );
 
                 return [
                     'user_id' => $u->id,
@@ -205,6 +210,8 @@ class HrDashboardController extends Controller
                     'attendance_status' => $status,
                     'verification_status' => $validVisits->first()?->verification_status->value ?? '-',
                     'source' => $validVisits->first()?->source->value ?? '-',
+                    'manual_actor' => $manualVisit?->reviewer?->name,
+                    'manual_reason' => $manualVisit?->visit_in_notes,
                     'rejected_log_id' => null,
                     'rejected_phase' => null,
                 ];
@@ -220,7 +227,9 @@ class HrDashboardController extends Controller
             } elseif (! $isEffectiveWorkDay) {
                 $status = $dayOffLabel;
             } elseif ($selectedDate < $todayLocal) {
-                $status = $lastRejectedLog !== null ? 'Alpa (Ditolak HR)' : 'Alpa';
+                $status = $lastRejectedLog !== null
+                    ? 'Alpa (Ditolak HR)'
+                    : ($pendingLeave !== null ? 'Alpa (Ada Pengajuan Pending)' : 'Alpa');
             } else {
                 $effectiveShift = $schedule?->shift;
                 if ($effectiveShift === null && $schedule === null && $u->defaultShiftPattern !== null) {
@@ -229,7 +238,9 @@ class HrDashboardController extends Controller
                 }
                 $dinasLeave = ($approvedLeave !== null && $approvedLeave->leaveRequest?->type === LeaveType::DINAS_LUAR)
                     ? $approvedLeave->leaveRequest
-                    : null;
+                    : (($pendingLeave !== null && $pendingLeave->leaveRequest?->type === LeaveType::DINAS_LUAR)
+                        ? $pendingLeave->leaveRequest
+                        : null);
                 $effectiveEnd = $selectedDate === $todayLocal
                     ? $this->scheduleResolver->effectiveEndTime($selectedDate, $tz, $effectiveShift, $dinasLeave)
                     : null;
@@ -273,6 +284,12 @@ class HrDashboardController extends Controller
                 'attendance_status' => $status,
                 'verification_status' => $activeLog?->clock_in_status->value ?? ($lastRejectedLog?->clock_in_status->value ?? '-'),
                 'source' => $activeLog?->source->value ?? '-',
+                'manual_actor' => $activeLog?->source === AttendanceSource::MANUAL_HR
+                    ? $activeLog->clockInReviewer?->name
+                    : null,
+                'manual_reason' => $activeLog?->source === AttendanceSource::MANUAL_HR
+                    ? $activeLog->clock_in_notes
+                    : null,
                 'rejected_log_id' => $rejectedLogId,
                 'rejected_phase' => $rejectedPhase,
             ];
@@ -388,15 +405,10 @@ class HrDashboardController extends Controller
 
                 $defaultOutTime = null;
                 if (in_array('MISSED_CLOCK_OUT', $flags, true)) {
-                    $defaultOutTime = $log->schedule_end_time !== null
-                        ? substr($log->schedule_end_time, 0, 5)
-                        : $this->scheduleResolver->effectiveEndTime(
-                            $date,
-                            $log->location->timezone,
-                            $log->shift,
-                            $log->leaveRequest,
-                        )?->format('H:i');
+                    $defaultOutTime = $this->effectiveEndForLog($log, $date, $log->location->timezone)?->format('H:i');
                 }
+
+                $retryWindow = $this->retryWindowForLog($log, $date);
 
                 return [
                     'kind' => 'attendance',
@@ -421,6 +433,8 @@ class HrDashboardController extends Controller
                     'review_locked' => $log->leave_request_id !== null
                         && $log->leaveRequest?->status === LeaveStatus::PENDING,
                     'default_out_time' => $defaultOutTime,
+                    'retry_deadline' => $retryWindow['deadline'],
+                    'retry_remaining_minutes' => $retryWindow['remaining_minutes'],
                     'dinas_info' => $dinasInfo,
                     'is_collective_leave_date' => $collective,
                     'shared_device_peers' => $sharedDevicePeers($flags, $deviceId, $date, $log->user_id),
@@ -451,7 +465,8 @@ class HrDashboardController extends Controller
                 'notes' => $visit->visit_in_notes ?? $visit->visit_notes,
                 'photo_url' => $visit->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($visit->visit_in_photo_url) : null,
                 'reference_photo_url' => $visit->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($visit->user->reference_photo_url) : null,
-                'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
+                'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === []
+                    && $visit->visit_status !== VisitStatus::IN_PROGRESS,
                 'review_locked' => $visit->visit_status === VisitStatus::IN_PROGRESS,
                 'visit_status' => $visit->visit_status->value,
                 'default_out_time' => null,
@@ -641,17 +656,20 @@ class HrDashboardController extends Controller
                 ];
 
                 if ($decision === VerificationStatus::APPROVED && $locked->clock_out_at === null) {
+                    $tz = $locked->location->timezone;
                     $outAt = null;
+                    $manualOut = false;
+
                     if (! empty($validated['clock_out_at'])) {
-                        $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'])->utc();
+                        // The HR form submits branch-local wall time, not UTC.
+                        $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'], $tz)->utc();
+                        $manualOut = true;
                     } else {
-                        // PRD v8: default to effective_end_time (covers day-off / no-shift rows too).
-                        $tz = $locked->location->timezone;
-                        $effectiveEnd = $this->scheduleResolver->effectiveEndTime(
+                        // PRD: snapshot schedule_end_time + DINAS_LUAR factor.
+                        $effectiveEnd = $this->effectiveEndForLog(
+                            $locked,
                             $locked->work_date->toDateString(),
                             $tz,
-                            $locked->shift,
-                            $locked->leaveRequest,
                         );
 
                         if ($effectiveEnd !== null) {
@@ -666,6 +684,14 @@ class HrDashboardController extends Controller
                             ]);
                         }
                         $updates['clock_out_at'] = $outAt;
+
+                        if ($manualOut) {
+                            $updates['early_leave_minutes'] = $this->earlyLeaveMinutesFor(
+                                $locked,
+                                $outAt,
+                                $tz,
+                            );
+                        }
                     }
                 }
             }
@@ -717,6 +743,13 @@ class HrDashboardController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($phase === 'clock_out'
+                && ((int) $locked->is_active_attempt !== 1 || $locked->clock_in_status === VerificationStatus::REJECTED)) {
+                throw ValidationException::withMessages([
+                    'attendance' => ['Koreksi Clock-Out ditolak: baris absensi tidak aktif atau Clock-In sudah REJECTED.'],
+                ]);
+            }
+
             $currentStatus = $phase === 'clock_in' ? $locked->clock_in_status : $locked->clock_out_status;
             if ($currentStatus !== VerificationStatus::REJECTED) {
                 throw ValidationException::withMessages([
@@ -749,10 +782,21 @@ class HrDashboardController extends Controller
                 $newValues['clock_in_at'] = $newClockInAt->toIso8601String();
                 $timeUpdates['clock_in_at'] = $newClockInAt;
 
-                $effectiveStart = $locked->schedule_start_time !== null
-                    ? CarbonImmutable::parse("{$workDate} {$locked->schedule_start_time}", $tz)
-                    : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift, $locked->leaveRequest);
-                if ($effectiveStart !== null) {
+                $isNonEffective = in_array('OFF_DAY_ATTENDANCE', $locked->clock_in_anomaly_flags ?? [], true);
+                $isDinas = $locked->leaveRequest?->type === LeaveType::DINAS_LUAR
+                    && $locked->leaveRequest->scheduled_start_time !== null;
+
+                $effectiveStart = $isDinas
+                    ? CarbonImmutable::parse("{$workDate} {$locked->leaveRequest->scheduled_start_time}", $tz)
+                    : ($locked->schedule_start_time !== null
+                        ? CarbonImmutable::parse("{$workDate} {$locked->schedule_start_time}", $tz)
+                        : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift, $locked->leaveRequest));
+
+                if ($isNonEffective && ! $isDinas) {
+                    $timeUpdates['late_minutes'] = 0;
+                    $oldValues['late_minutes'] = $locked->late_minutes;
+                    $newValues['late_minutes'] = 0;
+                } elseif ($effectiveStart !== null) {
                     $shift = $locked->getRelationValue('shift');
                     $grace = $locked->grace_period_minutes ?? ($shift instanceof Shift ? $shift->grace_period_minutes : 10);
                     $localIn = $newClockInAt->setTimezone($tz);
@@ -770,17 +814,9 @@ class HrDashboardController extends Controller
                 $newValues['clock_out_at'] = $newClockOutAt->toIso8601String();
                 $timeUpdates['clock_out_at'] = $newClockOutAt;
 
-                $effectiveEnd = $locked->schedule_end_time !== null
-                    ? CarbonImmutable::parse("{$workDate} {$locked->schedule_end_time}", $tz)
-                    : $this->scheduleResolver->effectiveEndTime($workDate, $tz, $locked->shift, $locked->leaveRequest);
-                if ($effectiveEnd !== null) {
-                    $localOut = $newClockOutAt->setTimezone($tz);
-                    $timeUpdates['early_leave_minutes'] = $localOut->lessThan($effectiveEnd)
-                        ? (int) ceil($localOut->diffInSeconds($effectiveEnd) / 60)
-                        : 0;
-                    $oldValues['early_leave_minutes'] = $locked->early_leave_minutes;
-                    $newValues['early_leave_minutes'] = $timeUpdates['early_leave_minutes'];
-                }
+                $timeUpdates['early_leave_minutes'] = $this->earlyLeaveMinutesFor($locked, $newClockOutAt, $tz);
+                $oldValues['early_leave_minutes'] = $locked->early_leave_minutes;
+                $newValues['early_leave_minutes'] = $timeUpdates['early_leave_minutes'];
             }
 
             if ($phase === 'clock_in') {
@@ -806,6 +842,7 @@ class HrDashboardController extends Controller
                 $this->helper->cancelPendingLeaveDayOnPresence($locked->user_id, $workDate);
                 $locked->update(array_merge([
                     'clock_in_status' => VerificationStatus::APPROVED,
+                    'clock_in_reject_reason' => null,
                     'is_active_attempt' => 1,
                     'clock_in_reviewed_by' => $actor->id,
                     'clock_in_reviewed_at' => now('UTC'),
@@ -813,6 +850,7 @@ class HrDashboardController extends Controller
             } else {
                 $locked->update(array_merge([
                     'clock_out_status' => VerificationStatus::APPROVED,
+                    'clock_out_reject_reason' => null,
                     'clock_out_reviewed_by' => $actor->id,
                     'clock_out_reviewed_at' => now('UTC'),
                 ], $timeUpdates));
@@ -932,7 +970,7 @@ class HrDashboardController extends Controller
 
         $updatedVisit = DB::transaction(function () use ($salesVisit, $actor, $decision, $rejectReason, $validated): SalesVisit {
             $locked = SalesVisit::query()
-                ->with('user')
+                ->with(['user', 'outletLocation'])
                 ->whereKey($salesVisit->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -963,7 +1001,10 @@ class HrDashboardController extends Controller
             ];
 
             if ($decision === VerificationStatus::APPROVED && $locked->visit_out_at === null && ! empty($validated['visit_out_at'])) {
-                $outAt = CarbonImmutable::parse((string) $validated['visit_out_at'])->utc();
+                $outAt = CarbonImmutable::parse(
+                    (string) $validated['visit_out_at'],
+                    $locked->outletLocation?->timezone ?? 'Asia/Jakarta',
+                )->utc();
                 if ($locked->visit_in_at !== null && $outAt->lessThanOrEqualTo($locked->visit_in_at)) {
                     throw ValidationException::withMessages([
                         'visit_out_at' => ['Jam selesai kunjungan harus setelah jam mulai.'],
@@ -1074,6 +1115,100 @@ class HrDashboardController extends Controller
             ->first()?->status === LeaveStatus::PENDING;
     }
 
+    /**
+     * Non-effective days (COLLECTIVE_LEAVE / OFF_DAY_ATTENDANCE) never carry
+     * EARLY_LEAVE unless a DINAS_LUAR agenda extends the effective window.
+     */
+    private function earlyLeaveMinutesFor(AttendanceLog $log, CarbonImmutable $clockOutUtc, string $timezone): int
+    {
+        $flags = [
+            ...($log->clock_in_anomaly_flags ?? []),
+            ...($log->clock_out_anomaly_flags ?? []),
+        ];
+        $isNonEffective = in_array('OFF_DAY_ATTENDANCE', $flags, true);
+        $isDinas = $log->leaveRequest?->type === LeaveType::DINAS_LUAR
+            && $log->leaveRequest->scheduled_start_time !== null;
+
+        if ($isNonEffective && ! $isDinas) {
+            return 0;
+        }
+
+        $effectiveEnd = $this->effectiveEndForLog($log, $log->work_date->toDateString(), $timezone);
+
+        if ($effectiveEnd === null) {
+            return 0;
+        }
+
+        $localOut = $clockOutUtc->setTimezone($timezone);
+
+        return $localOut->lessThan($effectiveEnd)
+            ? (int) ceil($localOut->diffInSeconds($effectiveEnd) / 60)
+            : 0;
+    }
+
+    /**
+     * Snapshot-aware effective end time: schedule_end_time wins, then a DINAS_LUAR
+     * scheduled start + shift duration can extend it (PRD US-008).
+     */
+    private function effectiveEndForLog(AttendanceLog $log, string $date, string $timezone): ?CarbonImmutable
+    {
+        $snapshotEnd = $log->schedule_end_time !== null
+            ? CarbonImmutable::parse("{$date} {$log->schedule_end_time}", $timezone)
+            : null;
+
+        $effectiveEnd = $snapshotEnd
+            ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift, $log->leaveRequest);
+
+        $dinas = $log->leaveRequest;
+
+        if ($dinas === null || $dinas->type !== LeaveType::DINAS_LUAR || $dinas->scheduled_start_time === null) {
+            return $effectiveEnd;
+        }
+
+        $dinasStart = CarbonImmutable::parse("{$date} {$dinas->scheduled_start_time}", $timezone);
+        $durationSeconds = 8 * 3600;
+
+        if ($log->schedule_start_time !== null && $log->schedule_end_time !== null) {
+            $snapshotStart = CarbonImmutable::parse("{$date} {$log->schedule_start_time}", $timezone);
+            $durationSeconds = max(3600, (int) $snapshotStart->diffInSeconds(CarbonImmutable::parse("{$date} {$log->schedule_end_time}", $timezone)));
+        }
+
+        $dinasEnd = $dinasStart->addSeconds($durationSeconds);
+
+        return $effectiveEnd === null || $dinasEnd->greaterThan($effectiveEnd)
+            ? $dinasEnd
+            : $effectiveEnd;
+    }
+
+    /**
+     * @return array{deadline: string|null, remaining_minutes: int|null}
+     */
+    private function retryWindowForLog(AttendanceLog $log, string $date): array
+    {
+        $timezone = $log->location->timezone;
+        $now = CarbonImmutable::now('UTC')->setTimezone($timezone);
+        $today = $now->toDateString();
+
+        if ($date !== $today) {
+            return ['deadline' => null, 'remaining_minutes' => null];
+        }
+
+        $flags = array_merge($log->clock_in_anomaly_flags ?? [], $log->clock_out_anomaly_flags ?? []);
+        $isOffDay = in_array('OFF_DAY_ATTENDANCE', $flags, true) && $log->leave_request_id === null;
+        $deadline = $isOffDay
+            ? CarbonImmutable::parse($date, $timezone)->endOfDay()
+            : $this->effectiveEndForLog($log, $date, $timezone);
+
+        if ($deadline === null) {
+            $deadline = CarbonImmutable::parse($date, $timezone)->endOfDay();
+        }
+
+        return [
+            'deadline' => $deadline->toIso8601String(),
+            'remaining_minutes' => max(0, (int) $now->diffInMinutes($deadline, false)),
+        ];
+    }
+
     /** PRD US-008: any HR decision touching a COLLECTIVE_LEAVE date refreshes the yearly deduction. */
     private function syncCollectiveLeaveFor(User $user, string $date): void
     {
@@ -1104,6 +1239,12 @@ class HrDashboardController extends Controller
         $tz = $targetUser->officeLocation->timezone;
         $todayLocal = CarbonImmutable::now('UTC')->setTimezone($tz)->toDateString();
         $minManualDate = CarbonImmutable::now('UTC')->setTimezone($tz)->subDays(6)->toDateString();
+
+        if ($workDate < $targetUser->join_date->toDateString()) {
+            throw ValidationException::withMessages([
+                'work_date' => ['Tanggal kerja tidak boleh sebelum tanggal masuk karyawan.'],
+            ]);
+        }
 
         if ($workDate < $minManualDate || $workDate > $todayLocal) {
             throw ValidationException::withMessages([
@@ -1149,9 +1290,10 @@ class HrDashboardController extends Controller
             /** @var Location $outlet */
             $outlet = Location::query()->findOrFail((int) $salesValidated['outlet_location_id']);
 
-            $visitInAt = CarbonImmutable::parse("{$workDate} {$inTime}:00", $tz)->utc();
+            $visitTimezone = $outlet->timezone;
+            $visitInAt = CarbonImmutable::parse("{$workDate} {$inTime}:00", $visitTimezone)->utc();
             $visitOutAt = $outTime !== null
-                ? CarbonImmutable::parse("{$workDate} {$outTime}:00", $tz)->utc()
+                ? CarbonImmutable::parse("{$workDate} {$outTime}:00", $visitTimezone)->utc()
                 : null;
 
             if ($visitOutAt !== null && $visitOutAt->lessThanOrEqualTo($visitInAt)) {
@@ -1231,7 +1373,7 @@ class HrDashboardController extends Controller
             ]);
         }
 
-        $log = DB::transaction(function () use ($targetUser, $actor, $workDate, $validated, $clockInAt, $clockOutAt, $reason): AttendanceLog {
+        $log = DB::transaction(function () use ($targetUser, $actor, $workDate, $validated, $clockInAt, $clockOutAt, $reason, $tz): AttendanceLog {
             User::query()->whereKey($targetUser->id)->lockForUpdate()->firstOrFail();
 
             $hasActive = AttendanceLog::query()
@@ -1255,10 +1397,56 @@ class HrDashboardController extends Controller
 
             $this->helper->cancelPendingLeaveDayOnPresence($targetUser->id, $workDate);
 
+            $resolvedShift = ! empty($validated['shift_id'])
+                ? Shift::query()->find((int) $validated['shift_id'])
+                : null;
+
+            if ($resolvedShift === null) {
+                $resolvedShift = $this->scheduleResolver->findSchedule($targetUser, $workDate)?->shift;
+            }
+
+            if ($resolvedShift === null && $targetUser->defaultShiftPattern !== null) {
+                $patternShiftId = $targetUser->defaultShiftPattern
+                    ->shiftIdForIsoDay(CarbonImmutable::parse($workDate)->dayOfWeekIso);
+                $resolvedShift = $patternShiftId !== null ? Shift::query()->find($patternShiftId) : null;
+            }
+
+            $office = $targetUser->officeLocation;
+            $isEffective = $this->balanceService->isEffectiveWorkDayReadOnly($targetUser, $workDate);
+            $lateMinutes = 0;
+            $earlyLeaveMinutes = 0;
+
+            if ($isEffective && $resolvedShift !== null) {
+                $shiftStart = CarbonImmutable::parse("{$workDate} {$resolvedShift->start_time}", $tz);
+                $shiftEnd = CarbonImmutable::parse("{$workDate} {$resolvedShift->end_time}", $tz);
+                $localIn = $clockInAt->setTimezone($tz);
+                $lateLimit = $shiftStart->addMinutes((int) $resolvedShift->grace_period_minutes);
+
+                if ($localIn->greaterThan($lateLimit)) {
+                    $lateMinutes = (int) ceil($shiftStart->diffInSeconds($localIn) / 60);
+                }
+
+                if ($clockOutAt !== null) {
+                    $localOut = $clockOutAt->setTimezone($tz);
+                    if ($localOut->lessThan($shiftEnd)) {
+                        $earlyLeaveMinutes = (int) ceil($localOut->diffInSeconds($shiftEnd) / 60);
+                    }
+                }
+            }
+
             $created = AttendanceLog::query()->create([
                 'user_id' => $targetUser->id,
                 'location_id' => $targetUser->office_location_id,
-                'shift_id' => $validated['shift_id'] ?? null,
+                'shift_id' => $resolvedShift?->id,
+                'schedule_start_time' => $resolvedShift?->start_time,
+                'schedule_end_time' => $resolvedShift?->end_time,
+                'grace_period_minutes' => $resolvedShift?->grace_period_minutes,
+                'auto_close_hours' => $resolvedShift?->auto_close_hours,
+                'office_lat' => $office->latitude,
+                'office_lng' => $office->longitude,
+                'office_radius_m' => $office->radius_m,
+                'late_minutes' => $lateMinutes,
+                'early_leave_minutes' => $earlyLeaveMinutes,
                 'source' => AttendanceSource::MANUAL_HR,
                 'work_date' => $workDate,
                 'attempt_no' => $nextAttempt,

@@ -2,15 +2,19 @@
 
 namespace App\Services;
 
+use App\Enums\AuditAction;
 use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
+use App\Models\AttendanceLog;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
+use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
@@ -21,7 +25,13 @@ use Illuminate\Support\Facades\DB;
 
 class LeaveBalanceService
 {
-    public function __construct(private readonly ScheduleResolverService $scheduleResolver) {}
+    /** @var list<array{request_id: int, warning: string}> */
+    public array $recalculationWarnings = [];
+
+    public function __construct(
+        private readonly ScheduleResolverService $scheduleResolver,
+        private readonly AuditLogger $audit,
+    ) {}
 
     public function anniversaryDate(CarbonImmutable $joinDate, int $targetYear): CarbonImmutable
     {
@@ -147,11 +157,36 @@ class LeaveBalanceService
             ->get();
 
         $count = 0.0;
+        $dates = [];
+
         foreach ($holidays as $holiday) {
             $hDate = CarbonImmutable::parse($holiday->holiday_date->toDateString());
             if ($hDate->greaterThanOrEqualTo($oneYearDate)) {
                 $count += 1.0;
+                $dates[] = $hDate->toDateString();
             }
+        }
+
+        if ($dates !== []) {
+            // PRD: a collective-leave date the employee actually completed (both phases
+            // APPROVED and clock_out_at present) is not deducted.
+            $worked = AttendanceLog::query()
+                ->where('user_id', $user->id)
+                ->where(function ($query) use ($dates): void {
+                    foreach ($dates as $date) {
+                        $query->orWhereDate('work_date', $date);
+                    }
+                })
+                ->where('is_active_attempt', 1)
+                ->where('clock_in_status', VerificationStatus::APPROVED)
+                ->where('clock_out_status', VerificationStatus::APPROVED)
+                ->whereNotNull('clock_out_at')
+                ->get(['work_date'])
+                ->map(fn (AttendanceLog $log): string => $log->work_date->toDateString())
+                ->unique()
+                ->count();
+
+            $count = max(0.0, $count - (float) $worked);
         }
 
         return $count;
@@ -228,6 +263,17 @@ class LeaveBalanceService
         return $this->isEffectiveWorkDayFrom($user, $date, $isHoliday, $schedule);
     }
 
+    /**
+     * Read-only variant for validation paths. Never materialises a schedule row.
+     */
+    public function isEffectiveWorkDayReadOnly(User $user, string $date): bool
+    {
+        $isHoliday = $this->scheduleResolver->isHoliday($date, $user->office_location_id);
+        $schedule = $this->scheduleResolver->findSchedule($user, $date);
+
+        return $this->isEffectiveWorkDayFrom($user, $date, $isHoliday, $schedule);
+    }
+
     public function isEffectiveWorkDayFrom(
         User $user,
         string $date,
@@ -261,6 +307,8 @@ class LeaveBalanceService
      */
     public function recalculateLeaveRequestDays(string $fromDate, ?int $onlyUserId = null): array
     {
+        $this->recalculationWarnings = [];
+
         $requestIds = LeaveRequest::query()
             ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
             ->whereDate('end_date', '>=', $fromDate)
@@ -335,7 +383,7 @@ class LeaveBalanceService
                         ->sum('day_value');
 
                     $updates = ['total_days' => $newTotal];
-                    if ($newTotal <= 0.0) {
+                    if ($newTotal <= 0.0 && $leaveRequest->type !== LeaveType::DINAS_LUAR) {
                         $updates['status'] = LeaveStatus::CANCELLED;
                         $leaveRequest->days()
                             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
@@ -343,6 +391,21 @@ class LeaveBalanceService
                     }
 
                     $leaveRequest->update($updates);
+
+                    foreach ($this->detectRecalculationWarnings($leaveRequest) as $warning) {
+                        $this->recalculationWarnings[] = [
+                            'request_id' => (int) $leaveRequest->id,
+                            'warning' => $warning,
+                        ];
+                        $this->audit->log(
+                            actorId: null,
+                            entity: 'leave_requests',
+                            recordId: $leaveRequest->id,
+                            action: AuditAction::UPDATE,
+                            newValues: ['recalculation_warning' => $warning],
+                            reason: 'Rekalkulasi otomatis hari cuti',
+                        );
+                    }
                 }
 
                 return $changed;
@@ -354,5 +417,50 @@ class LeaveBalanceService
         }
 
         return $changedIds;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function detectRecalculationWarnings(LeaveRequest $leaveRequest): array
+    {
+        $warnings = [];
+
+        if ($leaveRequest->type === LeaveType::CUTI) {
+            $years = $leaveRequest->days()->pluck('leave_date')
+                ->map(fn ($date): int => (int) CarbonImmutable::parse((string) $date)->year)
+                ->unique();
+
+            foreach ($years as $year) {
+                $balance = LeaveBalance::query()
+                    ->where('user_id', $leaveRequest->user_id)
+                    ->where('year', $year)
+                    ->first();
+
+                if ($balance !== null && $balance->availableBalance() < 0.0) {
+                    $warnings[] = "Saldo cuti tahun {$year} menjadi negatif ({$balance->availableBalance()} hari).";
+                }
+            }
+        }
+
+        if ($leaveRequest->type === LeaveType::IZIN) {
+            $perMonth = LeaveRequestDay::query()
+                ->where('user_id', $leaveRequest->user_id)
+                ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                ->whereDate('leave_date', '>=', $leaveRequest->start_date->toDateString())
+                ->whereDate('leave_date', '<=', $leaveRequest->end_date->toDateString())
+                ->whereHas('leaveRequest', fn ($query) => $query->where('type', LeaveType::IZIN))
+                ->get(['leave_date', 'day_value'])
+                ->groupBy(fn (LeaveRequestDay $day): string => $day->leave_date->format('Y-m'));
+
+            foreach ($perMonth as $month => $days) {
+                $total = (float) $days->sum(fn (LeaveRequestDay $day): float => (float) $day->day_value);
+                if ($total > 2.0) {
+                    $warnings[] = "Akumulasi Izin bulan {$month} melampaui 2 hari ({$total} hari).";
+                }
+            }
+        }
+
+        return $warnings;
     }
 }

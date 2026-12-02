@@ -32,10 +32,25 @@ class EvidenceController extends Controller
             abort(403, 'Anda tidak berwenang mengakses berkas bukti ini.');
         }
 
-        if (! Storage::disk('local')->exists($path)) {
+        $disk = Storage::disk('local');
+
+        if (! $disk->exists($path)) {
             abort(404);
         }
 
-        return Storage::disk('local')->response($path);
+        $response = $disk->response($path, headers: [
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+
+        if ($disk->mimeType($path) === 'application/pdf') {
+            $response->headers->set(
+                'Content-Disposition',
+                'attachment; filename="'.basename($path).'"',
+            );
+            $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
+        }
+
+        return $response;
     }
 }

@@ -8,6 +8,7 @@ use App\Services\TokenGuardService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 test('gps_session_token and camera_token are single-use, user-bound, and enforce 120s stale / 300s expiry', function () {
@@ -190,4 +191,52 @@ test('image evidence service rejects decompression-bomb images exceeding 6000px 
             @unlink((string) $tmpPath);
         }
     }
+});
+
+test('device cookie is encrypted and flagged httpOnly', function () {
+    $response = $this->get('/login');
+
+    $cookie = collect($response->headers->getCookies())
+        ->first(fn ($cookie): bool => $cookie->getName() === EnsureDeviceCookie::COOKIE_NAME);
+
+    expect($cookie)->not->toBeNull()
+        ->and($cookie->isHttpOnly())->toBeTrue()
+        ->and(Str::isUuid((string) $cookie->getValue()))->toBeFalse()
+        ->and(strlen((string) $cookie->getValue()))->toBeGreaterThan(60);
+});
+
+test('device cookie survives logout without being cleared', function () {
+    $user = User::factory()->create();
+
+    $response = $this->actingAs($user)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, (string) Str::uuid())
+        ->post(route('logout'));
+
+    $cookies = collect($response->headers->getCookies())
+        ->filter(fn ($cookie): bool => $cookie->getName() === EnsureDeviceCookie::COOKIE_NAME)
+        ->values();
+
+    expect($cookies)->toHaveCount(0);
+});
+
+test('evidence PDF is served as a non-cacheable attachment', function () {
+    Storage::fake('local');
+
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
+    $path = "evidence/{$hr->id}/skd.pdf";
+    Storage::disk('local')->put($path, "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF");
+
+    $url = app(ImageEvidenceService::class)->signedUrl($path);
+
+    $response = $this->actingAs($hr)->get($url);
+
+    $response->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $cacheControl = (string) $response->headers->get('Cache-Control');
+
+    expect($cacheControl)->toContain('private')
+        ->and($cacheControl)->toContain('no-store')
+        ->and($cacheControl)->toContain('max-age=0')
+        ->and((string) $response->headers->get('Content-Disposition'))->toContain('attachment');
 });

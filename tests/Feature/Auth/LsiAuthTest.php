@@ -197,6 +197,8 @@ test('first-time login enforces password change before UU PDP consent and office
             'password_confirmation' => 'NewPassword123!',
         ])->assertRedirect('/dashboard');
 
+    Cache::forget(EnsureSingleSession::key($user->id));
+
     $user = $user->fresh();
     expect($user?->must_change_password)->toBeFalse();
 

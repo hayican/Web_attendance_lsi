@@ -864,6 +864,7 @@
             .split(/\r?\n/)
             .map((l) => l.trim())
             .filter(Boolean)
+            .filter((line) => !/^code\s*[,;]\s*name/i.test(line))
             .map((line) => {
                 const [
                     code = '',

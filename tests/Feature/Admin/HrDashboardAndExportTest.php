@@ -548,13 +548,18 @@ test('sales visit export hides unverified visits unless requested', function () 
         'verification_status' => VerificationStatus::PENDING_REVIEW,
     ]);
 
-    $default = $this->actingAs($hr)
+    // A PENDING_REVIEW visit must warn even when another visit that day is approved.
+    $this->actingAs($hr)
         ->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23')
+        ->assertStatus(409);
+
+    $default = $this->actingAs($hr)
+        ->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
         ->assertOk();
     expect($default->streamedContent())->not->toContain('Pending');
 
     $all = $this->actingAs($hr)
-        ->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23&include_unverified=1')
+        ->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23&include_unverified=1&confirm_pending=1')
         ->assertOk();
     expect($all->streamedContent())->toContain('Pending');
 
@@ -1635,6 +1640,212 @@ test('talentaOffice export falls back to defaultShiftPattern when UserShiftSched
 
     expect($csv)->toContain('FALL01')
         ->and($csv)->toContain('SH-FALLBACK,08:00,17:00');
+
+    CarbonImmutable::setTestNow();
+});
+test('talenta file 1 never exports PENDING_REVIEW as H and marks a closed today as A', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 17:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $shift = Shift::query()->create([
+        'code' => 'T1',
+        'name' => 'Export Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Export Pattern',
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
+        'sat_shift_id' => null,
+        'sun_shift_id' => null,
+        'is_active' => true,
+    ]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $pattern->id,
+        'join_date' => '2024-01-01',
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'shift_id' => $shift->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-20',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-20 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->get('/admin/exports/talenta-office?start_date=2026-11-20&end_date=2026-11-23&format=csv&confirm_pending=1')
+        ->assertOk();
+
+    $rows = collect(explode("\n", trim($response->streamedContent())))
+        ->map(fn (string $line): array => array_map('trim', str_getcsv($line)))
+        ->filter(fn (array $row): bool => ($row[0] ?? null) === $employee->nik
+            && (($row[2] ?? null) === '2026-11-20' || ($row[2] ?? null) === '2026-11-23'))
+        ->keyBy(fn (array $row): string => (string) $row[2]);
+
+    expect($rows['2026-11-20'][6])->toBe('A')
+        ->and($rows['2026-11-23'][6])->toBe('A');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('clock-out correction rejects inactive or rejected clock-in rows and clears reject reasons', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $rejected = AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => null,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::REJECTED,
+        'clock_out_at' => CarbonImmutable::parse('2026-11-23 16:00:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::REJECTED,
+        'clock_out_reject_reason' => 'Pulang di luar radius',
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson("/admin/attendance/{$rejected->id}/correct", [
+            'phase' => 'clock_out',
+            'reason' => 'Koreksi jam pulang',
+        ])
+        ->assertUnprocessable();
+
+    $active = AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 2,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:05:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_at' => CarbonImmutable::parse('2026-11-23 16:00:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::REJECTED,
+        'clock_out_reject_reason' => 'Lupa catatan',
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson("/admin/attendance/{$active->id}/correct", [
+            'phase' => 'clock_out',
+            'reason' => 'Koreksi jam pulang',
+        ])
+        ->assertOk()
+        ->assertJsonPath('attendance.clock_out_status', VerificationStatus::APPROVED->value)
+        ->assertJsonPath('attendance.clock_out_reject_reason', null);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('manual office attendance fills shift and location snapshots with computed minutes', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create([
+        'type' => LocationType::OFFICE,
+        'timezone' => 'Asia/Jakarta',
+        'latitude' => -6.2,
+        'longitude' => 106.8,
+        'radius_m' => 75,
+    ]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $shift = Shift::query()->create([
+        'code' => 'MAN',
+        'name' => 'Manual Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/attendance/manual', [
+            'user_id' => $employee->id,
+            'work_date' => '2026-11-20',
+            'shift_id' => $shift->id,
+            'clock_in_time' => '08:20',
+            'clock_out_time' => '15:30',
+            'reason' => 'Koreksi input absen manual',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('attendance.schedule_start_time', '08:00:00')
+        ->assertJsonPath('attendance.schedule_end_time', '16:00:00')
+        ->assertJsonPath('attendance.grace_period_minutes', 10)
+        ->assertJsonPath('attendance.auto_close_hours', 5)
+        ->assertJsonPath('attendance.late_minutes', 20)
+        ->assertJsonPath('attendance.early_leave_minutes', 30);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('manual clock-out review uses branch timezone and recalculates early leave', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 17:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $shift = Shift::query()->create([
+        'code' => 'MCO',
+        'name' => 'Manual Clock-Out Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+
+    $log = AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'shift_id' => $shift->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'schedule_start_time' => '08:00:00',
+        'schedule_end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_status' => VerificationStatus::PENDING_REVIEW,
+        'clock_out_anomaly_flags' => ['MISSED_CLOCK_OUT'],
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->postJson("/admin/attendance/{$log->id}/review", [
+            'phase' => 'clock_out',
+            'decision' => 'APPROVED',
+            'clock_out_at' => '2026-11-23 15:00:00',
+        ])
+        ->assertOk();
+
+    $outAt = CarbonImmutable::parse((string) $response->json('attendance.clock_out_at'))
+        ->setTimezone('Asia/Jakarta');
+
+    expect($outAt->format('H:i'))->toBe('15:00')
+        ->and($response->json('attendance.early_leave_minutes'))->toBe(60);
 
     CarbonImmutable::setTestNow();
 });

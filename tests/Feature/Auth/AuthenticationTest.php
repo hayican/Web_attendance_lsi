@@ -57,3 +57,23 @@ test('users are rate limited', function () {
 
     $response->assertSessionHasErrors('email');
 });
+
+test('middleware returns JSON status for API requests instead of redirecting', function () {
+    $inactive = User::factory()->create(['is_active' => false]);
+    $this->actingAs($inactive)
+        ->postJson('/api/tokens/gps')
+        ->assertUnauthorized()
+        ->assertJsonStructure(['message']);
+
+    $mustChange = User::factory()->create(['must_change_password' => true]);
+    $this->actingAs($mustChange)
+        ->postJson('/api/tokens/gps')
+        ->assertForbidden()
+        ->assertJsonStructure(['message']);
+
+    $noConsent = User::factory()->create(['consent_accepted_at' => null]);
+    $this->actingAs($noConsent)
+        ->postJson('/api/tokens/gps')
+        ->assertForbidden()
+        ->assertJsonStructure(['message']);
+});
