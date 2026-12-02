@@ -90,7 +90,7 @@ class LeaveApprovalController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        $timezone = $actor->officeLocation?->timezone ?? 'Asia/Jakarta';
+        $timezone = $actor->officeLocation->timezone;
 
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,

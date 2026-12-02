@@ -90,8 +90,8 @@ class AuditLogger
      * Recursively sort associative arrays so MySQL JSON normalization and SQLite
      * decode produce byte-identical hashes.
      *
-     * @param  array<string, mixed>|null  $values
-     * @return array<string, mixed>|null
+     * @param  array<int|string, mixed>|null  $values
+     * @return array<int|string, mixed>|null
      */
     private function canonicalize(?array $values): ?array
     {
@@ -115,8 +115,8 @@ class AuditLogger
     }
 
     /**
-     * @param  array<string, mixed>|null  $oldValues
-     * @param  array<string, mixed>|null  $newValues
+     * @param  array<int|string, mixed>|null  $oldValues
+     * @param  array<int|string, mixed>|null  $newValues
      */
     private function hashFor(
         ?int $actorId,

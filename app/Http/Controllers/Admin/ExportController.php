@@ -295,13 +295,20 @@ class ExportController extends Controller
                 $isCollectivePresent = $isDayOff && $isCollectiveLeave && $hasValidAttendance;
 
                 if ($isCollectivePresent) {
-                    $shiftCode = $logShift?->code ?? 'dayoff';
-                    $schedIn = substr((string) ($log->schedule_start_time ?? $logShift?->start_time ?? '00:00'), 0, 5);
-                    $schedOut = substr((string) ($log->schedule_end_time ?? $logShift?->end_time ?? '00:00'), 0, 5);
+                    $shiftCode = $logShift !== null ? $logShift->code : 'dayoff';
+                    $schedIn = substr((string) ($log->schedule_start_time ?? ($logShift !== null ? $logShift->start_time : '00:00')), 0, 5);
+                    $schedOut = substr((string) ($log->schedule_end_time ?? ($logShift !== null ? $logShift->end_time : '00:00')), 0, 5);
                 } else {
                     $shiftCode = $isDayOff ? 'dayoff' : ($logShift !== null ? $logShift->code : $shift->code);
-                    $schedIn = $isDayOff ? '00:00' : substr((string) ($log?->schedule_start_time ?? ($logShift !== null ? $logShift->start_time : $shift->start_time)), 0, 5);
-                    $schedOut = $isDayOff ? '00:00' : substr((string) ($log?->schedule_end_time ?? ($logShift !== null ? $logShift->end_time : $shift->end_time)), 0, 5);
+                    $schedIn = '00:00';
+                    $schedOut = '00:00';
+
+                    if (! $isDayOff) {
+                        $fallbackStart = $logShift !== null ? $logShift->start_time : $shift->start_time;
+                        $fallbackEnd = $logShift !== null ? $logShift->end_time : $shift->end_time;
+                        $schedIn = substr((string) ($log !== null ? ($log->schedule_start_time ?? $fallbackStart) : $fallbackStart), 0, 5);
+                        $schedOut = substr((string) ($log !== null ? ($log->schedule_end_time ?? $fallbackEnd) : $fallbackEnd), 0, 5);
+                    }
                 }
 
                 if (! $isDayOff && $useOffsiteSchedule && $dinasLeave?->scheduled_start_time !== null) {
@@ -336,7 +343,7 @@ class ExportController extends Controller
                         if ($hasValidAttendance) {
                             $attCode = $presentCode;
                             $checkIn = $log->clock_in_at?->setTimezone($tz)->format('H:i') ?? '';
-                            $checkOut = $log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '';
+                            $checkOut = $log->clock_out_at->setTimezone($tz)->format('H:i');
                         } else {
                             $timeOffCode = $this->balanceService->isEligibleForAnnualLeave($user, $cursor)
                                 ? (string) ($mappings['timeoff_collective'] ?? 'CB')
@@ -881,7 +888,7 @@ class ExportController extends Controller
                             : ($isCollectiveLeave
                                 ? ($hasApprovedCollectiveVisit ? 'Cuti Bersama' : 'Cuti Bersama (Kehadiran Belum Sah)')
                                 : ($allRejected ? 'Alpa (Ditolak HR)' : 'Hadir'));
-                        $summaryRow[16] = 'Rentang lapangan: '.($summaryRow[8] ?? '-').' - '.($summaryRow[9] ?? '-');
+                        $summaryRow[16] = 'Rentang lapangan: '.$summaryRow[8].' - '.$summaryRow[9];
                         $rows[] = $summaryRow;
 
                         continue;

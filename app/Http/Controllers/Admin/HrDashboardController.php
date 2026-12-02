@@ -765,7 +765,7 @@ class HrDashboardController extends Controller
                 : $locked->clock_in_at;
             $newClockOutAt = ! empty($validated['clock_out_time'])
                 ? CarbonImmutable::parse("{$workDate} {$validated['clock_out_time']}:00", $tz)->utc()
-                : $locked->clock_out_at;
+                : ($locked->clock_out_at !== null ? $locked->clock_out_at->toImmutable() : null);
 
             if ($newClockInAt !== null && $newClockOutAt !== null && $newClockOutAt->lessThanOrEqualTo($newClockInAt)) {
                 throw ValidationException::withMessages([
@@ -1003,7 +1003,7 @@ class HrDashboardController extends Controller
             if ($decision === VerificationStatus::APPROVED && $locked->visit_out_at === null && ! empty($validated['visit_out_at'])) {
                 $outAt = CarbonImmutable::parse(
                     (string) $validated['visit_out_at'],
-                    $locked->outletLocation?->timezone ?? 'Asia/Jakarta',
+                    $locked->outletLocation->timezone,
                 )->utc();
                 if ($locked->visit_in_at !== null && $outAt->lessThanOrEqualTo($locked->visit_in_at)) {
                     throw ValidationException::withMessages([
