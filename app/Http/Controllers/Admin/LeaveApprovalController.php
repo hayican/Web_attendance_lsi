@@ -47,8 +47,9 @@ class LeaveApprovalController extends Controller
 
         $hrContext = $this->hrConflictContext($items);
         $rejectedByUserDate = $this->rejectedAttendanceLookup($items);
+        $monthlyLimitContext = $this->monthlyLimitContext($items);
 
-        $requests = $items->map(function (LeaveRequest $item) use ($hrContext, $rejectedByUserDate): array {
+        $requests = $items->map(function (LeaveRequest $item) use ($hrContext, $rejectedByUserDate, $monthlyLimitContext): array {
             $arr = $item->toArray();
             $arr['attachment_url'] = $item->attachment_path !== null
                 ? $this->imageEvidence->signedUrl($item->attachment_path)
@@ -56,20 +57,25 @@ class LeaveApprovalController extends Controller
             $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
                 && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
                 && $this->hasHrConflict($item, $hrContext);
-            $arr['monthly_limit_warning'] = $this->checkExceedsMonthlyLimit($item);
+            $arr['monthly_limit_warning'] = $this->checkExceedsMonthlyLimit($item, $monthlyLimitContext);
 
             $timezone = $item->user->officeLocation->timezone ?? 'Asia/Jakarta';
-            $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
+            $createdLocal = $item->created_at?->setTimezone($timezone)->toDateString()
+                ?? CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
             $backdatedDays = $item->days
-                ->filter(fn (LeaveRequestDay $day): bool => $day->leave_date->toDateString() < $todayLocal
+                ->filter(fn (LeaveRequestDay $day): bool => $day->leave_date->toDateString() < $createdLocal
                     && (float) $day->day_value > 0.0
                     && in_array($day->status, [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED], true));
 
-            $arr['is_backdate'] = $backdatedDays->isNotEmpty();
-            $arr['backdate_label'] = $arr['is_backdate'] && $item->type === LeaveType::SAKIT
+            $isBackdate = $item->status === LeaveStatus::PENDING
+                && in_array($item->type, [LeaveType::SAKIT, LeaveType::IZIN], true)
+                && $backdatedDays->isNotEmpty();
+
+            $arr['is_backdate'] = $isBackdate;
+            $arr['backdate_label'] = $isBackdate && $item->type === LeaveType::SAKIT
                 ? 'Sakit (Susulan)'
-                : ($arr['is_backdate'] && $item->type === LeaveType::IZIN ? 'Izin (Susulan)' : null);
-            $arr['backdate_day_status'] = $arr['is_backdate'] ? 'ALPA' : null;
+                : ($isBackdate && $item->type === LeaveType::IZIN ? 'Izin (Susulan)' : null);
+            $arr['backdate_day_status'] = $isBackdate ? 'ALPA' : null;
 
             $rejectedDates = $backdatedDays
                 ->map(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
@@ -416,8 +422,8 @@ class LeaveApprovalController extends Controller
     private function rejectedAttendanceLookup(Collection $items): array
     {
         $lookup = [];
+        $wanted = [];
         $todayByUser = [];
-        $ranges = [];
 
         foreach ($items as $item) {
             if (! in_array($item->type, [LeaveType::SAKIT, LeaveType::IZIN], true)) {
@@ -427,48 +433,89 @@ class LeaveApprovalController extends Controller
             $timezone = $item->user->officeLocation->timezone ?? 'Asia/Jakarta';
             $todayByUser[$item->user_id] ??= CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
 
-            $dates = $item->days
+            $item->days
                 ->filter(fn (LeaveRequestDay $day): bool => $day->leave_date->toDateString() < $todayByUser[$item->user_id]
                     && (float) $day->day_value > 0.0)
-                ->map(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
-                ->values()
-                ->all();
-
-            if ($dates === []) {
-                continue;
-            }
-
-            $ranges[$item->user_id] = array_merge($ranges[$item->user_id] ?? [], $dates);
-        }
-
-        foreach ($ranges as $userId => $dates) {
-            $from = min($dates);
-            $to = max($dates);
-
-            AttendanceLog::query()
-                ->where('user_id', $userId)
-                ->whereDate('work_date', '>=', $from)
-                ->whereDate('work_date', '<=', $to)
-                ->where(fn ($query) => $query
-                    ->where('clock_in_status', VerificationStatus::REJECTED)
-                    ->orWhere('clock_out_status', VerificationStatus::REJECTED))
-                ->get(['user_id', 'work_date'])
-                ->each(function (AttendanceLog $log) use (&$lookup): void {
-                    $lookup[$log->user_id.'|'.$log->work_date->toDateString()] = true;
-                });
-
-            SalesVisit::query()
-                ->where('user_id', $userId)
-                ->whereDate('visit_date', '>=', $from)
-                ->whereDate('visit_date', '<=', $to)
-                ->where('verification_status', VerificationStatus::REJECTED)
-                ->get(['user_id', 'visit_date'])
-                ->each(function (SalesVisit $visit) use (&$lookup): void {
-                    $lookup[$visit->user_id.'|'.$visit->visit_date->toDateString()] = true;
+                ->each(function (LeaveRequestDay $day) use (&$wanted, $item): void {
+                    $wanted[$item->user_id.'|'.$day->leave_date->toDateString()] = true;
                 });
         }
+
+        if ($wanted === []) {
+            return $lookup;
+        }
+
+        $userIds = $items->pluck('user_id')->unique()->values()->all();
+        $dates = array_map(fn (string $key): string => explode('|', $key)[1], array_keys($wanted));
+        $from = min($dates);
+        $to = max($dates);
+
+        AttendanceLog::query()
+            ->whereIn('user_id', $userIds)
+            ->whereDate('work_date', '>=', $from)
+            ->whereDate('work_date', '<=', $to)
+            ->where(fn ($query) => $query
+                ->where('clock_in_status', VerificationStatus::REJECTED)
+                ->orWhere('clock_out_status', VerificationStatus::REJECTED))
+            ->get(['user_id', 'work_date'])
+            ->each(function (AttendanceLog $log) use (&$lookup, $wanted): void {
+                $key = $log->user_id.'|'.$log->work_date->toDateString();
+                if (isset($wanted[$key])) {
+                    $lookup[$key] = true;
+                }
+            });
+
+        SalesVisit::query()
+            ->whereIn('user_id', $userIds)
+            ->whereDate('visit_date', '>=', $from)
+            ->whereDate('visit_date', '<=', $to)
+            ->where('verification_status', VerificationStatus::REJECTED)
+            ->get(['user_id', 'visit_date'])
+            ->each(function (SalesVisit $visit) use (&$lookup, $wanted): void {
+                $key = $visit->user_id.'|'.$visit->visit_date->toDateString();
+                if (isset($wanted[$key])) {
+                    $lookup[$key] = true;
+                }
+            });
 
         return $lookup;
+    }
+
+    /**
+     * @param  Collection<int, LeaveRequest>  $items
+     * @return array<string, float>
+     */
+    private function monthlyLimitContext(Collection $items): array
+    {
+        $cutiItems = $items->filter(
+            fn (LeaveRequest $item): bool => $item->type === LeaveType::CUTI && $item->days->isNotEmpty()
+        );
+
+        if ($cutiItems->isEmpty()) {
+            return [];
+        }
+
+        $months = $cutiItems
+            ->flatMap(fn (LeaveRequest $item): array => $item->days
+                ->map(fn (LeaveRequestDay $day): string => $day->leave_date->format('Y-m'))
+                ->all())
+            ->unique()
+            ->sort()
+            ->values();
+
+        $start = CarbonImmutable::parse($months->first().'-01')->startOfMonth()->toDateString();
+        $end = CarbonImmutable::parse($months->last().'-01')->endOfMonth()->toDateString();
+
+        return LeaveRequestDay::query()
+            ->whereIn('user_id', $cutiItems->pluck('user_id')->unique()->values()->all())
+            ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+            ->whereDate('leave_date', '>=', $start)
+            ->whereDate('leave_date', '<=', $end)
+            ->whereHas('leaveRequest', fn ($query) => $query->where('type', LeaveType::CUTI))
+            ->get(['user_id', 'leave_date', 'day_value'])
+            ->groupBy(fn (LeaveRequestDay $day): string => $day->user_id.'|'.$day->leave_date->format('Y-m'))
+            ->map(fn (Collection $days): float => (float) $days->sum(fn (LeaveRequestDay $day): float => (float) $day->day_value))
+            ->all();
     }
 
     /**
@@ -545,20 +592,30 @@ class LeaveApprovalController extends Controller
         return false;
     }
 
-    private function checkExceedsMonthlyLimit(LeaveRequest $leaveRequest): bool
+    /**
+     * @param  array<string, float>|null  $monthlyLimitContext
+     */
+    private function checkExceedsMonthlyLimit(LeaveRequest $leaveRequest, ?array $monthlyLimitContext = null): bool
     {
         if ($leaveRequest->type !== LeaveType::CUTI) {
             return false;
         }
 
-        $months = $leaveRequest->days()
+        $months = $leaveRequest->days
             ->where('status', LeaveDayStatus::PENDING)
             ->where('day_value', '>', 0)
-            ->get()
             ->map(fn (LeaveRequestDay $d): string => $d->leave_date->format('Y-m'))
             ->unique();
 
         foreach ($months as $month) {
+            if ($monthlyLimitContext !== null) {
+                if (($monthlyLimitContext[$leaveRequest->user_id.'|'.$month] ?? 0.0) > 2.0) {
+                    return true;
+                }
+
+                continue;
+            }
+
             $monthStart = "{$month}-01";
             $monthEnd = CarbonImmutable::parse($monthStart)->endOfMonth()->toDateString();
 

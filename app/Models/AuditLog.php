@@ -71,6 +71,12 @@ class AuditLog extends Model
         $filtered = [];
 
         foreach ($values as $key => $value) {
+            if (strcasecmp((string) $key, 'must_change_password') === 0) {
+                $filtered[$key] = $value;
+
+                continue;
+            }
+
             if (preg_match('/(password|secret|token|cookie|authorization|remember|xsrf|csrf|recovery_codes)/i', (string) $key) === 1) {
                 continue;
             }

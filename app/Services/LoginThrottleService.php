@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 
 class LoginThrottleService
 {
@@ -32,19 +33,13 @@ class LoginThrottleService
 
     public function recordFailure(string $login, string $ip, ?int $userId = null): void
     {
-        $ttl = now()->addSeconds(self::LOCK_SECONDS);
-        $ipKey = $this->ipKey($ip);
-        Cache::add($ipKey, 0, $ttl);
-        Cache::put($ipKey, Cache::increment($ipKey), $ttl);
-
-        $accountKey = $this->accountKey($login, $ip, $userId);
-        Cache::add($accountKey, 0, $ttl);
-        Cache::put($accountKey, Cache::increment($accountKey), $ttl);
+        RateLimiter::hit($this->ipKey($ip), self::LOCK_SECONDS);
+        RateLimiter::hit($this->accountKey($login, $ip, $userId), self::LOCK_SECONDS);
     }
 
     public function clearAccountFailures(string $login, string $ip, int $userId): void
     {
-        Cache::forget($this->accountKey($login, $ip, $userId));
+        RateLimiter::clear($this->accountKey($login, $ip, $userId));
     }
 
     public function unlockUser(int $userId): int
@@ -57,18 +52,12 @@ class LoginThrottleService
 
     public function accountAttempts(string $login, string $ip, ?int $userId = null): int
     {
-        /** @var int|numeric-string $attempts */
-        $attempts = Cache::get($this->accountKey($login, $ip, $userId), 0);
-
-        return (int) $attempts;
+        return RateLimiter::attempts($this->accountKey($login, $ip, $userId));
     }
 
     public function ipAttempts(string $ip): int
     {
-        /** @var int|numeric-string $attempts */
-        $attempts = Cache::get($this->ipKey($ip), 0);
-
-        return (int) $attempts;
+        return RateLimiter::attempts($this->ipKey($ip));
     }
 
     private function accountKey(string $login, string $ip, ?int $userId): string

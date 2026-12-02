@@ -194,6 +194,7 @@ test('audit hashes are canonical and sensitive keys never persist', function () 
         newValues: [
             'z_field' => 'last',
             'nested' => ['z' => 2, 'a' => 1],
+            'must_change_password' => true,
             'Password' => 'secret',
             'XSRF-TOKEN' => 'token',
             'nested_auth' => ['Authorization' => 'Bearer abc', 'safe' => 'kept'],
@@ -204,6 +205,7 @@ test('audit hashes are canonical and sensitive keys never persist', function () 
         ->and($log->new_values)->not->toHaveKey('XSRF-TOKEN')
         ->and($log->new_values['nested_auth'])->not->toHaveKey('Authorization')
         ->and($log->new_values['nested_auth']['safe'])->toBe('kept')
+        ->and($log->new_values['must_change_password'])->toBeTrue()
         ->and($logger->verifyHash($log))->toBeTrue();
 
     DB::table('audit_chain_state')->delete();

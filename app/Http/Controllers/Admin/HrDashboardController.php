@@ -300,7 +300,7 @@ class HrDashboardController extends Controller
                 'user:id,nik,name,reference_photo_url',
                 'location:id,name,latitude,longitude,radius_m,timezone',
                 'shift:id,code,start_time,end_time',
-                'leaveRequest:id,status,destination_location,scheduled_start_time',
+                'leaveRequest:id,type,status,destination_location,scheduled_start_time',
             ])
             ->where(function ($q): void {
                 $q->where('clock_in_status', VerificationStatus::PENDING_REVIEW)

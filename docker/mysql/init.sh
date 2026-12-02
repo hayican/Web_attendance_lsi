@@ -1,4 +1,5 @@
 #!/bin/bash
+(
 set -euo pipefail
 
 app_db="${DB_DATABASE:-attendance_lsi}"
@@ -8,12 +9,19 @@ migrator_password="${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD wajib diisi}"
 app_user="${DB_USERNAME:-lsi_user}"
 app_password="${DB_PASSWORD:?DB_PASSWORD wajib diisi}"
 
-mysql --protocol=socket -uroot -p"${MYSQL_ROOT_PASSWORD}" <<SQL
+escape_sql() {
+    printf '%s' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/''/g"
+}
+
+migrator_password_sql="$(escape_sql "$migrator_password")"
+app_password_sql="$(escape_sql "$app_password")"
+
+MYSQL_PWD="${MYSQL_ROOT_PASSWORD}" mysql --protocol=socket -uroot <<SQL
 CREATE DATABASE IF NOT EXISTS \`${app_db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE IF NOT EXISTS \`${test_db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-CREATE USER IF NOT EXISTS '${migrator_user}'@'%' IDENTIFIED BY '${migrator_password}';
-CREATE USER IF NOT EXISTS '${app_user}'@'%' IDENTIFIED BY '${app_password}';
+CREATE USER IF NOT EXISTS '${migrator_user}'@'%' IDENTIFIED BY '${migrator_password_sql}';
+CREATE USER IF NOT EXISTS '${app_user}'@'%' IDENTIFIED BY '${app_password_sql}';
 
 GRANT ALL PRIVILEGES ON \`${app_db}\`.* TO '${migrator_user}'@'%';
 GRANT ALL PRIVILEGES ON \`${test_db}\`.* TO '${migrator_user}'@'%';
@@ -72,3 +80,4 @@ GRANT SELECT ON \`${test_db}\`.\`migrations\` TO '${app_user}'@'%';
 
 FLUSH PRIVILEGES;
 SQL
+)

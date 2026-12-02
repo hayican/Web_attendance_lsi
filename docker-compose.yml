@@ -16,7 +16,7 @@ services:
             DB_PORT: 3306
             DB_DATABASE: ${DB_DATABASE:-attendance_lsi}
             DB_USERNAME: ${DB_USERNAME:-lsi_user}
-            DB_PASSWORD: ${DB_PASSWORD:-lsi_secret}
+            DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib diisi}
             REDIS_HOST: redis
             REDIS_PORT: 6379
             REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD wajib diisi}
@@ -120,7 +120,7 @@ services:
             DB_PORT: 3306
             DB_DATABASE: ${DB_DATABASE:-attendance_lsi}
             DB_USERNAME: ${DB_USERNAME:-lsi_user}
-            DB_PASSWORD: ${DB_PASSWORD:-lsi_secret}
+            DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib diisi}
             REDIS_HOST: redis
             REDIS_PORT: 6379
             REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD wajib diisi}
@@ -152,7 +152,7 @@ services:
             DB_PORT: 3306
             DB_DATABASE: ${DB_DATABASE:-attendance_lsi}
             DB_USERNAME: ${DB_USERNAME:-lsi_user}
-            DB_PASSWORD: ${DB_PASSWORD:-lsi_secret}
+            DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib diisi}
             REDIS_HOST: redis
             REDIS_PORT: 6379
             REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD wajib diisi}

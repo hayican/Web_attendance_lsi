@@ -223,7 +223,7 @@ test('evidence PDF is served as a non-cacheable attachment', function () {
     Storage::fake('local');
 
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
-    $path = "evidence/{$hr->id}/skd.pdf";
+    $path = "evidence/{$hr->id}/surat-keterangan-ñ.pdf";
     Storage::disk('local')->put($path, "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF");
 
     $url = app(ImageEvidenceService::class)->signedUrl($path);
@@ -235,8 +235,11 @@ test('evidence PDF is served as a non-cacheable attachment', function () {
 
     $cacheControl = (string) $response->headers->get('Cache-Control');
 
+    $disposition = (string) $response->headers->get('Content-Disposition');
+
     expect($cacheControl)->toContain('private')
         ->and($cacheControl)->toContain('no-store')
         ->and($cacheControl)->toContain('max-age=0')
-        ->and((string) $response->headers->get('Content-Disposition'))->toContain('attachment');
+        ->and($disposition)->toContain('attachment')
+        ->and($disposition)->toContain("filename*=utf-8''");
 });

@@ -621,7 +621,11 @@ class LeaveController extends Controller
                 $otherHrByDate = LeaveRequestDay::query()
                     ->where('user_id', '!=', $user->id)
                     ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-                    ->whereIn('leave_date', $warningDates)
+                    ->where(function ($query) use ($warningDates): void {
+                        foreach ($warningDates as $date) {
+                            $query->orWhereDate('leave_date', $date);
+                        }
+                    })
                     ->where('day_value', '>', 0)
                     ->whereHas('user', fn ($q) => $q->where('role', UserRole::HR_ADMIN)->where('is_active', true))
                     ->get(['leave_date', 'user_id'])

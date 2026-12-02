@@ -136,6 +136,11 @@ class ExportController extends Controller
                 continue;
             }
 
+            if ($todayLocal < $user->join_date->toDateString()
+                || ($user->deactivated_at !== null && $todayLocal > $user->deactivated_at->toDateString())) {
+                continue;
+            }
+
             $schedule = $schedulesByUserDate->get($user->id.'|'.$todayLocal);
             $shift = $schedule?->shift;
 
@@ -157,6 +162,25 @@ class ExportController extends Controller
             $dinasLeave = $todayLeave?->leaveRequest?->type === LeaveType::DINAS_LUAR
                 ? $todayLeave->leaveRequest
                 : null;
+
+            $todayHolidays = $holidaysByDate->get($todayLocal, Collection::empty())
+                ->filter(fn (Holiday $holiday): bool => $holiday->location_id === null
+                    || $holiday->location_id === $user->office_location_id);
+            $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom(
+                $user,
+                $todayLocal,
+                $todayHolidays->isNotEmpty(),
+                $schedule,
+            );
+
+            if (! $isEffectiveWorkDay && $dinasLeave === null) {
+                continue;
+            }
+
+            if ($schedule === null && $shift === null && $dinasLeave === null) {
+                continue;
+            }
+
             $effectiveEnd = $this->scheduleResolver->effectiveEndTime($todayLocal, $tz, $shift, $dinasLeave);
 
             if ($effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
@@ -844,7 +868,19 @@ class ExportController extends Controller
                         $summaryRow[10] = $firstVisit?->visit_in_at !== null && $lastVisit?->visit_out_at !== null
                             ? (string) max(0, (int) $firstVisit->visit_in_at->diffInMinutes($lastVisit->visit_out_at))
                             : '';
-                        $summaryRow[11] = $isCollectiveLeave ? 'Cuti Bersama' : 'Hadir';
+                        $allRejected = $validDayVisits->isNotEmpty()
+                            && $validDayVisits->every(
+                                fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::REJECTED
+                            );
+                        $hasApprovedCollectiveVisit = $validDayVisits->contains(
+                            fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::APPROVED
+                                && in_array($visit->visit_status, [VisitStatus::COMPLETED, VisitStatus::AUTO_CLOSED], true)
+                        );
+                        $summaryRow[11] = $validDayVisits->isEmpty()
+                            ? 'Dibatalkan'
+                            : ($isCollectiveLeave
+                                ? ($hasApprovedCollectiveVisit ? 'Cuti Bersama' : 'Cuti Bersama (Kehadiran Belum Sah)')
+                                : ($allRejected ? 'Alpa (Ditolak HR)' : 'Hadir'));
                         $summaryRow[16] = 'Rentang lapangan: '.($summaryRow[8] ?? '-').' - '.($summaryRow[9] ?? '-');
                         $rows[] = $summaryRow;
 
@@ -924,6 +960,16 @@ class ExportController extends Controller
                             ...($attempt->clock_in_anomaly_flags ?? []),
                             ...($attempt->clock_out_anomaly_flags ?? []),
                         ]));
+                        $attemptReviewer = $attempt->clock_out_status === VerificationStatus::REJECTED
+                            ? ($attempt->clockOutReviewer ?? $attempt->clockInReviewer)
+                            : ($attempt->clockInReviewer ?? $attempt->clockOutReviewer);
+                        $attemptReviewedAt = $attempt->clock_out_status === VerificationStatus::REJECTED
+                            ? ($attempt->clock_out_reviewed_at ?? $attempt->clock_in_reviewed_at)
+                            : ($attempt->clock_in_reviewed_at ?? $attempt->clock_out_reviewed_at);
+                        $attemptRow[13] = $attemptReviewer !== null
+                            ? $attemptReviewer->nik.' - '.$attemptReviewer->name
+                            : '-';
+                        $attemptRow[14] = $attemptReviewedAt?->setTimezone($timezone)->format('Y-m-d H:i:s') ?? '-';
                         $attemptRow[16] = trim(($attempt->clock_in_notes ?? '').' | '.($attempt->clock_out_notes ?? ''), " \t\n\r\0\x0B|");
                         $attemptRow[17] = trim(($attempt->clock_in_reject_reason ?? '').' | '.($attempt->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|");
                         $rows[] = $attemptRow;

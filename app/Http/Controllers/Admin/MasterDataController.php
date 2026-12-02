@@ -313,19 +313,19 @@ class MasterDataController extends Controller
 
         $records = $query->limit(201)->get();
 
-        $globalHashes = null;
-        $hashBeforeRange = null;
+        $previousHashes = [];
 
         if ($isFiltered && $records->isNotEmpty()) {
-            $minId = (int) $records->min('id');
-            $maxId = (int) $records->max('id');
-            $globalHashes = AuditLog::query()
-                ->whereBetween('id', [$minId, $maxId])
-                ->pluck('row_hash', 'id');
-            $hashBeforeRange = AuditLog::query()
-                ->where('id', '<', $minId)
-                ->orderByDesc('id')
-                ->value('row_hash');
+            $visibleIds = $records->take(200)->pluck('id')->all();
+            $previousHashes = AuditLog::query()
+                ->from('audit_logs as a')
+                ->whereIn('a.id', $visibleIds)
+                ->selectRaw('a.id, (SELECT p.row_hash FROM audit_logs p WHERE p.id < a.id ORDER BY p.id DESC LIMIT 1) AS previous_hash')
+                ->get()
+                ->mapWithKeys(fn (AuditLog $row): array => [
+                    (int) $row->id => $row->getAttribute('previous_hash'),
+                ])
+                ->all();
         }
 
         $logs = [];
@@ -337,12 +337,9 @@ class MasterDataController extends Controller
 
             $olderHash = null;
 
-            if ($isFiltered && $globalHashes !== null) {
-                $previousId = $globalHashes->keys()
-                    ->filter(fn ($id): bool => (int) $id < $log->id)
-                    ->max();
-                $olderHash = $previousId !== null ? $globalHashes->get($previousId) : $hashBeforeRange;
-            } elseif (! $isFiltered) {
+            if ($isFiltered) {
+                $olderHash = $previousHashes[$log->id] ?? null;
+            } else {
                 $olderHash = $records->get($index + 1)?->row_hash;
             }
 
@@ -533,6 +530,18 @@ class MasterDataController extends Controller
             $newRole = isset($validated['role']) ? UserRole::from((string) $validated['role']) : $lockedUser->role;
             $newActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $lockedUser->is_active;
 
+            $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)
+                ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
+                : $lockedUser->default_shift_pattern_id;
+
+            if ($newRole !== UserRole::EMPLOYEE_SALES
+                && $oldRole === UserRole::EMPLOYEE_SALES
+                && $finalPatternId === null) {
+                throw ValidationException::withMessages([
+                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
+                ]);
+            }
+
             // Protect minimum 2 active HR_ADMINs atomically under row locks
             if ($lockedUser->role === UserRole::HR_ADMIN && ($newRole !== UserRole::HR_ADMIN || ! $newActive)) {
                 $remainingHrIds = User::query()
@@ -585,6 +594,7 @@ class MasterDataController extends Controller
 
                     $hasFutureApprovedLeaveInPartial = LeaveRequest::query()
                         ->where('user_id', $lockedUser->id)
+                        ->where('type', LeaveType::DINAS_LUAR)
                         ->where('status', LeaveStatus::PARTIALLY_CANCELLED)
                         ->whereHas('days', fn ($query) => $query
                             ->where('status', 'APPROVED')
@@ -873,7 +883,7 @@ class MasterDataController extends Controller
                     ]);
                 }
 
-                $asOf = $rowYear <= $today->year ? $today : null;
+                $asOf = $rowYear === $today->year ? $today : null;
                 $bal = $this->balanceService->ensureBalanceForYear($target, $rowYear, $asOf);
                 $oldAdjustment = (float) $bal->adjustment_days;
 

@@ -108,7 +108,7 @@ class AuditLogger
         }
 
         if (! array_is_list($canonical)) {
-            ksort($canonical);
+            ksort($canonical, SORT_STRING);
         }
 
         return $canonical;

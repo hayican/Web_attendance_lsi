@@ -444,19 +444,32 @@ class LeaveBalanceService
         }
 
         if ($leaveRequest->type === LeaveType::IZIN) {
-            $perMonth = LeaveRequestDay::query()
-                ->where('user_id', $leaveRequest->user_id)
-                ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-                ->whereDate('leave_date', '>=', $leaveRequest->start_date->toDateString())
-                ->whereDate('leave_date', '<=', $leaveRequest->end_date->toDateString())
-                ->whereHas('leaveRequest', fn ($query) => $query->where('type', LeaveType::IZIN))
-                ->get(['leave_date', 'day_value'])
-                ->groupBy(fn (LeaveRequestDay $day): string => $day->leave_date->format('Y-m'));
+            $months = $leaveRequest->days()
+                ->pluck('leave_date')
+                ->map(fn ($date): string => CarbonImmutable::parse((string) $date)->format('Y-m'))
+                ->unique()
+                ->values();
 
-            foreach ($perMonth as $month => $days) {
-                $total = (float) $days->sum(fn (LeaveRequestDay $day): float => (float) $day->day_value);
-                if ($total > 2.0) {
-                    $warnings[] = "Akumulasi Izin bulan {$month} melampaui 2 hari ({$total} hari).";
+            if ($months->isNotEmpty()) {
+                $perMonth = LeaveRequestDay::query()
+                    ->where('user_id', $leaveRequest->user_id)
+                    ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                    ->where(function ($query) use ($months): void {
+                        foreach ($months as $month) {
+                            $monthStart = CarbonImmutable::parse("{$month}-01")->startOfMonth()->toDateString();
+                            $monthEnd = CarbonImmutable::parse("{$month}-01")->endOfMonth()->toDateString();
+                            $query->orWhereBetween('leave_date', [$monthStart, $monthEnd]);
+                        }
+                    })
+                    ->whereHas('leaveRequest', fn ($query) => $query->where('type', LeaveType::IZIN))
+                    ->get(['leave_date', 'day_value'])
+                    ->groupBy(fn (LeaveRequestDay $day): string => $day->leave_date->format('Y-m'));
+
+                foreach ($perMonth as $month => $days) {
+                    $total = (float) $days->sum(fn (LeaveRequestDay $day): float => (float) $day->day_value);
+                    if ($total > 2.0) {
+                        $warnings[] = "Akumulasi Izin bulan {$month} melampaui 2 hari ({$total} hari).";
+                    }
                 }
             }
         }

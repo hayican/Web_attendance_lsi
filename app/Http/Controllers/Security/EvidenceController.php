@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EvidenceController extends Controller
@@ -43,10 +44,17 @@ class EvidenceController extends Controller
             'X-Content-Type-Options' => 'nosniff',
         ]);
 
-        if ($disk->mimeType($path) === 'application/pdf') {
+        $isPdf = $disk->mimeType($path) === 'application/pdf'
+            || strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'pdf';
+
+        if ($isPdf) {
             $response->headers->set(
                 'Content-Disposition',
-                'attachment; filename="'.basename($path).'"',
+                HeaderUtils::makeDisposition(
+                    HeaderUtils::DISPOSITION_ATTACHMENT,
+                    basename($path),
+                    'lampiran.pdf',
+                ),
             );
             $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
         }
