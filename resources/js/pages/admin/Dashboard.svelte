@@ -55,6 +55,8 @@
         review_locked: boolean;
         visit_status?: 'IN_PROGRESS' | 'COMPLETED' | 'AUTO_CLOSED' | 'CANCELLED';
         default_out_time?: string | null;
+        retry_deadline?: string | null;
+        retry_remaining_minutes?: number | null;
         dinas_info?: {
             destination_location: string;
             scheduled_start_time: string | null;
@@ -78,6 +80,8 @@
         attendance_status: string;
         verification_status: string;
         source: string;
+        manual_actor?: string | null;
+        manual_reason?: string | null;
         rejected_log_id: number | null;
         rejected_phase: 'clock_in' | 'clock_out' | null;
     };
@@ -430,7 +434,7 @@
             });
 
             if (!res.ok) {
-                const err = (await res.json()) as { message?: string };
+                const err = (await res.json().catch(() => ({}))) as { message?: string };
                 feedback = err.message ?? 'Gagal memproses verifikasi.';
                 return;
             }
@@ -448,13 +452,19 @@
                 (q) =>
                     selectedKeys.includes(itemKey(q)) &&
                     q.bulk_eligible &&
+                    !q.review_locked &&
                     q.user_id !== currentUserId,
             )
             .map((q) => ({ kind: q.kind, id: q.id, phase: q.phase }));
 
         if (items.length === 0) return;
 
+        if (!window.confirm(`Setujui ${items.length} item terpilih sekaligus?`)) {
+            return;
+        }
+
         busy = true;
+        feedback = null;
         try {
             const res = await fetch('/admin/reviews/bulk-approve', {
                 method: 'POST',
@@ -467,10 +477,20 @@
                 body: JSON.stringify({ items }),
             });
 
-            if (res.ok) {
-                selectedKeys = [];
-                router.reload();
+            if (!res.ok) {
+                const data = (await res.json().catch(() => ({}))) as {
+                    message?: string;
+                    errors?: Record<string, string[]>;
+                };
+                feedback =
+                    data.errors
+                        ? Object.values(data.errors).flat()[0]
+                        : (data.message ?? 'Gagal menyetujui item terpilih.');
+                return;
             }
+
+            selectedKeys = [];
+            router.reload();
         } finally {
             busy = false;
         }
@@ -510,7 +530,7 @@
                 ),
             });
 
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Input manual gagal.';
                 return;
@@ -523,9 +543,29 @@
         }
     }
 
+    const exportFetchHeaders = {
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+    };
+
+    function extractExportError(
+        data: { message?: string; errors?: Record<string, string[]> },
+        fallback: string,
+    ): string {
+        if (data.errors) {
+            const first = Object.values(data.errors).flat()[0];
+            if (first) return first;
+        }
+        return data.message ?? fallback;
+    }
+
     async function saveResponse(res: Response) {
         if (!res.ok) {
-            feedback = 'Unduhan gagal. Coba lagi.';
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            feedback = extractExportError(data, 'Unduhan gagal. Coba lagi.');
             return;
         }
 
@@ -545,18 +585,38 @@
         if (path.includes('sales-visits') && includeUnverifiedSales) {
             url += '&include_unverified=1';
         }
-        if (path.includes('talenta-office') || path.includes('sales-visits')) {
-            const check = await fetch(url, { credentials: 'same-origin' });
-            if (check.status === 409) {
-                const data = (await check.json()) as { message: string };
-                exportConfirm = { url, message: data.message };
+
+        busy = true;
+        feedback = null;
+        try {
+            const res = await fetch(url, {
+                credentials: 'same-origin',
+                headers: exportFetchHeaders,
+            });
+
+            if (res.status === 409) {
+                const data = (await res.json().catch(() => ({}))) as { message?: string };
+                exportConfirm = {
+                    url,
+                    message: data.message ?? 'Terdapat data belum terverifikasi. Tetap unduh?',
+                };
                 return;
             }
+
+            if (res.status === 422) {
+                const data = (await res.json().catch(() => ({}))) as {
+                    message?: string;
+                    errors?: Record<string, string[]>;
+                };
+                feedback = extractExportError(data, 'Rentang ekspor tidak valid.');
+                return;
+            }
+
             // Reuse this single response: re-requesting the URL would generate the file twice.
-            await saveResponse(check);
-            return;
+            await saveResponse(res);
+        } finally {
+            busy = false;
         }
-        window.location.href = url;
     }
 
     async function confirmExport() {
@@ -566,7 +626,10 @@
         busy = true;
         try {
             await saveResponse(
-                await fetch(targetUrl, { credentials: 'same-origin' }),
+                await fetch(targetUrl, {
+                    credentials: 'same-origin',
+                    headers: exportFetchHeaders,
+                }),
             );
         } finally {
             busy = false;
@@ -597,7 +660,7 @@
                     ...(correctClockOut ? { clock_out_time: correctClockOut } : {}),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Koreksi status gagal.';
                 return;
@@ -633,7 +696,7 @@
                     reason: correctVisitReason.trim(),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Koreksi kunjungan gagal.';
                 return;
@@ -734,6 +797,7 @@
                     </select>
                     <Button
                         size="sm"
+                        disabled={busy}
                         class="h-8 cursor-pointer bg-[#583015] px-2.5 text-xs text-white hover:bg-[#43230e]"
                         onclick={() => exportFile('/admin/exports/talenta-office')}
                     >
@@ -742,6 +806,7 @@
                     </Button>
                     <Button
                         size="sm"
+                        disabled={busy}
                         class="h-8 cursor-pointer border border-white/30 bg-white/15 px-2.5 text-xs text-white hover:bg-white/25"
                         onclick={() => exportFile('/admin/exports/sales-visits')}
                     >
@@ -751,6 +816,7 @@
                     <Button
                         size="sm"
                         variant="outline"
+                        disabled={busy}
                         class="h-8 cursor-pointer border-white/30 bg-white/10 px-2.5 text-xs text-white hover:bg-white/20 hover:text-white"
                         onclick={() => exportFile('/admin/exports/audit')}
                     >
@@ -821,6 +887,7 @@
 
             {#if feedback}
                 <div
+                    role="alert"
                     class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
                 >
                     {feedback}
@@ -931,6 +998,7 @@
                     <option value="CONSTANT_ACCURACY">Akurasi GPS selalu sama</option>
                     <option value="STALE_TIMESTAMP">Data GPS kedaluwarsa</option>
                     <option value="EARLY_LEAVE">Pulang lebih awal</option>
+                    <option value="LATE_PERMISSION">Izin masuk siang</option>
                     <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
                     <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
                     <option value="OFFSITE_DUTY">Dinas luar</option>
@@ -981,7 +1049,7 @@
                                 <div class="flex items-center gap-2.5">
                                     <input
                                         type="checkbox"
-                                        disabled={!item.bulk_eligible || isSelf}
+                                        disabled={!item.bulk_eligible || isSelf || item.review_locked}
                                         checked={selectedKeys.includes(itemKey(item))}
                                         aria-label="Pilih {item.name}"
                                         onchange={(e) => {
@@ -1013,6 +1081,11 @@
                                                     {flagLabel(fl)}
                                                 </span>
                                             {/each}
+                                            {#if item.phase === 'clock_in' && item.retry_remaining_minutes !== null && item.retry_remaining_minutes !== undefined}
+                                                <span class="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-800">
+                                                    Sisa waktu absen ulang: {item.retry_remaining_minutes} menit
+                                                </span>
+                                            {/if}
                                         </div>
                                     </div>
                                 </div>
@@ -1061,9 +1134,17 @@
                                         {row.name}
                                     </span>
                                     {#if row.source === 'MANUAL_HR'}
-                                        <span class="{badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700">
-                                            Input Manual HR
+                                        <span
+                                            class="{badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700"
+                                            title={`Diinput oleh ${row.manual_actor ?? 'HR'}${row.manual_reason ? ` — ${row.manual_reason}` : ''}`}
+                                        >
+                                            Input Manual HR{row.manual_actor ? ` · ${row.manual_actor}` : ''}
                                         </span>
+                                        {#if row.manual_reason}
+                                            <p class="mt-0.5 text-[10px] text-blue-700">
+                                                Alasan: {row.manual_reason}
+                                            </p>
+                                        {/if}
                                     {/if}
                                 </td>
                                 <td class="px-2.5 py-1.5 text-xs text-stone-600">
@@ -1082,6 +1163,14 @@
                                     <span class={statusBadgeClass(row.attendance_status)}>
                                         {row.attendance_status}
                                     </span>
+                                    {#if row.attendance_status.startsWith('Belum Absen (Pending')}
+                                        <Link
+                                            href="/admin/leaves"
+                                            class="ml-1 text-[11px] font-medium text-[#6F3E1D] underline"
+                                        >
+                                            Antrean HR
+                                        </Link>
+                                    {/if}
                                 </td>
                                 <td class="px-2.5 py-1.5">
                                     <div class="flex flex-wrap items-center gap-1.5">
@@ -1341,6 +1430,7 @@
                 <button
                     type="button"
                     aria-label="Tutup modal"
+                    class="cursor-pointer rounded p-1 hover:bg-stone-100"
                     onclick={() => {
                         activeReview = null;
                     }}

@@ -23,6 +23,12 @@ class EnsureUserIsActive
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Akun Anda telah dinonaktifkan.',
+                ], 401);
+            }
+
             return redirect()->route('login')->withErrors([
                 'email' => 'Akun Anda telah dinonaktifkan.',
             ]);

@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureSingleSession;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -37,6 +39,16 @@ class SecurityController extends Controller
             'password' => $request->password,
             'must_change_password' => false,
         ]);
+
+        $request->session()->regenerate();
+
+        if ($user !== null) {
+            Cache::put(
+                EnsureSingleSession::key((int) $user->id),
+                $request->session()->getId(),
+                now()->addMinutes((int) config('session.lifetime', 120)),
+            );
+        }
 
         if ($wasForced) {
             return redirect()->to('/dashboard');

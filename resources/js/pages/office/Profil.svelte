@@ -12,14 +12,11 @@
 </script>
 
 <script lang="ts">
-    import { Form, Link, page, router } from '@inertiajs/svelte';
+    import { Link, page, router } from '@inertiajs/svelte';
     import LogOut from '@lucide/svelte/icons/log-out';
     import Palette from '@lucide/svelte/icons/palette';
     import Shield from '@lucide/svelte/icons/shield';
-    import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
     import AppHead from '@/components/AppHead.svelte';
-    import Heading from '@/components/Heading.svelte';
-    import InputError from '@/components/InputError.svelte';
     import TextLink from '@/components/TextLink.svelte';
     import {
         Avatar,
@@ -27,8 +24,6 @@
         AvatarImage,
     } from '@/components/ui/avatar';
     import { Button } from '@/components/ui/button';
-    import { Input } from '@/components/ui/input';
-    import { Label } from '@/components/ui/label';
     import { getInitials } from '@/lib/initials';
     import { toUrl } from '@/lib/utils';
     import { edit as editAppearance } from '@/routes/appearance';
@@ -56,7 +51,6 @@
     const profilePhotoUrl = $derived(
         (page.props.profilePhotoUrl as string | null | undefined) ?? null,
     );
-    const isHrAdmin = $derived(user.role === 'HR_ADMIN');
     const initials = $derived(getInitials(user.name));
 
     function roleLabel(role?: string | null): string {
@@ -87,97 +81,48 @@
     }
 </script>
 
-{#snippet profileForm()}
-    <Form
-        {...ProfileController.update.form()}
-        class="space-y-3"
-        options={{ preserveScroll: true }}
-    >
-        {#snippet children({ errors, processing, recentlySuccessful })}
-            <div class="grid gap-1.5">
-                <Label for="name" class="text-xs text-stone-700">
-                    Nama lengkap
-                </Label>
-                <Input
-                    id="name"
-                    name="name"
-                    class="h-11"
-                    value={user.name}
-                    required
-                    autocomplete="name"
-                    placeholder="Nama lengkap"
-                />
-                <InputError message={errors.name} />
-            </div>
+{#snippet accountDetails()}
+    <dl class="space-y-2 text-[11px]">
+        <div class="flex items-start justify-between gap-3">
+            <dt class="text-stone-500">Nama lengkap</dt>
+            <dd class="text-right font-medium text-stone-900">{user.name}</dd>
+        </div>
+        <div class="flex items-start justify-between gap-3">
+            <dt class="text-stone-500">Alamat email</dt>
+            <dd class="text-right font-medium text-stone-900">{user.email}</dd>
+        </div>
+    </dl>
 
-            <div class="grid gap-1.5">
-                <Label for="email" class="text-xs text-stone-700">
-                    Alamat email
-                </Label>
-                <Input
-                    id="email"
-                    type="email"
-                    name="email"
-                    class="h-11"
-                    value={user.email}
-                    required
-                    autocomplete="username"
-                    placeholder="Alamat email"
-                />
-                <InputError message={errors.email} />
-            </div>
+    <p class="mt-2 text-[11px] leading-snug text-stone-500">
+        Perubahan nama dan email hanya dapat dilakukan HR melalui Master Data.
+    </p>
 
-            {#if !user.email_verified_at}
-                <p class="text-[11px] leading-snug text-yellow-800">
-                    Email belum terverifikasi.
-                    <TextLink href={send()} as="button">
-                        Kirim ulang tautan verifikasi
-                    </TextLink>
-                    .
-                </p>
+    <div class="mt-2">
+        <TextLink href={toUrl(editSecurity())}>Ganti password</TextLink>
+    </div>
 
-                {#if page.props.status === 'verification-link-sent'}
-                    <p class="text-[11px] font-medium text-green-700">
-                        Tautan verifikasi baru telah dikirim ke email Anda.
-                    </p>
-                {/if}
-            {/if}
+    {#if !user.email_verified_at}
+        <p class="mt-2 text-[11px] leading-snug text-yellow-800">
+            Email belum terverifikasi.
+            <TextLink href={send()} as="button">
+                Kirim ulang tautan verifikasi
+            </TextLink>
+            .
+        </p>
 
-            <Button
-                type="submit"
-                class="min-h-11 w-full"
-                disabled={processing}
-                data-test="update-profile-button"
-            >
-                {processing ? 'Menyimpan…' : 'Simpan Perubahan'}
-            </Button>
-
-            {#if recentlySuccessful}
-                <p class="text-[11px] font-medium text-green-700">
-                    Profil berhasil diperbarui.
-                </p>
-            {/if}
-        {/snippet}
-    </Form>
+        {#if page.props.status === 'verification-link-sent'}
+            <p class="text-[11px] font-medium text-green-700">
+                Tautan verifikasi baru telah dikirim ke email Anda.
+            </p>
+        {/if}
+    {/if}
 {/snippet}
 
 <AppHead title="Profil Saya" />
 
 <h1 class="sr-only">Profil Saya</h1>
 
-{#if isHrAdmin}
-    <div class="flex flex-col space-y-6">
-        <Heading
-            variant="small"
-            title="Profil"
-            description="Perbarui nama dan alamat email akun Anda"
-        />
-
-        {@render profileForm()}
-
-    </div>
-{:else}
-    <div class="flex flex-col gap-3">
+<div class="flex flex-col gap-3">
         <section
             class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
         >
@@ -221,25 +166,25 @@
                 </div>
                 <div>
                     <dt class="text-stone-500">Organisasi</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.organization ?? '—'}
                     </dd>
                 </div>
                 <div>
                     <dt class="text-stone-500">Jabatan</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.job_position ?? '—'}
                     </dd>
                 </div>
                 <div>
                     <dt class="text-stone-500">Level</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.job_level ?? '—'}
                     </dd>
                 </div>
                 <div>
                     <dt class="text-stone-500">Status Kepegawaian</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.employment_status ?? '—'}
                     </dd>
                 </div>
@@ -257,11 +202,11 @@
         >
             <h2 class="text-sm font-semibold text-stone-900">Data Akun</h2>
             <p class="mt-0.5 text-[11px] leading-snug text-stone-500">
-                Perubahan alamat email akan meminta verifikasi ulang.
+                Profil bersifat read-only; hubungi HR untuk perubahan data.
             </p>
 
             <div class="mt-3">
-                {@render profileForm()}
+                {@render accountDetails()}
             </div>
         </section>
 
@@ -295,7 +240,7 @@
                         Tampilan
                     </span>
                     <span class="text-[11px] text-stone-500">
-                        Mode terang / gelap
+                        Mode Terang
                     </span>
                 </Link>
             </div>
@@ -304,11 +249,10 @@
         <Button
             type="button"
             variant="outline"
-            class="min-h-12 w-full text-red-700 hover:text-red-800"
+            class="min-h-12 w-full cursor-pointer border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
             onclick={logout}
         >
             <LogOut class="size-4" />
             Keluar dari Akun
         </Button>
     </div>
-{/if}

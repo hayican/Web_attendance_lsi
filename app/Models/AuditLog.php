@@ -40,6 +40,11 @@ class AuditLog extends Model
 
     protected static function booted(): void
     {
+        static::creating(static function (AuditLog $log): void {
+            $log->old_values = self::sanitizeValues($log->old_values);
+            $log->new_values = self::sanitizeValues($log->new_values);
+        });
+
         static::updating(static function (): void {
             throw new RuntimeException('audit_logs is append-only');
         });
@@ -47,6 +52,39 @@ class AuditLog extends Model
         static::deleting(static function (): void {
             throw new RuntimeException('audit_logs is append-only');
         });
+    }
+
+    /**
+     * Remove sensitive keys recursively. Matching is case-insensitive and
+     * pattern-based so password_hash, XSRF-TOKEN, Authorization, etc. are all
+     * excluded from the permanent audit trail (PRD Lampiran 1).
+     *
+     * @param  array<string, mixed>|null  $values
+     * @return array<string, mixed>|null
+     */
+    public static function sanitizeValues(?array $values): ?array
+    {
+        if ($values === null) {
+            return null;
+        }
+
+        $filtered = [];
+
+        foreach ($values as $key => $value) {
+            if (strcasecmp((string) $key, 'must_change_password') === 0) {
+                $filtered[$key] = $value;
+
+                continue;
+            }
+
+            if (preg_match('/(password|secret|token|cookie|authorization|remember|xsrf|csrf|recovery_codes)/i', (string) $key) === 1) {
+                continue;
+            }
+
+            $filtered[$key] = is_array($value) ? self::sanitizeValues($value) : $value;
+        }
+
+        return $filtered;
     }
 
     /**

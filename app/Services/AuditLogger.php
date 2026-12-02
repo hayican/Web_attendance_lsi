@@ -5,24 +5,9 @@ namespace App\Services;
 use App\Enums\AuditAction;
 use App\Models\AuditLog;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 class AuditLogger
 {
-    /** Sensitive column names that must never reach the permanent audit trail (PRD FR-6). */
-    private const array SENSITIVE_KEYS = [
-        'password',
-        'password_hash',
-        'remember_token',
-        'two_factor_secret',
-        'two_factor_recovery_codes',
-        'session_id',
-        'session_token',
-        'csrf_token',
-        '_token',
-        'XSRF-TOKEN',
-    ];
-
     /**
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
@@ -36,59 +21,48 @@ class AuditLogger
         ?array $newValues = null,
         ?string $reason = null,
     ): AuditLog {
-        $oldValues = $this->withoutSensitiveKeys($oldValues);
-        $newValues = $this->withoutSensitiveKeys($newValues);
+        $oldValues = $this->canonicalize(AuditLog::sanitizeValues($oldValues));
+        $newValues = $this->canonicalize(AuditLog::sanitizeValues($newValues));
         $createdAt = now('UTC');
         $createdAtString = $createdAt->format('Y-m-d H:i:s');
 
-        // MySQL advisory lock serialises chain appends across connections; REPEATABLE READ
-        // snapshots in a caller transaction would otherwise let two rows share one prev_hash.
-        $lockable = DB::connection()->getDriverName() === 'mysql';
+        /** @var AuditLog $log */
+        $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
+            // PRD Lampiran 1: the singleton row serialises prev_hash reads and inserts.
+            // Its lock is held until the caller's business transaction commits.
+            DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
+            $state = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->first();
+            $prevHash = $state?->last_hash !== null ? (string) $state->last_hash : null;
 
-        if ($lockable && ! $this->acquireChainLock()) {
-            throw new RuntimeException('Lock rantai audit_logs tidak didapat; penulisan audit dibatalkan agar hash chain tidak bercabang.');
-        }
+            if ($prevHash === null) {
+                $prevHash = AuditLog::query()->latest('id')->value('row_hash');
 
-        try {
-            /** @var AuditLog $log */
-            $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
-                $previous = AuditLog::query()->latest('id')->lockForUpdate()->first();
-                $prevHash = $previous?->row_hash;
-                $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
-
-                return AuditLog::query()->create([
-                    'actor_id' => $actorId,
-                    'entity' => $entity,
-                    'record_id' => $recordId,
-                    'action' => $action,
-                    'old_values' => $oldValues,
-                    'new_values' => $newValues,
-                    'reason' => $reason,
-                    'prev_hash' => $prevHash,
-                    'row_hash' => $rowHash,
-                    'created_at' => $createdAt,
-                ]);
-            });
-        } finally {
-            if ($lockable) {
-                DB::selectOne('SELECT RELEASE_LOCK(?)', ['audit_logs_chain']);
+                if ($prevHash !== null) {
+                    DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $prevHash]);
+                }
             }
-        }
+
+            $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
+
+            $created = AuditLog::query()->create([
+                'actor_id' => $actorId,
+                'entity' => $entity,
+                'record_id' => $recordId,
+                'action' => $action,
+                'old_values' => $oldValues,
+                'new_values' => $newValues,
+                'reason' => $reason,
+                'prev_hash' => $prevHash,
+                'row_hash' => $rowHash,
+                'created_at' => $createdAt,
+            ]);
+
+            DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $rowHash]);
+
+            return $created;
+        });
 
         return $log;
-    }
-
-    private function acquireChainLock(): bool
-    {
-        foreach ([5, 10] as $timeout) {
-            $result = DB::selectOne('SELECT GET_LOCK(?, ?) AS acquired', ['audit_logs_chain', $timeout]);
-
-            if ((int) ($result->acquired ?? 0) === 1) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public function verifyHash(AuditLog $log): bool
@@ -102,8 +76,8 @@ class AuditLogger
             entity: $log->entity,
             recordId: $log->record_id,
             action: $log->action,
-            oldValues: $log->old_values,
-            newValues: $log->new_values,
+            oldValues: $this->canonicalize($log->old_values),
+            newValues: $this->canonicalize($log->new_values),
             reason: $log->reason,
             createdAt: $log->created_at->format('Y-m-d H:i:s'),
             prevHash: $log->prev_hash,
@@ -113,31 +87,36 @@ class AuditLogger
     }
 
     /**
-     * @param  array<string, mixed>|null  $values
-     * @return array<string, mixed>|null
+     * Recursively sort associative arrays so MySQL JSON normalization and SQLite
+     * decode produce byte-identical hashes.
+     *
+     * @param  array<int|string, mixed>|null  $values
+     * @return array<int|string, mixed>|null
      */
-    private function withoutSensitiveKeys(?array $values): ?array
+    private function canonicalize(?array $values): ?array
     {
         if ($values === null) {
             return null;
         }
 
-        $filtered = [];
+        $canonical = [];
 
         foreach ($values as $key => $value) {
-            if (in_array((string) $key, self::SENSITIVE_KEYS, true)) {
-                continue;
-            }
-
-            $filtered[$key] = is_array($value) ? $this->withoutSensitiveKeys($value) : $value;
+            $canonical[$key] = is_array($value)
+                ? $this->canonicalize($value)
+                : $value;
         }
 
-        return $filtered;
+        if (! array_is_list($canonical)) {
+            ksort($canonical, SORT_STRING);
+        }
+
+        return $canonical;
     }
 
     /**
-     * @param  array<string, mixed>|null  $oldValues
-     * @param  array<string, mixed>|null  $newValues
+     * @param  array<int|string, mixed>|null  $oldValues
+     * @param  array<int|string, mixed>|null  $newValues
      */
     private function hashFor(
         ?int $actorId,
