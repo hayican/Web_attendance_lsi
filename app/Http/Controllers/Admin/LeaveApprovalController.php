@@ -9,6 +9,7 @@ use App\Enums\LeaveType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
+use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -24,6 +25,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -159,10 +161,9 @@ class LeaveApprovalController extends Controller
             $hasCancelledDays = $locked->days()
                 ->where('status', LeaveDayStatus::CANCELLED)
                 ->exists();
-            $actualStatus = $hasCancelledDays ? LeaveStatus::PARTIALLY_CANCELLED : LeaveStatus::APPROVED;
 
             $locked->update([
-                'status' => $actualStatus,
+                'status' => $hasCancelledDays ? LeaveStatus::PARTIALLY_CANCELLED : LeaveStatus::APPROVED,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now('UTC'),
             ]);
@@ -282,6 +283,15 @@ class LeaveApprovalController extends Controller
                     });
             }
         });
+
+        if ($leaveRequest->type === LeaveType::DINAS_LUAR) {
+            Mail::to($leaveRequest->user->email)->queue(new AttendanceRejectedMail(
+                employeeName: $leaveRequest->user->name,
+                dateLabel: $leaveRequest->start_date->toDateString(),
+                phaseLabel: 'Dinas Luar',
+                rejectReason: $reason,
+            ));
+        }
 
         $leaveRequest->user->notify(new StatusChangedNotification(
             title: 'Pengajuan ditolak',

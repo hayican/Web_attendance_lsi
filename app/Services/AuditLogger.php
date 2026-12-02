@@ -28,19 +28,11 @@ class AuditLogger
 
         /** @var AuditLog $log */
         $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
-            // PRD Lampiran 1: the singleton row serialises prev_hash reads and inserts.
-            // Its lock is held until the caller's business transaction commits.
+            // PRD lampiran 1: prev_hash read + insert are serialised by this singleton row,
+            // whose lock is held until the caller's business transaction commits.
             DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
-            $state = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->first();
-            $prevHash = $state?->last_hash !== null ? (string) $state->last_hash : null;
-
-            if ($prevHash === null) {
-                $prevHash = AuditLog::query()->latest('id')->value('row_hash');
-
-                if ($prevHash !== null) {
-                    DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $prevHash]);
-                }
-            }
+            $stored = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
+            $prevHash = $stored === null ? null : (string) $stored;
 
             $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
 
@@ -62,8 +54,7 @@ class AuditLogger
             return $created;
         });
 
-        return $log;
-    }
+            $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
 
     public function verifyHash(AuditLog $log): bool
     {

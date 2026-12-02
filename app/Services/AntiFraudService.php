@@ -49,7 +49,7 @@ class AntiFraudService
             $flags[] = 'CONSTANT_ACCURACY';
         }
 
-        $sharedDevice = $this->detectAndMarkSharedDevice($userId, $deviceId, $localDate, $nowUtc);
+        $sharedDevice = $this->detectAndMarkSharedDevice($userId, $deviceId, $localDate);
         if ($sharedDevice) {
             $flags[] = 'SHARED_DEVICE';
         }
@@ -308,23 +308,17 @@ class AntiFraudService
         int $userId,
         string $deviceId,
         string $localDate,
-        ?CarbonImmutable $nowUtc = null,
     ): bool {
         if ($deviceId === '') {
             return false;
         }
 
-        $refUtc = $nowUtc ?? CarbonImmutable::now('UTC');
-        $windowStart = $refUtc->subHours(24);
         $foundOtherUser = false;
 
         $otherLogs = AttendanceLog::query()
             ->where('user_id', '!=', $userId)
             ->where('source', AttendanceSource::APP)
-            ->where(function ($query) use ($windowStart): void {
-                $query->where('clock_in_at', '>=', $windowStart)
-                    ->orWhere('clock_out_at', '>=', $windowStart);
-            })
+            ->whereDate('work_date', $localDate)
             ->where(function ($query) use ($deviceId): void {
                 $query->where('clock_in_device_id', $deviceId)
                     ->orWhere('clock_out_device_id', $deviceId);
@@ -366,10 +360,7 @@ class AntiFraudService
         $otherVisits = SalesVisit::query()
             ->where('user_id', '!=', $userId)
             ->where('source', AttendanceSource::APP)
-            ->where(function ($query) use ($windowStart): void {
-                $query->where('visit_in_at', '>=', $windowStart)
-                    ->orWhere('visit_out_at', '>=', $windowStart);
-            })
+            ->whereDate('visit_date', $localDate)
             ->where(function ($query) use ($deviceId): void {
                 $query->where('visit_in_device_id', $deviceId)
                     ->orWhere('visit_out_device_id', $deviceId);

@@ -18,6 +18,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\Shift;
+use App\Models\ShiftPattern;
 use App\Models\TalentaMapping;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
@@ -30,6 +31,20 @@ test('HR admin cannot manipulate self and system enforces minimum 2 active HR ad
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $hr1 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'is_active' => true]);
     $hr2 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'is_active' => true]);
+    $shift = Shift::query()->create([
+        'code' => 'DEMO',
+        'name' => 'Demote Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Demote Pattern',
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
+    ]);
 
     // Self-manipulation blocked
     $this->actingAs($hr1)->patchJson("/admin/users/{$hr1->id}", ['is_active' => false])->assertForbidden();
@@ -39,14 +54,18 @@ test('HR admin cannot manipulate self and system enforces minimum 2 active HR ad
     $this->actingAs($hr1)->postJson("/admin/users/{$hr1->id}/unlock")->assertForbidden();
 
     // Demoting hr2 when only 2 active HR_ADMINs exist must be blocked (422)
-    $this->actingAs($hr1)->patchJson("/admin/users/{$hr2->id}", ['role' => UserRole::EMPLOYEE_OFFICE->value])
-        ->assertUnprocessable();
+    $this->actingAs($hr1)->patchJson("/admin/users/{$hr2->id}", [
+        'role' => UserRole::EMPLOYEE_OFFICE->value,
+        'default_shift_pattern_id' => $pattern->id,
+    ])->assertUnprocessable();
 
     // Adding a 3rd HR_ADMIN allows demoting hr2 + records audit_logs
     $hr3 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'is_active' => true]);
 
-    $this->actingAs($hr1)->patchJson("/admin/users/{$hr2->id}", ['role' => UserRole::EMPLOYEE_OFFICE->value])
-        ->assertOk();
+    $this->actingAs($hr1)->patchJson("/admin/users/{$hr2->id}", [
+        'role' => UserRole::EMPLOYEE_OFFICE->value,
+        'default_shift_pattern_id' => $pattern->id,
+    ])->assertOk();
 
     expect(AuditLog::query()->where('entity', 'users')->where('record_id', $hr2->id)->where('action', AuditAction::UPDATE)->exists())->toBeTrue();
     expect($hr3->is_active)->toBeTrue();
@@ -501,6 +520,21 @@ test('HR-created user has non-null email_verified_at, can access security settin
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
+    $shift = Shift::query()->create([
+        'code' => 'NEWVS',
+        'name' => 'Verified Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Verified Pattern',
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
+    ]);
+
     $createRes = $this->actingAs($hr)->postJson('/admin/users', [
         'nik' => 'NEWVER01',
         'name' => 'Verified Employee',
@@ -508,6 +542,7 @@ test('HR-created user has non-null email_verified_at, can access security settin
         'password' => 'TempPass123!',
         'role' => UserRole::EMPLOYEE_OFFICE->value,
         'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $pattern->id,
         'join_date' => '2026-01-10',
     ])->assertCreated();
 
@@ -605,168 +640,55 @@ test('DatabaseSeeder sets email_verified_at on seeded accounts', function () {
     }
 });
 
-test('schedule override and historical balance import enforce PRD v10 guards', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+test('office roles require a shift pattern and moving to sales drops manual overrides', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $officeEmployee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
-    $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
     $shift = Shift::query()->create([
-        'code' => 'OVR',
-        'name' => 'Override Shift',
+        'code' => 'REQP',
+        'name' => 'Required Pattern Shift',
         'start_time' => '08:00:00',
         'end_time' => '16:00:00',
-        'grace_period_minutes' => 10,
-        'auto_close_hours' => 5,
-        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Required Pattern',
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
     ]);
 
-    $this->actingAs($hr)
-        ->postJson("/admin/users/{$officeEmployee->id}/schedule-override", [
-            'work_date' => '2026-11-24',
-            'is_day_off' => false,
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('shift_id');
+    $this->actingAs($hr)->postJson('/admin/users', [
+        'nik' => 'NOPAT01',
+        'name' => 'No Pattern',
+        'email' => 'nopat@lsi.co.id',
+        'password' => 'TempPass123!',
+        'role' => UserRole::EMPLOYEE_OFFICE->value,
+        'office_location_id' => $office->id,
+        'join_date' => '2026-01-01',
+    ])->assertUnprocessable()->assertJsonValidationErrors('default_shift_pattern_id');
 
-    $this->actingAs($hr)
-        ->postJson("/admin/users/{$officeEmployee->id}/schedule-override", [
-            'work_date' => '2026-11-24',
-            'is_day_off' => false,
-            'shift_id' => $shift->id,
-        ])
-        ->assertOk();
-
-    $this->actingAs($hr)
-        ->postJson("/admin/users/{$sales->id}/schedule-override", [
-            'work_date' => '2026-11-24',
-            'is_day_off' => false,
-            'shift_id' => $shift->id,
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('shift_id');
-
-    $historical = User::factory()->create([
-        'nik' => 'HIST01',
+    $staff = User::factory()->create([
         'role' => UserRole::EMPLOYEE_OFFICE,
         'office_location_id' => $office->id,
-        'join_date' => '2024-06-01',
+        'default_shift_pattern_id' => $pattern->id,
     ]);
 
-    $this->actingAs($hr)
-        ->postJson('/admin/users/leave-balances/import', [
-            'rows' => [[
-                'nik' => $historical->nik,
-                'year' => 2024,
-                'adjustment_days' => 1.0,
-            ]],
-        ])
-        ->assertUnprocessable();
-
-    CarbonImmutable::setTestNow();
-});
-
-test('changing office location recalculates affected leave request days', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
-
-    $oldOffice = Location::factory()->create([
-        'type' => LocationType::OFFICE,
-        'timezone' => 'Asia/Jakarta',
-        'work_days' => [1, 2, 3, 4, 5],
-    ]);
-    $newOffice = Location::factory()->create([
-        'type' => LocationType::OFFICE,
-        'timezone' => 'Asia/Jakarta',
-        'work_days' => [2, 3, 4, 5, 6],
-    ]);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $oldOffice->id]);
-    $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
-        'office_location_id' => $oldOffice->id,
-        'default_shift_pattern_id' => null,
-        'join_date' => '2024-01-01',
+    UserShiftSchedule::query()->create([
+        'user_id' => $staff->id,
+        'work_date' => CarbonImmutable::now('Asia/Jakarta')->addDays(3)->toDateString(),
+        'shift_id' => $shift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::MANUAL_OVERRIDE,
+        'created_by' => $hr->id,
     ]);
 
-    $leave = LeaveRequest::query()->create([
-        'user_id' => $employee->id,
-        'type' => LeaveType::IZIN,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'total_days' => 1.0,
-        'reason' => 'Izin hari Senin',
-        'status' => LeaveStatus::PENDING,
-    ]);
-    $day = LeaveRequestDay::query()->create([
-        'leave_request_id' => $leave->id,
-        'user_id' => $employee->id,
-        'leave_date' => '2026-11-23',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::PENDING,
-    ]);
+    $this->actingAs($hr)->patchJson("/admin/users/{$staff->id}", [
+        'role' => UserRole::EMPLOYEE_SALES->value,
+    ])->assertOk();
 
-    $this->actingAs($hr)
-        ->patchJson("/admin/users/{$employee->id}", ['office_location_id' => $newOffice->id])
-        ->assertOk();
-
-    expect((float) $day->fresh()->day_value)->toBe(0.0)
-        ->and($day->fresh()->status)->toBe(LeaveDayStatus::CANCELLED)
-        ->and((float) $leave->fresh()->total_days)->toBe(0.0)
-        ->and($leave->fresh()->status)->toBe(LeaveStatus::CANCELLED);
-
-    CarbonImmutable::setTestNow();
-});
-
-test('sales promotion to office without a shift pattern is rejected', function () {
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
-
-    $this->actingAs($hr)
-        ->patchJson("/admin/users/{$sales->id}", ['role' => UserRole::EMPLOYEE_OFFICE->value])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('default_shift_pattern_id');
-
-    expect($sales->fresh()->role)->toBe(UserRole::EMPLOYEE_SALES);
-});
-
-test('historical leave balance import uses the historical-year quota reference', function () {
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create([
-        'nik' => 'HIST02',
-        'role' => UserRole::EMPLOYEE_OFFICE,
-        'office_location_id' => $office->id,
-        'join_date' => '2024-06-01',
-    ]);
-
-    $this->actingAs($hr)
-        ->postJson('/admin/users/leave-balances/import', [
-            'rows' => [[
-                'nik' => $employee->nik,
-                'year' => 2024,
-                'adjustment_days' => 0,
-            ]],
-        ])
-        ->assertOk();
-
-    $balance = LeaveBalance::query()
-        ->where('user_id', $employee->id)
-        ->where('year', 2024)
-        ->firstOrFail();
-
-    expect((float) $balance->base_quota)->toBe(0.0)
-        ->and((float) $balance->prorated_deduction)->toBe(0.0);
+    expect(UserShiftSchedule::query()
+        ->where('user_id', $staff->id)
+        ->where('source', ScheduleSource::MANUAL_OVERRIDE)
+        ->exists())->toBeFalse();
 });

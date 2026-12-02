@@ -80,7 +80,6 @@ class HrDashboardController extends Controller
 
         $users = User::query()
             ->with(['officeLocation:id,name,timezone,work_days,latitude,longitude,radius_m', 'defaultShiftPattern'])
-            ->where('is_active', true)
             ->whereDate('join_date', '<=', $selectedDate)
             ->where(fn ($query) => $query
                 ->whereNull('deactivated_at')
@@ -140,12 +139,16 @@ class HrDashboardController extends Controller
             ->get()
             ->groupBy('user_id');
 
-        $dailyRecap = $users->map(function (User $u) use ($selectedDate, $schedulesByUser, $patternShiftsById, $dayOfWeekIso, $leaveDaysByUser, $logsByUser, $visitsByUser, $globalHoliday, $holidayLocationIds): array {
+        $dailyRecap = $users->map(function (User $u) use ($selectedDate, $schedulesByUser, $patternShiftsById, $dayOfWeekIso, $leaveDaysByUser, $logsByUser, $visitsByUser, $globalHoliday, $holidayLocationIds, $holidays): array {
             $tz = $u->officeLocation->timezone;
             $nowLocal = CarbonImmutable::now('UTC')->setTimezone($tz);
             $todayLocal = $nowLocal->toDateString();
             $schedule = $schedulesByUser->get($u->id);
             $hasHoliday = $globalHoliday || in_array($u->office_location_id, $holidayLocationIds, true);
+            $isCollectiveLeave = $holidays->contains(
+                fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
+                    && ($holiday->location_id === null || $holiday->location_id === $u->office_location_id)
+            );
             $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($u, $selectedDate, $hasHoliday, $schedule);
             $isGantiHari = $schedule !== null
                 && $schedule->source === ScheduleSource::MANUAL_OVERRIDE
@@ -180,8 +183,14 @@ class HrDashboardController extends Controller
                     $status = $approvedLeave->leaveRequest->type->label();
                 } elseif ($validVisits->isNotEmpty()) {
                     $status = 'Hadir';
+                    if ($isCollectiveLeave && ! $validVisits->contains(
+                        fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::APPROVED
+                            && in_array($visit->visit_status, [VisitStatus::COMPLETED, VisitStatus::AUTO_CLOSED], true)
+                    )) {
+                        $status = 'Cuti Bersama (Kehadiran Belum Sah)';
+                    }
                 } elseif (! $isEffectiveWorkDay) {
-                    $status = $dayOffLabel;
+                    $status = $isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel;
                 } elseif ($selectedDate < $todayLocal) {
                     $status = $rejectedVisits->isNotEmpty()
                         ? 'Alpa (Ditolak HR)'
@@ -224,8 +233,15 @@ class HrDashboardController extends Controller
                 $status = $activeLog->leave_request_id !== null
                     ? 'Dinas Luar'
                     : ($activeLog->late_minutes > 0 ? 'Terlambat' : 'Hadir');
+                if ($isCollectiveLeave && (
+                    ! in_array($activeLog->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    || ! in_array($activeLog->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    || $activeLog->clock_out_at === null
+                )) {
+                    $status = 'Cuti Bersama (Kehadiran Belum Sah)';
+                }
             } elseif (! $isEffectiveWorkDay) {
-                $status = $dayOffLabel;
+                $status = $isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel;
             } elseif ($selectedDate < $todayLocal) {
                 $status = $lastRejectedLog !== null
                     ? 'Alpa (Ditolak HR)'
@@ -295,6 +311,9 @@ class HrDashboardController extends Controller
             ];
         })->values();
 
+        $queuePage = max(1, (int) $request->query('queue_page', 1));
+        $queueOffset = ($queuePage - 1) * 100;
+
         $pendingAttendanceRecords = AttendanceLog::query()
             ->with([
                 'user:id,nik,name,reference_photo_url',
@@ -308,6 +327,7 @@ class HrDashboardController extends Controller
             })
             ->orderByRaw('CASE WHEN work_date = ? THEN 0 ELSE 1 END', [$selectedDate])
             ->orderByDesc('work_date')
+            ->skip($queueOffset)
             ->limit(100)
             ->get();
 
@@ -316,12 +336,18 @@ class HrDashboardController extends Controller
             ->where('verification_status', VerificationStatus::PENDING_REVIEW)
             ->orderByRaw('CASE WHEN visit_date = ? THEN 0 ELSE 1 END', [$selectedDate])
             ->orderByDesc('visit_date')
+            ->skip($queueOffset)
             ->limit(100)
             ->get();
 
+        $queueHasMore = $pendingAttendanceRecords->count() === 100 || $pendingVisitRecords->count() === 100;
+
+        // toBase(): an empty Eloquent collection keeps its class through map()/concat(),
+        // and Eloquent\Collection::unique() calls getKey() on each string.
         $queueDates = $pendingAttendanceRecords
             ->map(fn (AttendanceLog $l): string => $l->work_date->toDateString())
             ->concat($pendingVisitRecords->map(fn (SalesVisit $v): string => $v->visit_date->toDateString()))
+            ->toBase()
             ->unique()
             ->values();
 
@@ -347,21 +373,34 @@ class HrDashboardController extends Controller
             $sharedPeerLookup["{$date}|{$device}"][] = ['user_id' => $userId, 'nik' => $nik, 'name' => $name, 'time' => $time];
         };
 
-        foreach ($queueDates as $peerDate) {
+        if ($queueDates->isNotEmpty()) {
+            $peerFrom = $queueDates->min().' 00:00:00';
+            $peerTo = $queueDates->max().' 23:59:59';
+
             foreach (AttendanceLog::query()
                 ->with(['user:id,nik,name', 'location:id,timezone'])
-                ->whereDate('work_date', $peerDate)
+                ->whereBetween('work_date', [$peerFrom, $peerTo])
                 ->where(fn ($q) => $q->whereNotNull('clock_in_device_id')->orWhereNotNull('clock_out_device_id'))
                 ->get() as $peer) {
+                $peerDate = $peer->work_date->toDateString();
+                if (! $queueDates->contains($peerDate)) {
+                    continue;
+                }
+
                 $addPeer($peerDate, $peer->clock_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_in_at?->setTimezone($peer->location->timezone)->format('H:i'));
                 $addPeer($peerDate, $peer->clock_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_out_at?->setTimezone($peer->location->timezone)->format('H:i'));
             }
 
             foreach (SalesVisit::query()
                 ->with(['user:id,nik,name', 'outletLocation:id,timezone'])
-                ->whereDate('visit_date', $peerDate)
+                ->whereBetween('visit_date', [$peerFrom, $peerTo])
                 ->where(fn ($q) => $q->whereNotNull('visit_in_device_id')->orWhereNotNull('visit_out_device_id'))
                 ->get() as $peer) {
+                $peerDate = $peer->visit_date->toDateString();
+                if (! $queueDates->contains($peerDate)) {
+                    continue;
+                }
+
                 $addPeer($peerDate, $peer->visit_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_in_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
                 $addPeer($peerDate, $peer->visit_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_out_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
             }
@@ -569,6 +608,8 @@ class HrDashboardController extends Controller
             'dailyRecap' => $dailyRecap,
             'salesVisits' => $salesVisits,
             'pendingQueue' => $pendingAttendance->concat($pendingVisits)->values(),
+            'queuePage' => $queuePage,
+            'queueHasMore' => $queueHasMore,
             'recentManualEntries' => $recentManualEntries,
             'employees' => $users->map(fn (User $u): array => ['id' => $u->id, 'nik' => $u->nik, 'name' => $u->name, 'role' => $u->role->value]),
             'shifts' => Shift::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']),
@@ -661,9 +702,7 @@ class HrDashboardController extends Controller
                     $manualOut = false;
 
                     if (! empty($validated['clock_out_at'])) {
-                        // The HR form submits branch-local wall time, not UTC.
-                        $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'], $tz)->utc();
-                        $manualOut = true;
+                        $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'], $locked->location->timezone)->utc();
                     } else {
                         // PRD: snapshot schedule_end_time + DINAS_LUAR factor.
                         $effectiveEnd = $this->effectiveEndForLog(
@@ -677,22 +716,18 @@ class HrDashboardController extends Controller
                         }
                     }
 
-                    if ($outAt !== null) {
-                        if ($locked->clock_in_at !== null && $outAt->lessThanOrEqualTo($locked->clock_in_at)) {
-                            throw ValidationException::withMessages([
-                                'clock_out_at' => ['Jam pulang harus setelah jam masuk.'],
-                            ]);
-                        }
-                        $updates['clock_out_at'] = $outAt;
-
-                        if ($manualOut) {
-                            $updates['early_leave_minutes'] = $this->earlyLeaveMinutesFor(
-                                $locked,
-                                $outAt,
-                                $tz,
-                            );
-                        }
+                    if ($outAt === null) {
+                        throw ValidationException::withMessages([
+                            'clock_out_at' => ['Jam pulang wajib diisi untuk menyetujui absensi tanpa jam pulang.'],
+                        ]);
                     }
+
+                    if ($locked->clock_in_at !== null && $outAt->lessThanOrEqualTo($locked->clock_in_at)) {
+                        throw ValidationException::withMessages([
+                            'clock_out_at' => ['Jam pulang harus setelah jam masuk.'],
+                        ]);
+                    }
+                    $updates['clock_out_at'] = $outAt;
                 }
             }
 
@@ -802,7 +837,7 @@ class HrDashboardController extends Controller
                     $localIn = $newClockInAt->setTimezone($tz);
                     $lateLimit = $effectiveStart->addMinutes($grace);
                     $timeUpdates['late_minutes'] = $localIn->greaterThan($lateLimit)
-                        ? (int) ceil($effectiveStart->diffInSeconds($localIn) / 60)
+                        ? max(1, (int) ceil(($effectiveStart->diffInSeconds($localIn) - (int) $grace * 60) / 60))
                         : 0;
                     $oldValues['late_minutes'] = $locked->late_minutes;
                     $newValues['late_minutes'] = $timeUpdates['late_minutes'];
@@ -1001,10 +1036,7 @@ class HrDashboardController extends Controller
             ];
 
             if ($decision === VerificationStatus::APPROVED && $locked->visit_out_at === null && ! empty($validated['visit_out_at'])) {
-                $outAt = CarbonImmutable::parse(
-                    (string) $validated['visit_out_at'],
-                    $locked->outletLocation->timezone,
-                )->utc();
+                $outAt = CarbonImmutable::parse((string) $validated['visit_out_at'], $locked->outletLocation->timezone)->utc();
                 if ($locked->visit_in_at !== null && $outAt->lessThanOrEqualTo($locked->visit_in_at)) {
                     throw ValidationException::withMessages([
                         'visit_out_at' => ['Jam selesai kunjungan harus setelah jam mulai.'],

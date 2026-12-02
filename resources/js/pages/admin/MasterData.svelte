@@ -2364,7 +2364,6 @@
                     <select bind:value={lTimezone} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
                         <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
                         <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
-                        <option value="Asia/Jayapura">WIT (Asia/Jayapura)</option>
                     </select>
                 </label>
                 <div class="md:col-span-2">
@@ -2411,7 +2410,6 @@
                     <select bind:value={nooTimezone} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
                         <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
                         <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
-                        <option value="Asia/Jayapura">WIT (Asia/Jayapura)</option>
                     </select>
                 </label>
                 <label class="block">

@@ -148,9 +148,7 @@ class LeaveController extends Controller
 
         if ($type === LeaveType::DINAS_LUAR) {
             if ($user->role === UserRole::EMPLOYEE_SALES) {
-                throw ValidationException::withMessages([
-                    'type' => ['Tim sales tidak menggunakan pengajuan Dinas Luar.'],
-                ]);
+                abort(403, 'Tim sales tidak menggunakan pengajuan Dinas Luar.');
             }
             if ($startDate->lessThanOrEqualTo($todayLocal)) {
                 throw ValidationException::withMessages([
@@ -385,7 +383,7 @@ class LeaveController extends Controller
             $cursor = $cursor->addDay();
         }
 
-        if ($totalDays <= 0.0) {
+        if ($type !== LeaveType::DINAS_LUAR && $totalDays <= 0.0) {
             throw ValidationException::withMessages([
                 'start_date' => ['Rentang tanggal yang dipilih seluruhnya jatuh pada hari libur atau jadwal OFF (0 hari kerja efektif).'],
             ]);
@@ -667,6 +665,16 @@ class LeaveController extends Controller
             if ($lockedRequest->status !== LeaveStatus::PENDING) {
                 throw ValidationException::withMessages([
                     'leave' => ['Hanya pengajuan berstatus PENDING yang dapat dibatalkan sendiri.'],
+                ]);
+            }
+
+            if ($lockedRequest->type === LeaveType::DINAS_LUAR && AttendanceLog::query()
+                ->where('leave_request_id', $lockedRequest->id)
+                ->where('is_active_attempt', 1)
+                ->lockForUpdate()
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'leave' => ['Pengajuan Dinas Luar ini sudah dipakai Clock-In aktif. Minta HR membatalkannya.'],
                 ]);
             }
 

@@ -41,6 +41,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -395,7 +396,7 @@ class MasterDataController extends Controller
             'nik' => ['required', 'string', 'max:50', 'unique:users,nik'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'name' => ['required', 'string', 'max:255'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
             'role' => ['required', Rule::enum(UserRole::class)],
             'office_location_id' => [
                 'required',
@@ -421,6 +422,12 @@ class MasterDataController extends Controller
         $patternId = $role === UserRole::EMPLOYEE_SALES
             ? null
             : (isset($validated['default_shift_pattern_id']) ? (int) $validated['default_shift_pattern_id'] : null);
+
+        if ($role !== UserRole::EMPLOYEE_SALES && $patternId === null) {
+            throw ValidationException::withMessages([
+                'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
+            ]);
+        }
 
         $user = DB::transaction(function () use ($request, $validated, $actor, $role, $patternId): User {
             $created = User::query()->create([
@@ -505,16 +512,16 @@ class MasterDataController extends Controller
             abort(403, 'Dilarang mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.');
         }
 
-        $finalRole = isset($validated['role'])
-            ? UserRole::from((string) $validated['role'])
-            : $user->role;
+        if (isset($validated['role']) && UserRole::from((string) $validated['role']) !== UserRole::EMPLOYEE_SALES) {
+            $finalPattern = array_key_exists('default_shift_pattern_id', $validated)
+                ? $validated['default_shift_pattern_id']
+                : $user->default_shift_pattern_id;
 
-        if ($finalRole !== UserRole::EMPLOYEE_SALES
-            && array_key_exists('default_shift_pattern_id', $validated)
-            && $validated['default_shift_pattern_id'] === null) {
-            throw ValidationException::withMessages([
-                'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
-            ]);
+            if ($finalPattern === null) {
+                throw ValidationException::withMessages([
+                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
+                ]);
+            }
         }
 
         $deactivatedUser = false;
@@ -651,8 +658,12 @@ class MasterDataController extends Controller
             if ($newRole === UserRole::EMPLOYEE_SALES && $oldRole !== UserRole::EMPLOYEE_SALES) {
                 UserShiftSchedule::query()
                     ->where('user_id', $lockedUser->id)
-                    ->where('source', ScheduleSource::PATTERN)
                     ->whereDate('work_date', '>=', $todayLocal)
+                    ->where(fn ($query) => $query
+                        ->where('source', ScheduleSource::PATTERN)
+                        ->orWhere(fn ($sub) => $sub
+                            ->where('source', ScheduleSource::MANUAL_OVERRIDE)
+                            ->whereNull('compensation_source_date')))
                     ->delete();
             } elseif ($patternChanged || ($oldRole === UserRole::EMPLOYEE_SALES && $newRole !== UserRole::EMPLOYEE_SALES)) {
                 $this->scheduleGenerator->generateForUser($lockedUser->fresh());
@@ -709,7 +720,7 @@ class MasterDataController extends Controller
         }
 
         $validated = $request->validate([
-            'new_password' => ['required', 'string', 'min:8'],
+            'new_password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
         ]);
 
         $user->forceFill([
@@ -1454,7 +1465,7 @@ class MasterDataController extends Controller
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'radius_m' => ['required', 'integer', 'min:10', 'max:2000'],
-            'timezone' => ['required', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura'])],
+            'timezone' => ['required', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar'])],
             'work_days' => ['required', 'array', 'min:1'],
             'work_days.*' => ['integer', 'between:1,7'],
         ]);
@@ -1507,7 +1518,7 @@ class MasterDataController extends Controller
             'latitude' => ['sometimes', 'numeric', 'between:-90,90'],
             'longitude' => ['sometimes', 'numeric', 'between:-180,180'],
             'radius_m' => ['sometimes', 'integer', 'min:10', 'max:2000'],
-            'timezone' => ['sometimes', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura'])],
+            'timezone' => ['sometimes', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar'])],
             'work_days' => ['sometimes', 'array', 'min:1'],
             'work_days.*' => ['integer', 'between:1,7'],
             'status' => ['sometimes', Rule::enum(LocationStatus::class)],
@@ -1572,7 +1583,7 @@ class MasterDataController extends Controller
             'rows.*.latitude' => ['required', 'numeric', 'between:-90,90'],
             'rows.*.longitude' => ['required', 'numeric', 'between:-180,180'],
             'rows.*.radius_m' => ['nullable', 'integer', 'min:10', 'max:2000'],
-            'rows.*.timezone' => ['nullable', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura'])],
+            'rows.*.timezone' => ['required', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar'])],
         ]);
 
         foreach ($validated['rows'] as $idx => $row) {

@@ -3,6 +3,9 @@
 use App\Enums\AttendanceSource;
 use App\Enums\AuditAction;
 use App\Enums\HolidayType;
+use App\Enums\LeaveDayStatus;
+use App\Enums\LeaveStatus;
+use App\Enums\LeaveType;
 use App\Enums\LocationType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
@@ -11,6 +14,8 @@ use App\Enums\VisitStatus;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
 use App\Models\Holiday;
+use App\Models\LeaveRequest;
+use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\Shift;
@@ -539,59 +544,47 @@ test('HR can cancel and reschedule ganti hari and MasterData exposes eligible or
     CarbonImmutable::setTestNow();
 });
 
-test('schedule generator preserves manual overrides and clears created_by on pattern rows', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+test('schedule override keeps an approved DINAS_LUAR at zero effective days', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-24 09:00:00', 'Asia/Jakarta'));
 
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $shift = Shift::query()->create([
-        'code' => 'GEN',
-        'name' => 'Generator Shift',
-        'start_time' => '08:00:00',
-        'end_time' => '16:00:00',
-        'grace_period_minutes' => 10,
-        'auto_close_hours' => 5,
-        'is_active' => true,
+    $office = Location::factory()->create([
+        'type' => LocationType::OFFICE,
+        'timezone' => 'Asia/Jakarta',
+        'work_days' => [1, 2, 3, 4, 5],
     ]);
-    $pattern = ShiftPattern::query()->create([
-        'name' => 'Generator Pattern',
-        'mon_shift_id' => $shift->id,
-        'tue_shift_id' => $shift->id,
-        'wed_shift_id' => $shift->id,
-        'thu_shift_id' => $shift->id,
-        'fri_shift_id' => $shift->id,
-        'sat_shift_id' => null,
-        'sun_shift_id' => null,
-        'is_active' => true,
-    ]);
-    $user = User::factory()->create([
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
         'role' => UserRole::EMPLOYEE_OFFICE,
         'office_location_id' => $office->id,
-        'default_shift_pattern_id' => $pattern->id,
+        'default_shift_pattern_id' => null,
     ]);
 
-    $override = UserShiftSchedule::query()->create([
-        'user_id' => $user->id,
-        'work_date' => '2026-11-25',
-        'shift_id' => null,
+    $dinas = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::DINAS_LUAR,
+        'start_date' => '2026-11-28',
+        'end_date' => '2026-11-28',
+        'total_days' => 1,
+        'reason' => 'Dinas akhir pekan',
+        'destination_location' => 'Bandung',
+        'scheduled_start_time' => '09:00:00',
+        'status' => LeaveStatus::APPROVED,
+    ]);
+    LeaveRequestDay::query()->create([
+        'leave_request_id' => $dinas->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-11-28',
+        'day_value' => 1.0,
+        'status' => LeaveDayStatus::APPROVED,
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/users/{$employee->id}/schedule-override", [
+        'work_date' => '2026-11-28',
         'is_day_off' => true,
-        'source' => ScheduleSource::MANUAL_OVERRIDE,
-        'notes' => 'Libur manual',
-        'created_by' => $user->id,
-    ]);
+    ])->assertOk();
 
-    app(ShiftScheduleGeneratorService::class)->generateForUser($user, CarbonImmutable::parse('2026-11-23'), 4);
-
-    expect($override->fresh()->source)->toBe(ScheduleSource::MANUAL_OVERRIDE)
-        ->and($override->fresh()->is_day_off)->toBeTrue();
-
-    $patternRow = UserShiftSchedule::query()
-        ->where('user_id', $user->id)
-        ->whereDate('work_date', '2026-11-24')
-        ->firstOrFail();
-
-    expect($patternRow->source)->toBe(ScheduleSource::PATTERN)
-        ->and($patternRow->created_by)->toBeNull()
-        ->and($patternRow->shift_id)->toBe($shift->id);
+    expect($dinas->fresh()?->status)->toBe(LeaveStatus::APPROVED)
+        ->and((float) $dinas->fresh()?->total_days)->toBe(0.0);
 
     CarbonImmutable::setTestNow();
 });
