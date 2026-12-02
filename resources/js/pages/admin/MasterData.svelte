@@ -861,6 +861,7 @@
     );
     const csvOutletRows = $derived(
         csvOutletText
+            .replace(/^\uFEFF/, '')
             .split(/\r?\n/)
             .map((l) => l.trim())
             .filter(Boolean)
@@ -1009,12 +1010,12 @@
     {/if}
 
     {#if errorMsg}
-        <div class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div role="alert" class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
             {errorMsg}
         </div>
     {/if}
     {#if successMsg}
-        <div class="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
+        <div role="status" class="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
             {successMsg}
         </div>
     {/if}
@@ -1115,6 +1116,13 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-stone-200">
+                        {#if filteredUsers.length === 0}
+                            <tr>
+                                <td colspan="9" class="p-4 text-center text-xs text-stone-500">
+                                    Tidak ada karyawan yang sesuai filter.
+                                </td>
+                            </tr>
+                        {:else}
                         {#each filteredUsers as u (u.id)}
                             {@const isSelf = u.id === currentUserId}
                             <tr class="hover:bg-stone-50">
@@ -1222,6 +1230,7 @@
                                 </td>
                             </tr>
                         {/each}
+                        {/if}
                     </tbody>
                 </table>
             </div>
@@ -1768,7 +1777,14 @@
                 <h3 class="text-sm font-semibold">
                     {editingUser ? `Edit Karyawan (${editingUser.nik})` : 'Tambah Karyawan Baru'}
                 </h3>
-                <button type="button" onclick={() => (userModalOpen = false)}><X class="size-4" /></button>
+                <button
+                    type="button"
+                    aria-label="Tutup"
+                    class="cursor-pointer rounded p-1 hover:bg-stone-100"
+                    onclick={() => (userModalOpen = false)}
+                >
+                    <X class="size-4 text-stone-500" />
+                </button>
             </div>
             {#if isSelfEdit}
                 <p class="mb-3 rounded border border-yellow-300 bg-yellow-50 p-2 text-xs text-yellow-800">
@@ -2514,9 +2530,9 @@
                 <label class="block">
                     <span class="mb-1 block font-medium">Tipe Libur</span>
                     <select bind:value={hType} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
-                        <option value="NATIONAL">NATIONAL (Nasional)</option>
-                        <option value="LOCAL">LOCAL (Cabang Tertentu)</option>
-                        <option value="COLLECTIVE_LEAVE">COLLECTIVE_LEAVE (Cuti Bersama)</option>
+                        <option value="NATIONAL">Nasional</option>
+                        <option value="LOCAL">Lokal (Cabang Tertentu)</option>
+                        <option value="COLLECTIVE_LEAVE">Cuti Bersama</option>
                     </select>
                 </label>
                 {#if hType === 'LOCAL'}

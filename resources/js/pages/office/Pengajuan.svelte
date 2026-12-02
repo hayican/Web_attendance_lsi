@@ -323,7 +323,7 @@
         startDate = nextMinDate;
         endDate = nextMinDate;
 
-        if (nextType !== 'SAKIT' && nextType !== 'IZIN') {
+        if (nextType === 'CUTI') {
             clearAttachment();
         }
     }
@@ -403,7 +403,9 @@
             }
 
             if (
-                (type === 'SAKIT' || type === 'IZIN') &&
+                (type === 'SAKIT' ||
+                    type === 'IZIN' ||
+                    type === 'DINAS_LUAR') &&
                 attachment !== null
             ) {
                 form.append('attachment', attachment);
@@ -716,7 +718,7 @@
                                 <span class={typeInfo.className}>
                                     {typeInfo.label}
                                 </span>
-                                <span class="text-[11px] text-stone-500">
+                                <span class="font-mono text-[11px] tabular-nums text-stone-500">
                                     {formatDate(item.start_date)}
                                     {#if item.start_date.slice(0, 10) !== item.end_date.slice(0, 10)}
                                         – {formatDate(item.end_date)}
@@ -759,7 +761,7 @@
                             <ul class="mt-1 space-y-0.5 pl-3">
                                 {#each cancelledDays as day (day.id)}
                                     <li>
-                                        {formatDate(day.leave_date)}
+                                        <span class="font-mono tabular-nums">{formatDate(day.leave_date)}</span>
                                         {#if day.cancel_reason}
                                             : {day.cancel_reason}
                                         {/if}
@@ -781,6 +783,10 @@
                                 ? 'Lihat lampiran SKD'
                                 : 'Lihat lampiran'}
                         </a>
+                    {:else if item.type === 'SAKIT'}
+                        <p class="mt-1.5 text-[11px] text-stone-500">
+                            Berkas melewati retensi 12 bulan
+                        </p>
                     {/if}
 
                     <div
@@ -843,10 +849,10 @@
             {#each typeOptions as option (option.value)}
                 <button
                     type="button"
-                    class="min-h-11 rounded-md border px-2 text-xs font-medium transition-colors {type ===
+                    class="min-h-11 cursor-pointer rounded-md border px-2 text-xs font-medium transition-colors {type ===
                     option.value
                         ? 'border-primary bg-accent text-accent-foreground'
-                        : 'border-stone-300 bg-white text-stone-700'}"
+                        : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'}"
                     onclick={() => chooseType(option.value)}
                 >
                     {option.label}
@@ -1062,7 +1068,7 @@
                         </p>
                         <button
                             type="button"
-                            class="text-[11px] font-medium text-red-700 hover:underline"
+                            class="cursor-pointer text-[11px] font-medium text-red-700 hover:underline"
                             onclick={clearAttachment}
                         >
                             Hapus

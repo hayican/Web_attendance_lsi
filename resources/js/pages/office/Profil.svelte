@@ -97,7 +97,9 @@
         Perubahan nama dan email hanya dapat dilakukan HR melalui Master Data.
     </p>
 
-    <TextLink href={toUrl(editSecurity())}>Ganti password</TextLink>
+    <div class="mt-2">
+        <TextLink href={toUrl(editSecurity())}>Ganti password</TextLink>
+    </div>
 
     {#if !user.email_verified_at}
         <p class="mt-2 text-[11px] leading-snug text-yellow-800">
@@ -164,25 +166,25 @@
                 </div>
                 <div>
                     <dt class="text-stone-500">Organisasi</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.organization ?? '—'}
                     </dd>
                 </div>
                 <div>
                     <dt class="text-stone-500">Jabatan</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.job_position ?? '—'}
                     </dd>
                 </div>
                 <div>
                     <dt class="text-stone-500">Level</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.job_level ?? '—'}
                     </dd>
                 </div>
                 <div>
                     <dt class="text-stone-500">Status Kepegawaian</dt>
-                    <dd class="mt-0.5 text-stone-900">
+                    <dd class="mt-0.5 font-medium text-stone-900">
                         {user.employment_status ?? '—'}
                     </dd>
                 </div>
@@ -238,7 +240,7 @@
                         Tampilan
                     </span>
                     <span class="text-[11px] text-stone-500">
-                        Mode terang / gelap
+                        Mode Terang
                     </span>
                 </Link>
             </div>
@@ -247,7 +249,7 @@
         <Button
             type="button"
             variant="outline"
-            class="min-h-12 w-full text-red-700 hover:text-red-800"
+            class="min-h-12 w-full cursor-pointer border-red-300 text-red-700 hover:bg-red-50 hover:text-red-800"
             onclick={logout}
         >
             <LogOut class="size-4" />
