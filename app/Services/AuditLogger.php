@@ -34,6 +34,14 @@ class AuditLogger
             $stored = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
             $prevHash = $stored === null ? null : (string) $stored;
 
+            if ($prevHash === null) {
+                $prevHash = AuditLog::query()->latest('id')->value('row_hash');
+
+                if ($prevHash !== null) {
+                    DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $prevHash]);
+                }
+            }
+
             $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
 
             $created = AuditLog::query()->create([
@@ -54,7 +62,8 @@ class AuditLogger
             return $created;
         });
 
-            $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
+        return $log;
+    }
 
     public function verifyHash(AuditLog $log): bool
     {

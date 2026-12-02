@@ -170,22 +170,27 @@ class LeaveBalanceService
 
         if ($count > 0.0 && $dates !== []) {
             // PRD: collective-leave dates the employee actually worked are not deducted.
-            $approved = [VerificationStatus::AUTO_APPROVED->value, VerificationStatus::APPROVED->value];
-            $start = min($dates).' 00:00:00';
-            $end = max($dates).' 23:59:59';
-
             $worked = AttendanceLog::query()
                 ->where('user_id', $user->id)
-                ->whereBetween('work_date', [$start, $end])
-                ->whereIn('clock_in_status', $approved)
-                ->whereIn('clock_out_status', $approved)
+                ->where(function ($query) use ($dates): void {
+                    foreach ($dates as $date) {
+                        $query->orWhereDate('work_date', $date);
+                    }
+                })
+                ->where('is_active_attempt', 1)
+                ->where('clock_in_status', VerificationStatus::APPROVED)
+                ->where('clock_out_status', VerificationStatus::APPROVED)
                 ->whereNotNull('clock_out_at')
                 ->get(['work_date'])
                 ->map(fn (AttendanceLog $log): string => $log->work_date->toDateString())
                 ->merge(
                     SalesVisit::query()
                         ->where('user_id', $user->id)
-                        ->whereBetween('visit_date', [$start, $end])
+                        ->where(function ($query) use ($dates): void {
+                            foreach ($dates as $date) {
+                                $query->orWhereDate('visit_date', $date);
+                            }
+                        })
                         ->where('verification_status', VerificationStatus::APPROVED->value)
                         ->whereIn('visit_status', [VisitStatus::COMPLETED->value, VisitStatus::AUTO_CLOSED->value])
                         ->get(['visit_date'])

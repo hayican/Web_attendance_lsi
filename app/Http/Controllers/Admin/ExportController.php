@@ -288,11 +288,28 @@ class ExportController extends Controller
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
 
                 $logShift = $log?->shift;
-                $shiftCode = $isDayOff ? 'dayoff' : ($logShift !== null ? $logShift->code : $shift->code);
-                $snapshotStart = $log !== null ? $log->schedule_start_time : null;
-                $snapshotEnd = $log !== null ? $log->schedule_end_time : null;
-                $schedIn = $isDayOff ? '00:00' : substr((string) ($snapshotStart ?? ($logShift !== null ? $logShift->start_time : $shift->start_time)), 0, 5);
-                $schedOut = $isDayOff ? '00:00' : substr((string) ($snapshotEnd ?? ($logShift !== null ? $logShift->end_time : $shift->end_time)), 0, 5);
+                $hasValidAttendance = $log !== null
+                    && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    && in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    && $log->clock_out_at !== null;
+                $isCollectivePresent = $isDayOff && $isCollectiveLeave && $hasValidAttendance;
+
+                if ($isCollectivePresent) {
+                    $shiftCode = $logShift !== null ? $logShift->code : 'dayoff';
+                    $schedIn = substr((string) ($log->schedule_start_time ?? ($logShift !== null ? $logShift->start_time : '00:00')), 0, 5);
+                    $schedOut = substr((string) ($log->schedule_end_time ?? ($logShift !== null ? $logShift->end_time : '00:00')), 0, 5);
+                } else {
+                    $shiftCode = $isDayOff ? 'dayoff' : ($logShift !== null ? $logShift->code : $shift->code);
+                    $schedIn = '00:00';
+                    $schedOut = '00:00';
+
+                    if (! $isDayOff) {
+                        $fallbackStart = $logShift !== null ? $logShift->start_time : $shift->start_time;
+                        $fallbackEnd = $logShift !== null ? $logShift->end_time : $shift->end_time;
+                        $schedIn = substr((string) ($log !== null ? ($log->schedule_start_time ?? $fallbackStart) : $fallbackStart), 0, 5);
+                        $schedOut = substr((string) ($log !== null ? ($log->schedule_end_time ?? $fallbackEnd) : $fallbackEnd), 0, 5);
+                    }
+                }
 
                 if (! $isDayOff && $useOffsiteSchedule && $dinasLeave?->scheduled_start_time !== null) {
                     $shiftStart = CarbonImmutable::parse("{$dateStr} {$shift->start_time}", $tz);
@@ -323,10 +340,7 @@ class ExportController extends Controller
                     };
                 } elseif ($isDayOff) {
                     if ($isCollectiveLeave) {
-                        if ($log !== null
-                            && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
-                            && in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
-                            && $log->clock_out_at !== null) {
+                        if ($hasValidAttendance) {
                             $attCode = $presentCode;
                             $checkIn = $log->clock_in_at?->setTimezone($tz)->format('H:i') ?? '';
                             $checkOut = $log->clock_out_at->setTimezone($tz)->format('H:i');
@@ -1017,7 +1031,7 @@ class ExportController extends Controller
         $start = CarbonImmutable::parse((string) $validated['start_date'])->startOfDay();
         $end = CarbonImmutable::parse((string) $validated['end_date'])->startOfDay();
 
-        if ($start->diffInDays($end) >= 93) {
+        if ($start->diffInDays($end) > 93) {
             throw ValidationException::withMessages([
                 'end_date' => ['Rentang ekspor maksimal 93 hari (3 bulan) per unduhan.'],
             ]);
