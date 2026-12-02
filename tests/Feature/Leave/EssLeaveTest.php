@@ -658,7 +658,7 @@ test('backdate labels are limited to genuinely late pending sakit and izin reque
     CarbonImmutable::setTestNow();
 });
 
-test('recalculation warns when the full calendar month exceeds two izin days', function () {
+test('recalculation warns when the full calendar month including month-end exceeds two izin days', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 
     $user = makePatternedUser('2024-01-01');
@@ -667,12 +667,12 @@ test('recalculation warns when the full calendar month exceeds two izin days', f
         'user_id' => $user->id,
         'type' => LeaveType::IZIN,
         'start_date' => '2026-11-09',
-        'end_date' => '2026-11-11',
+        'end_date' => '2026-11-30',
         'total_days' => 2.0,
         'reason' => 'Izin lain bulan ini',
         'status' => LeaveStatus::APPROVED,
     ]);
-    foreach (['2026-11-09', '2026-11-11'] as $date) {
+    foreach (['2026-11-09', '2026-11-30'] as $date) {
         LeaveRequestDay::query()->create([
             'leave_request_id' => $other->id,
             'user_id' => $user->id,

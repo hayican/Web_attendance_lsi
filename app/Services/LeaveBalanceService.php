@@ -458,7 +458,10 @@ class LeaveBalanceService
                         foreach ($months as $month) {
                             $monthStart = CarbonImmutable::parse("{$month}-01")->startOfMonth()->toDateString();
                             $monthEnd = CarbonImmutable::parse("{$month}-01")->endOfMonth()->toDateString();
-                            $query->orWhereBetween('leave_date', [$monthStart, $monthEnd]);
+                            $query->orWhere(function ($query) use ($monthStart, $monthEnd): void {
+                                $query->whereDate('leave_date', '>=', $monthStart)
+                                    ->whereDate('leave_date', '<=', $monthEnd);
+                            });
                         }
                     })
                     ->whereHas('leaveRequest', fn ($query) => $query->where('type', LeaveType::IZIN))
