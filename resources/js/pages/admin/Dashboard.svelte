@@ -434,7 +434,7 @@
             });
 
             if (!res.ok) {
-                const err = (await res.json()) as { message?: string };
+                const err = (await res.json().catch(() => ({}))) as { message?: string };
                 feedback = err.message ?? 'Gagal memproses verifikasi.';
                 return;
             }
@@ -478,7 +478,7 @@
             });
 
             if (!res.ok) {
-                const data = (await res.json()) as {
+                const data = (await res.json().catch(() => ({}))) as {
                     message?: string;
                     errors?: Record<string, string[]>;
                 };
@@ -530,7 +530,7 @@
                 ),
             });
 
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Input manual gagal.';
                 return;
@@ -543,9 +543,29 @@
         }
     }
 
+    const exportFetchHeaders = {
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+    };
+
+    function extractExportError(
+        data: { message?: string; errors?: Record<string, string[]> },
+        fallback: string,
+    ): string {
+        if (data.errors) {
+            const first = Object.values(data.errors).flat()[0];
+            if (first) return first;
+        }
+        return data.message ?? fallback;
+    }
+
     async function saveResponse(res: Response) {
         if (!res.ok) {
-            feedback = 'Unduhan gagal. Coba lagi.';
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            feedback = extractExportError(data, 'Unduhan gagal. Coba lagi.');
             return;
         }
 
@@ -566,34 +586,37 @@
             url += '&include_unverified=1';
         }
 
+        busy = true;
         feedback = null;
-        const res = await fetch(url, { credentials: 'same-origin' });
+        try {
+            const res = await fetch(url, {
+                credentials: 'same-origin',
+                headers: exportFetchHeaders,
+            });
 
-        if (res.status === 409) {
-            const data = (await res.json()) as { message: string };
-            exportConfirm = { url, message: data.message };
-            return;
+            if (res.status === 409) {
+                const data = (await res.json().catch(() => ({}))) as { message?: string };
+                exportConfirm = {
+                    url,
+                    message: data.message ?? 'Terdapat data belum terverifikasi. Tetap unduh?',
+                };
+                return;
+            }
+
+            if (res.status === 422) {
+                const data = (await res.json().catch(() => ({}))) as {
+                    message?: string;
+                    errors?: Record<string, string[]>;
+                };
+                feedback = extractExportError(data, 'Rentang ekspor tidak valid.');
+                return;
+            }
+
+            // Reuse this single response: re-requesting the URL would generate the file twice.
+            await saveResponse(res);
+        } finally {
+            busy = false;
         }
-
-        if (res.status === 422) {
-            const data = (await res.json()) as {
-                message?: string;
-                errors?: Record<string, string[]>;
-            };
-            feedback =
-                data.errors
-                    ? Object.values(data.errors).flat()[0]
-                    : (data.message ?? 'Rentang ekspor tidak valid.');
-            return;
-        }
-
-        if (!res.ok) {
-            feedback = 'Unduhan gagal. Coba lagi.';
-            return;
-        }
-
-        // Reuse this single response: re-requesting the URL would generate the file twice.
-        await saveResponse(res);
     }
 
     async function confirmExport() {
@@ -603,7 +626,10 @@
         busy = true;
         try {
             await saveResponse(
-                await fetch(targetUrl, { credentials: 'same-origin' }),
+                await fetch(targetUrl, {
+                    credentials: 'same-origin',
+                    headers: exportFetchHeaders,
+                }),
             );
         } finally {
             busy = false;
@@ -634,7 +660,7 @@
                     ...(correctClockOut ? { clock_out_time: correctClockOut } : {}),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Koreksi status gagal.';
                 return;
@@ -670,7 +696,7 @@
                     reason: correctVisitReason.trim(),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Koreksi kunjungan gagal.';
                 return;
@@ -771,6 +797,7 @@
                     </select>
                     <Button
                         size="sm"
+                        disabled={busy}
                         class="h-8 cursor-pointer bg-[#583015] px-2.5 text-xs text-white hover:bg-[#43230e]"
                         onclick={() => exportFile('/admin/exports/talenta-office')}
                     >
@@ -779,6 +806,7 @@
                     </Button>
                     <Button
                         size="sm"
+                        disabled={busy}
                         class="h-8 cursor-pointer border border-white/30 bg-white/15 px-2.5 text-xs text-white hover:bg-white/25"
                         onclick={() => exportFile('/admin/exports/sales-visits')}
                     >
@@ -788,6 +816,7 @@
                     <Button
                         size="sm"
                         variant="outline"
+                        disabled={busy}
                         class="h-8 cursor-pointer border-white/30 bg-white/10 px-2.5 text-xs text-white hover:bg-white/20 hover:text-white"
                         onclick={() => exportFile('/admin/exports/audit')}
                     >
@@ -858,6 +887,7 @@
 
             {#if feedback}
                 <div
+                    role="alert"
                     class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
                 >
                     {feedback}
@@ -1052,7 +1082,7 @@
                                                 </span>
                                             {/each}
                                             {#if item.phase === 'clock_in' && item.retry_remaining_minutes !== null && item.retry_remaining_minutes !== undefined}
-                                                <span class="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">
+                                                <span class="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-800">
                                                     Sisa waktu absen ulang: {item.retry_remaining_minutes} menit
                                                 </span>
                                             {/if}
@@ -1400,6 +1430,7 @@
                 <button
                     type="button"
                     aria-label="Tutup modal"
+                    class="cursor-pointer rounded p-1 hover:bg-stone-100"
                     onclick={() => {
                         activeReview = null;
                     }}

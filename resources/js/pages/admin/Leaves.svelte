@@ -144,11 +144,14 @@
     }
 
     function typeBadgeClass(type: string): string {
+        if (type === 'CUTI') {
+            return `${badgeBase} border-primary/30 bg-accent text-accent-foreground`;
+        }
         if (type === 'DINAS_LUAR') {
             return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700`;
         }
         if (type === 'SAKIT') {
-            return `${badgeBase} border-rose-300 bg-rose-50 text-rose-800`;
+            return `${badgeBase} border-red-300 bg-red-50 text-red-700`;
         }
         return `${badgeBase} border-stone-300 bg-stone-100 text-stone-700`;
     }
@@ -321,6 +324,7 @@
 
             {#if feedback}
                 <div
+                    role="alert"
                     class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
                 >
                     {feedback}
@@ -472,13 +476,13 @@
                                                 {req.rejected_attendance_dates?.join(', ') ?? 'ini'}.
                                             </p>
                                         {/if}
-                                        {#if req.monthly_limit_warning}
+                                        {#if req.status === 'PENDING' && req.monthly_limit_warning}
                                             <p class="mt-1 max-w-56 rounded border border-amber-300 bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
                                                 CUTI &gt; 2 hari/bulan — konfirmasi override saat approve.
                                             </p>
                                         {/if}
                                         {#if req.hr_conflict_warning}
-                                            <p class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
+                                            <p class="mt-1 max-w-56 rounded border border-amber-300 bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
                                                 HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
                                             </p>
                                         {/if}
