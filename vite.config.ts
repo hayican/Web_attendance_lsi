@@ -77,6 +77,7 @@ export default defineConfig({
             '.zed/settings.json',
             'boost.json',
             'composer.json',
+            'docs/**',
             'opencode.json',
             'resources/js/components/ui/*',
             'resources/views/mail/*',
