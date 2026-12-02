@@ -182,3 +182,41 @@ test('audit logger chains multiple writes inside one transaction', function () {
     expect($second->prev_hash)->toBe($first->row_hash)
         ->and($second->row_hash)->not->toBe($first->row_hash);
 });
+
+test('audit chain pointer rolls back with the business transaction', function () {
+    $logger = app(AuditLogger::class);
+
+    $first = $logger->log(
+        actorId: null,
+        entity: 'users',
+        recordId: 1,
+        action: AuditAction::CREATE,
+        newValues: ['name' => 'A'],
+    );
+
+    try {
+        DB::transaction(function () use ($logger): void {
+            $logger->log(
+                actorId: null,
+                entity: 'users',
+                recordId: 1,
+                action: AuditAction::UPDATE,
+                newValues: ['name' => 'B'],
+            );
+
+            throw new RuntimeException('rollback');
+        });
+    } catch (RuntimeException) {
+        // expected
+    }
+
+    $third = $logger->log(
+        actorId: null,
+        entity: 'users',
+        recordId: 1,
+        action: AuditAction::UPDATE,
+        newValues: ['name' => 'C'],
+    );
+
+    expect($third->prev_hash)->toBe($first->row_hash);
+});

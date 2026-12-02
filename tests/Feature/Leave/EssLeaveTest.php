@@ -1,11 +1,15 @@
 <?php
 
+use App\Enums\AttendanceSource;
 use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
+use App\Mail\AttendanceRejectedMail;
+use App\Models\AttendanceLog;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -19,6 +23,7 @@ use App\Services\LeaveBalanceService;
 use App\Services\ShiftScheduleGeneratorService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -132,7 +137,7 @@ test('SAKIT requires SKD, DINAS_LUAR forbidden for sales, monthly > 2 days requi
         'destination_location' => 'Bandung',
         'scheduled_start_time' => '09:00',
         'reason' => 'Visit',
-    ])->assertUnprocessable();
+    ])->assertForbidden();
 
     // SAKIT without attachment fails; with SKD succeeds (H-2 backdate allowed)
     $this->actingAs($office)->postJson('/leave', [
@@ -479,4 +484,125 @@ test('DINAS_LUAR rejects scheduled_start_time that would push 9-hour shift past 
         ->assertJsonValidationErrors('scheduled_start_time');
 
     CarbonImmutable::setTestNow();
+});
+
+test('DINAS_LUAR is allowed on a non-effective day with zero effective days', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $user = makePatternedUser('2024-01-01');
+    UserShiftSchedule::query()->create([
+        'user_id' => $user->id,
+        'work_date' => '2026-11-28',
+        'shift_id' => null,
+        'is_day_off' => true,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => null,
+    ]);
+
+    $this->actingAs($user)->postJson('/leave', [
+        'type' => LeaveType::DINAS_LUAR->value,
+        'start_date' => '2026-11-28',
+        'end_date' => '2026-11-28',
+        'reason' => 'Dinas akhir pekan',
+        'destination_location' => 'Bandung',
+        'scheduled_start_time' => '09:00',
+    ])->assertCreated()
+        ->assertJsonPath('leave_request.total_days', '0.0');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('rejecting a pending DINAS_LUAR queues the rejection email', function () {
+    Mail::fake();
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $dinas = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::DINAS_LUAR,
+        'start_date' => '2026-12-02',
+        'end_date' => '2026-12-02',
+        'total_days' => 1,
+        'reason' => 'Kunjungan klien',
+        'destination_location' => 'Bandung',
+        'scheduled_start_time' => '09:00:00',
+        'status' => LeaveStatus::PENDING,
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/leaves/{$dinas->id}/reject", [
+        'reject_reason' => 'Jadwal bentrok',
+    ])->assertOk();
+
+    Mail::assertQueued(AttendanceRejectedMail::class);
+});
+
+test('employee cannot self-cancel a pending dinas luar already used for clock-in', function () {
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $dinas = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::DINAS_LUAR,
+        'start_date' => '2026-12-01',
+        'end_date' => '2026-12-01',
+        'total_days' => 1,
+        'reason' => 'Kunjungan klien',
+        'destination_location' => 'Bandung',
+        'scheduled_start_time' => '09:00:00',
+        'status' => LeaveStatus::PENDING,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'leave_request_id' => $dinas->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-12-01',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $this->actingAs($employee)
+        ->postJson("/leave/{$dinas->id}/cancel")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('leave');
+
+    expect($dinas->fresh()?->status)->toBe(LeaveStatus::PENDING);
+});
+
+test('approving a partly cancelled request marks it partially cancelled', function () {
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $leave = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::CUTI,
+        'start_date' => '2026-12-02',
+        'end_date' => '2026-12-03',
+        'total_days' => 1.0,
+        'reason' => 'Keperluan keluarga',
+        'status' => LeaveStatus::PENDING,
+    ]);
+    LeaveRequestDay::query()->create([
+        'leave_request_id' => $leave->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-12-02',
+        'day_value' => 0.0,
+        'status' => LeaveDayStatus::CANCELLED,
+    ]);
+    LeaveRequestDay::query()->create([
+        'leave_request_id' => $leave->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-12-03',
+        'day_value' => 1.0,
+        'status' => LeaveDayStatus::PENDING,
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/leaves/{$leave->id}/approve", [])->assertOk();
+
+    expect($leave->fresh()?->status)->toBe(LeaveStatus::PARTIALLY_CANCELLED);
 });

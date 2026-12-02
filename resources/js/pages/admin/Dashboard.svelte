@@ -128,6 +128,8 @@
         dailyRecap: RecapRow[];
         salesVisits: SalesVisitRow[];
         pendingQueue: QueueItem[];
+        queuePage: number;
+        queueHasMore: boolean;
         employees: { id: number; nik: string; name: string; role: string }[];
         shifts: { id: number; code: string; name: string }[];
         recentManualEntries?: RecentManualEntry[];
@@ -145,6 +147,8 @@
         dailyRecap,
         salesVisits,
         pendingQueue,
+        queuePage,
+        queueHasMore,
         employees,
         shifts,
         recentManualEntries = [],
@@ -1027,6 +1031,39 @@
                                 </Button>
                             </div>
                         {/each}
+                    </div>
+                {/if}
+
+                {#if queuePage > 1 || queueHasMore}
+                    <div class="mt-2 flex items-center justify-end gap-2">
+                        {#if queuePage > 1}
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                class="h-8 text-xs"
+                                onclick={() =>
+                                    router.get('/admin/dashboard', {
+                                        date: selectedDate,
+                                        queue_page: queuePage - 1,
+                                    })}
+                            >
+                                Halaman sebelumnya
+                            </Button>
+                        {/if}
+                        {#if queueHasMore}
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                class="h-8 text-xs"
+                                onclick={() =>
+                                    router.get('/admin/dashboard', {
+                                        date: selectedDate,
+                                        queue_page: queuePage + 1,
+                                    })}
+                            >
+                                Halaman berikutnya
+                            </Button>
+                        {/if}
                     </div>
                 {/if}
             </section>

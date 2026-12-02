@@ -218,8 +218,10 @@ class ExportController extends Controller
 
                 $logShift = $log?->shift;
                 $shiftCode = $isDayOff ? 'dayoff' : ($logShift !== null ? $logShift->code : $shift->code);
-                $schedIn = $isDayOff ? '00:00' : substr($logShift !== null ? $logShift->start_time : $shift->start_time, 0, 5);
-                $schedOut = $isDayOff ? '00:00' : substr($logShift !== null ? $logShift->end_time : $shift->end_time, 0, 5);
+                $snapshotStart = $log !== null ? $log->schedule_start_time : null;
+                $snapshotEnd = $log !== null ? $log->schedule_end_time : null;
+                $schedIn = $isDayOff ? '00:00' : substr((string) ($snapshotStart ?? ($logShift !== null ? $logShift->start_time : $shift->start_time)), 0, 5);
+                $schedOut = $isDayOff ? '00:00' : substr((string) ($snapshotEnd ?? ($logShift !== null ? $logShift->end_time : $shift->end_time)), 0, 5);
 
                 if (! $isDayOff && $useOffsiteSchedule && $dinasLeave?->scheduled_start_time !== null) {
                     $shiftStart = CarbonImmutable::parse("{$dateStr} {$shift->start_time}", $tz);
@@ -250,12 +252,13 @@ class ExportController extends Controller
                     };
                 } elseif ($isDayOff) {
                     if ($isCollectiveLeave) {
-                        if ($log !== null && $log->clock_in_status !== VerificationStatus::REJECTED) {
+                        if ($log !== null
+                            && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                            && in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                            && $log->clock_out_at !== null) {
                             $attCode = $presentCode;
                             $checkIn = $log->clock_in_at?->setTimezone($tz)->format('H:i') ?? '';
-                            $checkOut = $log->clock_out_status === VerificationStatus::REJECTED
-                                ? ''
-                                : ($log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '');
+                            $checkOut = $log->clock_out_at->setTimezone($tz)->format('H:i');
                         } else {
                             $timeOffCode = $this->balanceService->isEligibleForAnnualLeave($user, $cursor)
                                 ? (string) ($mappings['timeoff_collective'] ?? 'CB')
@@ -854,7 +857,7 @@ class ExportController extends Controller
         $start = CarbonImmutable::parse((string) $validated['start_date'])->startOfDay();
         $end = CarbonImmutable::parse((string) $validated['end_date'])->startOfDay();
 
-        if ($start->diffInDays($end) > 93) {
+        if ($start->diffInDays($end) >= 93) {
             throw ValidationException::withMessages([
                 'end_date' => ['Rentang ekspor maksimal 93 hari (3 bulan) per unduhan.'],
             ]);

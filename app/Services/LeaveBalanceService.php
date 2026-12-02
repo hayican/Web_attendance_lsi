@@ -8,10 +8,14 @@ use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
+use App\Enums\VisitStatus;
+use App\Models\AttendanceLog;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\Location;
+use App\Models\SalesVisit;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use Carbon\CarbonImmutable;
@@ -147,11 +151,43 @@ class LeaveBalanceService
             ->get();
 
         $count = 0.0;
+        $dates = [];
         foreach ($holidays as $holiday) {
             $hDate = CarbonImmutable::parse($holiday->holiday_date->toDateString());
             if ($hDate->greaterThanOrEqualTo($oneYearDate)) {
                 $count += 1.0;
+                $dates[] = $holiday->holiday_date->toDateString();
             }
+        }
+
+        if ($count > 0.0 && $dates !== []) {
+            // PRD: collective-leave dates the employee actually worked are not deducted.
+            $approved = [VerificationStatus::AUTO_APPROVED->value, VerificationStatus::APPROVED->value];
+            $start = min($dates).' 00:00:00';
+            $end = max($dates).' 23:59:59';
+
+            $worked = AttendanceLog::query()
+                ->where('user_id', $user->id)
+                ->whereBetween('work_date', [$start, $end])
+                ->whereIn('clock_in_status', $approved)
+                ->whereIn('clock_out_status', $approved)
+                ->whereNotNull('clock_out_at')
+                ->get(['work_date'])
+                ->map(fn (AttendanceLog $log): string => $log->work_date->toDateString())
+                ->merge(
+                    SalesVisit::query()
+                        ->where('user_id', $user->id)
+                        ->whereBetween('visit_date', [$start, $end])
+                        ->where('verification_status', VerificationStatus::APPROVED->value)
+                        ->whereIn('visit_status', [VisitStatus::COMPLETED->value, VisitStatus::AUTO_CLOSED->value])
+                        ->get(['visit_date'])
+                        ->map(fn (SalesVisit $visit): string => $visit->visit_date->toDateString())
+                )
+                ->filter(fn (string $date): bool => in_array($date, $dates, true))
+                ->unique()
+                ->count();
+
+            $count = max(0.0, $count - (float) $worked);
         }
 
         return $count;
@@ -335,7 +371,7 @@ class LeaveBalanceService
                         ->sum('day_value');
 
                     $updates = ['total_days' => $newTotal];
-                    if ($newTotal <= 0.0) {
+                    if ($newTotal <= 0.0 && $leaveRequest->type !== LeaveType::DINAS_LUAR) {
                         $updates['status'] = LeaveStatus::CANCELLED;
                         $leaveRequest->days()
                             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])

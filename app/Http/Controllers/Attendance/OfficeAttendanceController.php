@@ -318,7 +318,7 @@ class OfficeAttendanceController extends Controller
             $grace = $shift !== null ? $shift->grace_period_minutes : 10;
             $lateCutoff = $effectiveStart->addMinutes($grace);
             if ($nowLocal->greaterThan($lateCutoff)) {
-                $lateMinutes = max(1, (int) ceil($effectiveStart->diffInSeconds($nowLocal) / 60));
+                $lateMinutes = max(1, (int) ceil(($effectiveStart->diffInSeconds($nowLocal) - $grace * 60) / 60));
             }
         }
 

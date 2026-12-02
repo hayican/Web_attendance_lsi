@@ -432,7 +432,7 @@ test('late permission requires ten characters of notes and adds LATE_PERMISSION'
     $res = $this->actingAs($user)->postJson('/attendance/office/clock-in', [...$payload, 'notes' => 'Sakit perut parah'])
         ->assertCreated()
         ->assertJsonPath('attendance.clock_in_status', VerificationStatus::PENDING_REVIEW->value)
-        ->assertJsonPath('attendance.late_minutes', 30);
+        ->assertJsonPath('attendance.late_minutes', 20);
 
     expect($res->json('attendance.clock_in_anomaly_flags'))->toContain('LATE_PERMISSION');
 
@@ -984,4 +984,41 @@ test('AntiFraudService detects IMPOSSIBLE_TRAVEL across midnight boundary', func
     );
 
     expect($result['flags'])->toContain('IMPOSSIBLE_TRAVEL');
+});
+
+test('SHARED_DEVICE only flags the same local work date', function () {
+    [$user1, $location] = setupOfficeUser();
+    $user2 = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $location->id,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $user1->id,
+        'location_id' => $location->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-22',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-22 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_device_id' => 'device-shared-01',
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $result = app(AntiFraudService::class)->evaluate(
+        userId: $user2->id,
+        localDate: '2026-11-23',
+        lat: -6.2000000,
+        lng: 106.8166667,
+        accuracyM: 10.0,
+        nowUtc: CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        deviceId: 'device-shared-01',
+        isInsideRadius: true,
+        isStaleTimestamp: false,
+    );
+
+    $firstUserFlags = AttendanceLog::query()->where('user_id', $user1->id)->first()?->clock_in_anomaly_flags ?? [];
+
+    expect($result['flags'])->not->toContain('SHARED_DEVICE')
+        ->and($firstUserFlags)->not->toContain('SHARED_DEVICE');
 });

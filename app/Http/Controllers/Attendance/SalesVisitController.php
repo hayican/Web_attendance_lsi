@@ -188,6 +188,7 @@ class SalesVisitController extends Controller
         $lat = isset($validated['lat']) ? (float) $validated['lat'] : null;
         $lng = isset($validated['lng']) ? (float) $validated['lng'] : null;
 
+        // shortcut: reads every matching outlet to rank the nearest 30; add a spatial index / bounding box when the outlet table outgrows a few thousand rows.
         $outlets = Location::query()
             ->where('type', LocationType::OUTLET)
             ->where(function ($query) use ($user): void {
@@ -206,7 +207,7 @@ class SalesVisitController extends Controller
                 });
             })
             ->when($lat === null || $lng === null, fn ($query) => $query->limit(30))
-            ->get()
+            ->get(['id', 'code', 'name', 'address', 'radius_m', 'status', 'latitude', 'longitude'])
             ->map(function (Location $loc) use ($lat, $lng): array {
                 $distance = ($lat !== null && $lng !== null)
                     ? $this->geo->haversineMeters($lat, $lng, (float) $loc->latitude, (float) $loc->longitude)

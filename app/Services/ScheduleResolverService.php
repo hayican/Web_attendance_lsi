@@ -47,7 +47,7 @@ class ScheduleResolverService
                 'shift_id' => $shiftId,
                 'is_day_off' => $shiftId === null,
                 'source' => ScheduleSource::PATTERN,
-                'created_by' => $user->id,
+                'created_by' => null,
             ]);
 
             return $created->load('shift');

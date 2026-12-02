@@ -66,10 +66,13 @@ jobs:
 
       - name: Allow MySQL triggers
         run: |
-          php -r '$pdo = new PDO("mysql:host=127.0.0.1;port=3306;dbname=attendance_lsi", "root", "root_secret", [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); $pdo->exec("SET GLOBAL log_bin_trust_function_creators = 1");'
+          php -r '$pdo = new PDO("mysql:host=127.0.0.1;port=3306;dbname=attendance_lsi", "root", "root_secret", [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); $pdo->exec("SET GLOBAL log_bin_trust_function_creators = 1"); $pdo->exec("CREATE DATABASE IF NOT EXISTS attendance_lsi_test"); $pdo->exec("GRANT ALL PRIVILEGES ON attendance_lsi_test.* TO \"lsi_user\"@\"%\"");'
 
       - name: Setup Application
         run: composer setup
 
       - name: Run CI Checks
         run: composer ci:check
+
+      - name: Run MySQL Test Suite
+        run: php artisan test --configuration=phpunit.mysql.xml

@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Enums\AuditAction;
 use App\Models\AuditLog;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 class AuditLogger
 {
@@ -41,54 +40,35 @@ class AuditLogger
         $createdAt = now('UTC');
         $createdAtString = $createdAt->format('Y-m-d H:i:s');
 
-        // MySQL advisory lock serialises chain appends across connections; REPEATABLE READ
-        // snapshots in a caller transaction would otherwise let two rows share one prev_hash.
-        $lockable = DB::connection()->getDriverName() === 'mysql';
+        /** @var AuditLog $log */
+        $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
+            // PRD lampiran 1: prev_hash read + insert are serialised by this singleton row,
+            // whose lock is held until the caller's business transaction commits.
+            DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
+            $stored = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
+            $prevHash = $stored === null ? null : (string) $stored;
 
-        if ($lockable && ! $this->acquireChainLock()) {
-            throw new RuntimeException('Lock rantai audit_logs tidak didapat; penulisan audit dibatalkan agar hash chain tidak bercabang.');
-        }
+            $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
 
-        try {
-            /** @var AuditLog $log */
-            $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
-                $previous = AuditLog::query()->latest('id')->lockForUpdate()->first();
-                $prevHash = $previous?->row_hash;
-                $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
+            $created = AuditLog::query()->create([
+                'actor_id' => $actorId,
+                'entity' => $entity,
+                'record_id' => $recordId,
+                'action' => $action,
+                'old_values' => $oldValues,
+                'new_values' => $newValues,
+                'reason' => $reason,
+                'prev_hash' => $prevHash,
+                'row_hash' => $rowHash,
+                'created_at' => $createdAt,
+            ]);
 
-                return AuditLog::query()->create([
-                    'actor_id' => $actorId,
-                    'entity' => $entity,
-                    'record_id' => $recordId,
-                    'action' => $action,
-                    'old_values' => $oldValues,
-                    'new_values' => $newValues,
-                    'reason' => $reason,
-                    'prev_hash' => $prevHash,
-                    'row_hash' => $rowHash,
-                    'created_at' => $createdAt,
-                ]);
-            });
-        } finally {
-            if ($lockable) {
-                DB::selectOne('SELECT RELEASE_LOCK(?)', ['audit_logs_chain']);
-            }
-        }
+            DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $rowHash]);
+
+            return $created;
+        });
 
         return $log;
-    }
-
-    private function acquireChainLock(): bool
-    {
-        foreach ([5, 10] as $timeout) {
-            $result = DB::selectOne('SELECT GET_LOCK(?, ?) AS acquired', ['audit_logs_chain', $timeout]);
-
-            if ((int) ($result->acquired ?? 0) === 1) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public function verifyHash(AuditLog $log): bool

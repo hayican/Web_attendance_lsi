@@ -28,6 +28,7 @@ use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
+use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -1288,7 +1289,7 @@ test('reviewAttendance rejects clock_out <= clock_in, correctAttendanceStatus ad
 
     $rejectedLog->refresh();
     expect($rejectedLog->clock_in_status)->toBe(VerificationStatus::APPROVED)
-        ->and($rejectedLog->late_minutes)->toBe(25)
+        ->and($rejectedLog->late_minutes)->toBe(15)
         ->and($rejectedLog->early_leave_minutes)->toBe(30);
 
     $visit = SalesVisit::query()->create([
@@ -1635,6 +1636,265 @@ test('talentaOffice export falls back to defaultShiftPattern when UserShiftSched
 
     expect($csv)->toContain('FALL01')
         ->and($csv)->toContain('SH-FALLBACK,08:00,17:00');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('reviewAttendance parses manual clock-out in branch timezone and rejects a missing time', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $log = AttendanceLog::query()->create([
+        'user_id' => $emp->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-24',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-24 09:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_at' => null,
+        'clock_out_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/attendance/{$log->id}/review", [
+        'phase' => 'clock_out',
+        'decision' => 'APPROVED',
+        'clock_out_at' => '2026-11-24 17:00:00',
+    ])->assertOk();
+
+    expect($log->fresh()?->clock_out_at?->utc()->format('Y-m-d H:i'))->toBe('2026-11-24 10:00');
+
+    $noShift = AttendanceLog::query()->create([
+        'user_id' => $emp->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/attendance/{$noShift->id}/review", [
+        'phase' => 'clock_out',
+        'decision' => 'APPROVED',
+    ])->assertUnprocessable()->assertJsonValidationErrors('clock_out_at');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('dashboard recap keeps employees deactivated on the selected date', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $resigned = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2026-01-01',
+        'is_active' => false,
+        'deactivated_at' => '2026-11-24 12:00:00',
+    ]);
+
+    $res = $this->actingAs($hr)->get('/admin/dashboard?date=2026-11-24')->assertOk();
+    $recap = collect($res->original->getData()['page']['props']['dailyRecap'])->keyBy('user_id');
+
+    expect($recap->has($resigned->id))->toBeTrue();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('dashboard recap labels collective leave and unapproved collective-leave attendance', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-24 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $absent = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $present = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    Holiday::query()->create([
+        'holiday_date' => '2026-11-24',
+        'location_id' => null,
+        'description' => 'Cuti Bersama',
+        'holiday_type' => HolidayType::COLLECTIVE_LEAVE,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $present->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-24',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-24 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $res = $this->actingAs($hr)->get('/admin/dashboard?date=2026-11-24')->assertOk();
+    $recap = collect($res->original->getData()['page']['props']['dailyRecap'])->keyBy('user_id');
+
+    expect($recap[$absent->id]['attendance_status'])->toBe('Cuti Bersama')
+        ->and($recap[$present->id]['attendance_status'])->toBe('Cuti Bersama (Kehadiran Belum Sah)');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('talenta file 1 uses the clock-in schedule snapshot and CB fallback for unapproved attendance', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-02 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create([
+        'nik' => 'HRSNP1',
+        'role' => UserRole::HR_ADMIN,
+        'office_location_id' => $office->id,
+        'join_date' => '2023-01-01',
+    ]);
+    $emp = User::factory()->create([
+        'nik' => 'SNAP01',
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-01-01',
+    ]);
+    $shift = Shift::query()->create([
+        'code' => 'SNP',
+        'name' => 'Snapshot Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+    ]);
+
+    UserShiftSchedule::query()->create([
+        'user_id' => $emp->id,
+        'work_date' => '2026-03-02',
+        'shift_id' => $shift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => $hr->id,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $emp->id,
+        'location_id' => $office->id,
+        'shift_id' => $shift->id,
+        'schedule_start_time' => '07:30:00',
+        'schedule_end_time' => '15:30:00',
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-03-02',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-03-02 07:30:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_at' => CarbonImmutable::parse('2026-03-02 15:30:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::APPROVED,
+    ]);
+
+    $csv = $this->actingAs($hr)
+        ->get('/admin/exports/talenta-office?start_date=2026-03-02&end_date=2026-03-02&confirm_pending=1')
+        ->assertOk()
+        ->streamedContent();
+
+    $lines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($csv)) ?: []));
+    $row = collect(array_slice($lines, 1))
+        ->map(fn (string $line): array => str_getcsv($line))
+        ->firstWhere(0, 'SNAP01');
+
+    expect($row[4])->toBe('07:30')
+        ->and($row[5])->toBe('15:30');
+
+    Holiday::query()->create([
+        'holiday_date' => '2026-03-20',
+        'location_id' => null,
+        'description' => 'Cuti Bersama',
+        'holiday_type' => HolidayType::COLLECTIVE_LEAVE,
+    ]);
+    AttendanceLog::query()->create([
+        'user_id' => $emp->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-03-20',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-03-20 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $cbCsv = $this->actingAs($hr)
+        ->get('/admin/exports/talenta-office?start_date=2026-03-20&end_date=2026-03-20&confirm_pending=1')
+        ->assertOk()
+        ->streamedContent();
+
+    $cbLines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($cbCsv)) ?: []));
+    $cbRow = collect(array_slice($cbLines, 1))
+        ->map(fn (string $line): array => str_getcsv($line))
+        ->firstWhere(0, 'SNAP01');
+
+    expect($cbRow[6])->toBe('')
+        ->and($cbRow[15])->toBe('CB');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('collective leave deduction excludes dates worked with both phases approved', function () {
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $emp = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-01-01',
+    ]);
+
+    Holiday::query()->create([
+        'holiday_date' => '2026-03-24',
+        'location_id' => null,
+        'description' => 'Cuti Bersama',
+        'holiday_type' => HolidayType::COLLECTIVE_LEAVE,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $emp->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-03-24',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-03-24 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_at' => CarbonImmutable::parse('2026-03-24 16:00:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::APPROVED,
+    ]);
+
+    expect(app(LeaveBalanceService::class)->countCollectiveLeaveForUser($emp, 2026))->toBe(0.0);
+});
+
+test('dashboard renders when only sales visits await review', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id]);
+
+    SalesVisit::query()->create([
+        'user_id' => $sales->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-12-01',
+        'visit_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_status' => VisitStatus::COMPLETED,
+        'verification_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $res = $this->actingAs($hr)->get('/admin/dashboard?date=2026-12-01')->assertOk();
+    $props = $res->original->getData()['page']['props'];
+
+    expect($props['queuePage'])->toBe(1)
+        ->and($props['queueHasMore'])->toBeFalse()
+        ->and($props['pendingQueue'])->toHaveCount(1);
+
+    $this->actingAs($hr)->get('/admin/dashboard?date=2026-12-01&queue_page=2')->assertOk();
 
     CarbonImmutable::setTestNow();
 });

@@ -78,6 +78,9 @@
             "@types:check",
             "@php artisan test"
         ],
+        "test:mysql": [
+            "@php artisan test --configuration=phpunit.mysql.xml"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
