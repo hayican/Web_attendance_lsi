@@ -232,6 +232,18 @@
     }
 }
 
+@keyframes lsi-radar-pulse {
+    0% {
+        opacity: 0.85;
+        transform: scale(1);
+    }
+    75%,
+    100% {
+        opacity: 0;
+        transform: scale(2.4);
+    }
+}
+
 .animate-pop-in {
     animation: lsi-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -249,11 +261,16 @@
     animation: lsi-bell-wiggle 3.6s ease-in-out infinite;
 }
 
+.animate-radar-pulse {
+    animation: lsi-radar-pulse 1.25s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-pop-in,
     .animate-check-pop,
     .animate-nudge-x,
-    .animate-bell-wiggle {
+    .animate-bell-wiggle,
+    .animate-radar-pulse {
         animation: none;
     }
 }
