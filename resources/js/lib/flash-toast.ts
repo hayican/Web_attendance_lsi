@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/svelte';
-import { toast } from 'svelte-sonner';
+import { notify } from '@/lib/statusNotify.svelte';
 import type { FlashToast } from '@/types/ui';
 
 export function initializeFlashToast(): void {
@@ -11,6 +11,17 @@ export function initializeFlashToast(): void {
             return;
         }
 
-        toast[data.type](data.message);
+        if (data.type === 'error' || data.type === 'warning') {
+            notify.error(
+                data.type === 'warning' ? 'Perhatian' : 'Gagal',
+                data.message,
+            );
+            return;
+        }
+
+        notify.success(
+            data.type === 'info' ? 'Informasi' : 'Berhasil',
+            data.message,
+        );
     });
 }

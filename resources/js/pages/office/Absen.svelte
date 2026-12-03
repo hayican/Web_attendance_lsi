@@ -12,6 +12,7 @@
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import AppHead from '@/components/AppHead.svelte';
     import LiveCameraCapture from '@/components/LiveCameraCapture.svelte';
+    import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import {
@@ -19,11 +20,17 @@
         recommendedExternalBrowserInstruction,
     } from '@/lib/deviceCheck';
     import {
+        checkDevicePermissions,
+        PERMISSIONS_GRANTED_EVENT,
+        requestLocationPermission,
+    } from '@/lib/devicePermissions';
+    import {
         type FreshGpsResult,
         haversineDistanceMeters,
         readXsrfToken,
         requestFreshGps,
     } from '@/lib/gpsClient';
+    import { notify } from '@/lib/statusNotify.svelte';
 
     type VerificationStatus =
         | 'AUTO_APPROVED'
@@ -245,6 +252,16 @@
     let inAppWarning = $state(false);
     let gps = $state<FreshGpsResult | null>(null);
     let refreshingGps = $state(false);
+    let holdingGps = $state(false);
+    let gpsRefreshNotice = $state<{
+        type: 'success' | 'error';
+        text: string;
+    } | null>(null);
+    let lastGpsUpdatedAt = $state<string | null>(null);
+    let gpsNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let holdTriggered = false;
+    let destroyed = false;
     let capturedPhoto = $state<{ blob: Blob; cameraToken: string } | null>(
         null,
     );
@@ -280,6 +297,10 @@
         }).format(new Date(nowMs)),
     );
 
+    function handlePermissionsGranted() {
+        void refreshGps(true);
+    }
+
     onMount(() => {
         clockOffsetMs =
             (serverTimeIso !== null ? Date.parse(serverTimeIso) : Date.now()) -
@@ -289,20 +310,173 @@
             clockTickMs = Date.now() + clockOffsetMs;
         }, 1000);
         inAppWarning = isInAppBrowser();
-        void refreshGps();
+        window.addEventListener(
+            PERMISSIONS_GRANTED_EVENT,
+            handlePermissionsGranted,
+        );
+        void refreshGps(false);
     });
 
     onDestroy(() => {
+        destroyed = true;
+        clearHoldTimer();
         if (timer) {
             clearInterval(timer);
         }
+        if (gpsNoticeTimer) {
+            clearTimeout(gpsNoticeTimer);
+        }
+        if (typeof window !== 'undefined') {
+            window.removeEventListener(
+                PERMISSIONS_GRANTED_EVENT,
+                handlePermissionsGranted,
+            );
+        }
     });
 
-    async function refreshGps() {
+    function clearHoldTimer() {
+        if (holdTimer !== null) {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+        }
+        holdingGps = false;
+    }
+
+    function startGpsHold(event: PointerEvent) {
+        if (event.button !== 0 || refreshingGps || submitting) {
+            return;
+        }
+
+        clearHoldTimer();
+        holdTriggered = false;
+        holdingGps = true;
+        holdTimer = setTimeout(() => {
+            holdTimer = null;
+            holdingGps = false;
+            holdTriggered = true;
+            void handleHoldGpsPermission();
+        }, 3000);
+    }
+
+    function handleReloadButtonClick() {
+        if (holdTriggered) {
+            holdTriggered = false;
+            return;
+        }
+
+        void refreshGps(true);
+    }
+
+    async function handleHoldGpsPermission() {
+        const snapshot = await checkDevicePermissions();
+        if (destroyed) {
+            return;
+        }
+
+        if (snapshot.geolocation === 'granted') {
+            notify.success(
+                'GPS Sudah Diizinkan',
+                'Perangkat dan browser ini sudah mengizinkan akses lokasi GPS.',
+            );
+            if (
+                gps === null ||
+                gps.status === 'PERMISSION_DENIED' ||
+                gps.lat === null
+            ) {
+                void refreshGps(false);
+            }
+            return;
+        }
+
+        if (snapshot.geolocation === 'unsupported') {
+            notify.error(
+                'GPS Tidak Didukung',
+                'Browser atau perangkat ini tidak mendukung layanan lokasi GPS.',
+            );
+            return;
+        }
+
+        notify.error(
+            'Izin GPS Diperlukan',
+            snapshot.geolocation === 'denied'
+                ? 'Akses lokasi GPS masih diblokir browser. Aktifkan izin lokasi di setelan situs, lalu tekan tombol di bawah.'
+                : 'Browser belum mengizinkan akses lokasi GPS. Ketuk tombol di bawah untuk meminta izin lokasi.',
+            {
+                actionLabel: 'Izinkan GPS',
+                onAction: async () => {
+                    const next = await requestLocationPermission();
+                    if (next === 'granted') {
+                        notify.success(
+                            'Izin GPS Aktif',
+                            'Lokasi GPS berhasil diizinkan dan sedang diperbarui.',
+                        );
+                        void refreshGps(false);
+                        return;
+                    }
+
+                    notify.error(
+                        'Izin GPS Ditolak',
+                        'Izin lokasi belum diberikan. Buka ikon setelan di bilah alamat browser untuk mengaktifkan Lokasi.',
+                    );
+                },
+            },
+        );
+    }
+
+    function showGpsNotice(type: 'success' | 'error', text: string) {
+        gpsRefreshNotice = { type, text };
+        if (gpsNoticeTimer) {
+            clearTimeout(gpsNoticeTimer);
+        }
+        gpsNoticeTimer = setTimeout(() => {
+            gpsRefreshNotice = null;
+        }, 2500);
+    }
+
+    async function refreshGps(showNotice = true) {
+        if (refreshingGps) {
+            return;
+        }
+
         refreshingGps = true;
+        const startedAt = Date.now();
 
         try {
-            gps = await requestFreshGps(office.radius_m);
+            const result = await requestFreshGps(office.radius_m);
+            const elapsed = Date.now() - startedAt;
+
+            if (elapsed < 450) {
+                await new Promise((resolve) =>
+                    setTimeout(resolve, 450 - elapsed),
+                );
+            }
+
+            if (destroyed) {
+                return;
+            }
+
+            gps = result;
+
+            if (result.status === 'OK' || result.status === 'POOR_ACCURACY') {
+                lastGpsUpdatedAt = new Intl.DateTimeFormat('id-ID', {
+                    timeZone: office.timezone,
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hourCycle: 'h23',
+                }).format(new Date(Date.now() + clockOffsetMs));
+
+                if (showNotice) {
+                    showGpsNotice('success', 'Lokasi diperbarui');
+                }
+            } else if (showNotice) {
+                showGpsNotice(
+                    'error',
+                    result.status === 'PERMISSION_DENIED'
+                        ? 'Izin GPS ditolak'
+                        : 'GPS gagal',
+                );
+            }
         } finally {
             refreshingGps = false;
         }
@@ -879,12 +1053,13 @@
             latePermission = false;
             cameraKey += 1;
             sheetOpen = false;
-            feedback = {
-                type: 'success',
-                message: isClockOutMode
+            feedback = null;
+            notify.success(
+                isClockOutMode ? 'Clock-Out Berhasil' : 'Clock-In Berhasil',
+                isClockOutMode
                     ? 'Clock-Out berhasil dicatat.'
                     : 'Clock-In berhasil dicatat.',
-            };
+            );
             router.reload();
         } catch {
             feedback = {
@@ -1106,36 +1281,95 @@
         </div>
 
         <div
-            class="relative mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/8 px-3 py-1.5 text-[11px]"
+            class="relative mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/8 px-3 py-2 text-[11px]"
         >
-            <div class="flex min-w-0 items-center gap-2">
-                <span
-                    class="size-2 shrink-0 rounded-full {gpsConsoleState.dotClass}"
-                    aria-hidden="true"
-                ></span>
+            <div class="flex min-w-0 items-center gap-2.5">
+                {#if refreshingGps}
+                    <span
+                        class="relative flex size-2.5 shrink-0 items-center justify-center"
+                        aria-hidden="true"
+                    >
+                        <span
+                            class="animate-radar-pulse absolute inline-flex size-full rounded-full bg-amber-300"
+                        ></span>
+                        <span
+                            class="relative inline-flex size-2 rounded-full bg-amber-300"
+                        ></span>
+                    </span>
+                {:else}
+                    <span
+                        class="size-2 shrink-0 rounded-full {gpsConsoleState.dotClass}"
+                        aria-hidden="true"
+                    ></span>
+                {/if}
                 <div class="min-w-0">
-                    <p class="truncate font-medium text-white">
-                        {gpsConsoleState.label}
-                    </p>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <p class="truncate font-medium text-white">
+                            {refreshingGps
+                                ? 'Memperbarui lokasi GPS…'
+                                : gpsConsoleState.label}
+                        </p>
+                        {#if !refreshingGps && gpsRefreshNotice}
+                            <span
+                                role="status"
+                                class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap {gpsRefreshNotice.type ===
+                                'success'
+                                    ? 'animate-pop-in bg-emerald-400/20 text-emerald-200'
+                                    : 'animate-nudge-x bg-red-400/20 text-red-200'}"
+                            >
+                                {#if gpsRefreshNotice.type === 'success'}
+                                    <CircleCheck
+                                        class="animate-check-pop size-2.5"
+                                    />
+                                {/if}
+                                {gpsRefreshNotice.text}
+                            </span>
+                        {/if}
+                    </div>
                     <p
                         class="font-mono text-[10px] tabular-nums text-[#F5EDE6]/70"
                     >
                         Akurasi {accuracyM !== null
                             ? `${Math.round(accuracyM)} m`
                             : '-'} / Radius {office.radius_m} m
+                        {#if lastGpsUpdatedAt !== null}
+                            · Diperbarui {lastGpsUpdatedAt}
+                        {/if}
                     </p>
+                    {#if !refreshingGps && gps?.status === 'PERMISSION_DENIED'}
+                        <p class="mt-0.5 text-[10px] leading-snug text-red-200">
+                            Tahan tombol muat ulang 3 detik untuk cek &amp; atur
+                            izin lokasi GPS.
+                        </p>
+                    {/if}
                 </div>
             </div>
             <button
                 type="button"
-                class="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#F5EDE6] transition hover:bg-white/12 active:scale-95 disabled:opacity-50"
-                aria-label="Muat ulang GPS"
+                class="relative flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-white/15 bg-white/10 text-[11px] font-medium text-[#F5EDE6] select-none touch-manipulation transition hover:bg-white/18 active:scale-95 disabled:opacity-60 {holdingGps
+                    ? 'ring-2 ring-amber-300/70'
+                    : ''} {refreshingGps ? 'px-2.5' : 'min-w-11'}"
+                aria-label="Muat ulang GPS (tahan 3 detik untuk cek izin)"
                 disabled={refreshingGps || submitting}
-                onclick={refreshGps}
+                onpointerdown={startGpsHold}
+                onpointerup={clearHoldTimer}
+                onpointercancel={clearHoldTimer}
+                onpointerleave={clearHoldTimer}
+                oncontextmenu={(e) => e.preventDefault()}
+                onclick={handleReloadButtonClick}
             >
                 <RefreshCw
-                    class="size-4 {refreshingGps ? 'animate-spin' : ''}"
+                    class="size-3.5 {refreshingGps ? 'animate-spin' : ''}"
                 />
+                {#if refreshingGps}
+                    <span>Memuat…</span>
+                {/if}
+                {#if holdingGps}
+                    <span
+                        class="animate-hold-fill pointer-events-none absolute inset-x-1 bottom-1 h-0.5 origin-left rounded-full bg-amber-300"
+                        aria-hidden="true"
+                    ></span>
+                {/if}
             </button>
         </div>
 
@@ -1165,24 +1399,16 @@
         </div>
     </section>
 
-    {#if feedback}
-        <div
-            role={feedback.type === 'error' ? 'alert' : 'status'}
-            class="rounded-xl border p-3 text-[13px] {feedback.type === 'error'
-                ? 'animate-nudge-x border-red-300 bg-red-50 text-red-800'
-                : 'animate-pop-in border-green-300 bg-green-50 text-green-800'}"
-        >
-            <p class="flex items-start gap-2">
-                {#if feedback.type === 'error'}
-                    <AlertTriangle class="mt-0.5 size-4 shrink-0" />
-                {:else}
-                    <CircleCheck
-                        class="animate-check-pop mt-0.5 size-4 shrink-0 text-green-700"
-                    />
-                {/if}
-                <span class="font-medium">{feedback.message}</span>
-            </p>
-        </div>
+    {#if feedback && !sheetOpen}
+        <StatusNotificationCard
+            status={feedback.type}
+            title={feedback.type === 'success' ? 'Berhasil' : 'Absensi Gagal'}
+            message={feedback.message}
+            compact
+            onDismiss={() => {
+                feedback = null;
+            }}
+        />
     {/if}
 
     {#if dinasLuar !== null}
@@ -1462,7 +1688,7 @@
                         variant="outline"
                         class="h-11 cursor-pointer active:scale-95"
                         disabled={refreshingGps || submitting}
-                        onclick={refreshGps}
+                        onclick={() => void refreshGps(true)}
                     >
                         <RefreshCw
                             class="size-3.5 {refreshingGps
@@ -1604,12 +1830,14 @@
             </div>
 
             {#if feedback?.type === 'error'}
-                <p
-                    class="animate-nudge-x mt-3 rounded-xl border border-red-200 bg-red-50 p-2.5 text-sm text-red-800"
-                    role="alert"
-                >
-                    {feedback.message}
-                </p>
+                <div class="mt-3">
+                    <StatusNotificationCard
+                        status="error"
+                        title="Absensi Gagal"
+                        message={feedback.message}
+                        compact
+                    />
+                </div>
             {/if}
 
             <Button

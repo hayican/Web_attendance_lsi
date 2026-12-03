@@ -7,11 +7,13 @@
     import Paperclip from '@lucide/svelte/icons/paperclip';
     import Plus from '@lucide/svelte/icons/plus';
     import AppHead from '@/components/AppHead.svelte';
+    import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent } from '@/components/ui/dialog';
     import { Input } from '@/components/ui/input';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import { notify } from '@/lib/statusNotify.svelte';
 
     type LeaveType = 'CUTI' | 'IZIN' | 'SAKIT' | 'DINAS_LUAR';
 
@@ -454,10 +456,11 @@
             }
 
             formOpen = false;
-            pageFeedback = {
-                type: 'success',
-                message: 'Pengajuan terkirim. Menunggu cek HR.',
-            };
+            pageFeedback = null;
+            notify.success(
+                'Pengajuan Terkirim',
+                'Pengajuan terkirim. Menunggu cek HR.',
+            );
             reason = '';
             destinationLocation = '';
             clearAttachment();
@@ -493,31 +496,33 @@
                     message?: string;
                     errors?: Record<string, string[]>;
                 };
-                pageFeedback = {
-                    type: 'error',
-                    message:
-                        (data.errors
-                            ? Object.values(data.errors).flat()[0]
-                            : null) ??
+                cancelTarget = null;
+                pageFeedback = null;
+                notify.error(
+                    'Pembatalan Gagal',
+                    (data.errors
+                        ? Object.values(data.errors).flat()[0]
+                        : null) ??
                         data.message ??
                         'Gagal membatalkan pengajuan.',
-                };
-                cancelTarget = null;
+                );
                 return;
             }
 
             cancelTarget = null;
-            pageFeedback = {
-                type: 'success',
-                message: 'Pengajuan berhasil dibatalkan.',
-            };
+            pageFeedback = null;
+            notify.success(
+                'Pengajuan Dibatalkan',
+                'Pengajuan berhasil dibatalkan.',
+            );
             router.reload();
         } catch {
             cancelTarget = null;
-            pageFeedback = {
-                type: 'error',
-                message: 'Koneksi bermasalah. Silakan coba lagi.',
-            };
+            pageFeedback = null;
+            notify.error(
+                'Koneksi Bermasalah',
+                'Koneksi bermasalah. Silakan coba lagi.',
+            );
         } finally {
             cancellingId = null;
         }
@@ -543,23 +548,15 @@
     </div>
 
     {#if pageFeedback}
-        <div
-            role={pageFeedback.type === 'error' ? 'alert' : 'status'}
-            class="rounded-xl border p-3 text-[13px] {pageFeedback.type === 'error'
-                ? 'animate-nudge-x border-red-300 bg-red-50 text-red-800'
-                : 'animate-pop-in border-green-300 bg-green-50 text-green-800'}"
-        >
-            <p class="flex items-start gap-2">
-                {#if pageFeedback.type === 'error'}
-                    <AlertTriangle class="mt-0.5 size-4 shrink-0" />
-                {:else}
-                    <CircleCheck
-                        class="animate-check-pop mt-0.5 size-4 shrink-0 text-green-700"
-                    />
-                {/if}
-                <span class="font-medium">{pageFeedback.message}</span>
-            </p>
-        </div>
+        <StatusNotificationCard
+            status={pageFeedback.type}
+            title={pageFeedback.type === 'success' ? 'Berhasil' : 'Gagal'}
+            message={pageFeedback.message}
+            compact
+            onDismiss={() => {
+                pageFeedback = null;
+            }}
+        />
     {/if}
 
     {#if serverWarnings.length > 0}
