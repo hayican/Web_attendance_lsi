@@ -37,7 +37,7 @@
 
         L.circle([targetLat, targetLng], {
             radius: radiusM,
-            color: '#6F3E1D',
+            color: '#8B5A2B',
             fillOpacity: 0.15,
         }).addTo(map);
 
@@ -46,7 +46,7 @@
 
         L.circleMarker([targetLat, targetLng], {
             radius: 6,
-            color: '#6F3E1D',
+            color: '#8B5A2B',
         })
             .bindPopup(labelEl)
             .addTo(map);

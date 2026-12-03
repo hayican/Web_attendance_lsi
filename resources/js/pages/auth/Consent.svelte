@@ -1,39 +1,62 @@
 <script module lang="ts">
     export const layout = {
-        title: 'Persetujuan Data Pribadi (UU PDP)',
+        title: 'Persetujuan data pribadi',
         description:
-            'Setujui penggunaan lokasi GPS, kamera, dan surat dokter untuk absensi kerja Anda di PT. LSI.',
+            'Tinjau data yang dipakai untuk pencatatan kehadiran Anda di PT. LSI.',
     };
 </script>
 
 <script lang="ts">
     import { router } from '@inertiajs/svelte';
+    import Camera from '@lucide/svelte/icons/camera';
+    import FileText from '@lucide/svelte/icons/file-text';
+    import MapPin from '@lucide/svelte/icons/map-pin';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
+    import { Spinner } from '@/components/ui/spinner';
 
-    let processing = $state(false);
+    let processingAction = $state<'accept' | 'decline' | null>(null);
+    const processing = $derived(processingAction !== null);
+
+    const consentItems = [
+        {
+            icon: MapPin,
+            title: 'Lokasi GPS',
+            detail: 'Dipakai saat absen kantor atau kunjungan toko.',
+        },
+        {
+            icon: Camera,
+            title: 'Foto kamera langsung',
+            detail: 'Diambil langsung sebagai bukti kehadiran.',
+        },
+        {
+            icon: FileText,
+            title: 'Surat dokter (SKD)',
+            detail: 'Hanya saat Anda mengajukan izin sakit.',
+        },
+    ];
 
     function acceptConsent() {
-        processing = true;
+        processingAction = 'accept';
         router.post(
             '/consent/accept',
             {},
             {
                 onFinish: () => {
-                    processing = false;
+                    processingAction = null;
                 },
             },
         );
     }
 
     function declineConsent() {
-        processing = true;
+        processingAction = 'decline';
         router.post(
             '/consent/decline',
             {},
             {
                 onFinish: () => {
-                    processing = false;
+                    processingAction = null;
                 },
             },
         );
@@ -42,39 +65,53 @@
 
 <AppHead title="Persetujuan UU PDP" />
 
-<div class="flex flex-col gap-5">
-    <div
-        class="rounded-lg border bg-muted/40 p-4 text-sm leading-relaxed text-muted-foreground"
+<div class="flex flex-col gap-6">
+    <ul
+        class="divide-y divide-border rounded-2xl border border-border bg-white"
     >
-        <p class="mb-2 font-medium text-foreground">
-            Setuju penggunaan data berikut untuk absensi kerja Anda:
-        </p>
-        <ul class="list-disc space-y-1.5 pl-5">
-            <li>Lokasi GPS saat absen kantor atau kunjungan toko.</li>
-            <li>Foto selfie langsung dari kamera sebagai bukti kehadiran.</li>
-            <li>
-                Lampiran surat dokter (SKD) jika Anda mengajukan izin sakit.
+        {#each consentItems as item (item.title)}
+            <li class="flex items-start gap-3 p-4">
+                <span
+                    class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                >
+                    <item.icon class="size-[18px]" strokeWidth={1.5} />
+                </span>
+                <div class="min-w-0">
+                    <p class="text-sm leading-5 font-medium text-foreground">
+                        {item.title}
+                    </p>
+                    <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
+                        {item.detail}
+                    </p>
+                </div>
             </li>
-        </ul>
-    </div>
+        {/each}
+    </ul>
+
+    <p class="text-xs leading-5 text-muted-foreground">
+        Data dikelola sesuai UU PDP dan hanya digunakan untuk keperluan absensi
+        serta administrasi HR PT. LSI.
+    </p>
 
     <div class="flex flex-col gap-3">
         <Button
             type="button"
-            class="min-h-12 w-full"
+            class="h-14 w-full rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
             disabled={processing}
             onclick={acceptConsent}
         >
+            {#if processingAction === 'accept'}<Spinner />{/if}
             Setuju &amp; Lanjutkan
         </Button>
 
         <Button
             type="button"
             variant="outline"
-            class="min-h-12 w-full"
+            class="h-12 w-full rounded-[10px] border-border bg-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             disabled={processing}
             onclick={declineConsent}
         >
+            {#if processingAction === 'decline'}<Spinner />{/if}
             Tolak &amp; Keluar
         </Button>
     </div>

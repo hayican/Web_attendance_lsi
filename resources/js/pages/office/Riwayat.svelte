@@ -304,7 +304,7 @@
         : ''}"
 >
     <section
-        class="relative overflow-hidden rounded-2xl border border-[#583015]/80 bg-gradient-to-br from-[#6F3E1D] via-[#65381A] to-[#4E2A12] p-4 text-white shadow-sm"
+        class="relative overflow-hidden rounded-2xl border border-[#4E2E17]/80 bg-gradient-to-br from-[#8B5A2B] via-[#74481F] to-[#4E2E17] p-4 text-white shadow-sm"
     >
         <div
             class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
@@ -316,14 +316,14 @@
                 <h1 class="text-base font-semibold tracking-tight text-white">
                     Riwayat {mode === 'sales' ? 'Kunjungan Sales' : 'Absensi'}
                 </h1>
-                <p class="mt-0.5 text-[11px] text-[#F5EDE6]/80">
+                <p class="mt-0.5 text-[11px] text-[#F0EFEC]/80">
                     {range === 'month'
                         ? monthLabel(month)
                         : `30 hari terakhir sampai ${formatDate(todayDate)}`}
                 </p>
             </div>
             <span
-                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#F5EDE6]"
+                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#F0EFEC]"
             >
                 {summaryStats.total} catatan
             </span>
@@ -333,19 +333,19 @@
             class="relative mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-white/12 bg-black/15 p-2 text-center"
         >
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Total</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Total</p>
                 <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-white">
                     {summaryStats.total}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Disetujui</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Disetujui</p>
                 <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-emerald-200">
                     {summaryStats.approved}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Perlu Cek</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Perlu Cek</p>
                 <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber-200">
                     {summaryStats.attention}
                 </p>
@@ -363,8 +363,8 @@
                 aria-selected={range === '30d'}
                 class="min-h-11 cursor-pointer rounded-lg text-xs font-semibold transition active:scale-[0.98] {range ===
                 '30d'
-                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs'
-                    : 'text-[#F5EDE6]/80 hover:text-white'}"
+                    ? 'bg-[#FFFDF9] text-[#4E2E17] shadow-xs'
+                    : 'text-[#F0EFEC]/80 hover:text-white'}"
                 onclick={() => applyRange('30d')}
             >
                 30 Hari Terakhir
@@ -375,8 +375,8 @@
                 aria-selected={range === 'month'}
                 class="min-h-11 cursor-pointer rounded-lg text-xs font-semibold transition active:scale-[0.98] {range ===
                 'month'
-                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs'
-                    : 'text-[#F5EDE6]/80 hover:text-white'}"
+                    ? 'bg-[#FFFDF9] text-[#4E2E17] shadow-xs'
+                    : 'text-[#F0EFEC]/80 hover:text-white'}"
                 onclick={() => applyRange('month')}
             >
                 Per Bulan
@@ -438,14 +438,14 @@
                 <div class="flex items-start justify-between gap-2.5">
                     <div class="flex items-center gap-2.5">
                         <div
-                            class="w-11 shrink-0 rounded-lg bg-[#F5EDE6]/85 py-1.5 text-center"
+                            class="w-11 shrink-0 rounded-lg bg-[#F0EFEC]/85 py-1.5 text-center"
                         >
                             <p
-                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#6F3E1D]"
+                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#8B5A2B]"
                             >
                                 {dateParts.day}
                             </p>
-                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5E3C]">
+                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5A2B]">
                                 {dateParts.month}
                             </p>
                         </div>
@@ -467,7 +467,7 @@
 
                 <div class="mt-2.5 grid grid-cols-2 gap-2">
                     <div
-                        class="rounded-xl border border-stone-200/80 bg-[#F8F7F4] p-2.5"
+                        class="rounded-xl border border-stone-200/80 bg-[#F7F7F5] p-2.5"
                     >
                         <p class="text-[10px] font-medium text-stone-500">Masuk</p>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -482,7 +482,7 @@
                         </div>
                     </div>
                     <div
-                        class="rounded-xl border border-stone-200/80 bg-[#F8F7F4] p-2.5"
+                        class="rounded-xl border border-stone-200/80 bg-[#F7F7F5] p-2.5"
                     >
                         <p class="text-[10px] font-medium text-stone-500">Pulang</p>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -598,7 +598,7 @@
                             {item.outlet_name}
                         </p>
                         <p class="text-[11px] text-stone-500">
-                            {item.outlet_code ?? 'Toko baru'} · {item.outlet_address}
+                            {item.outlet_code ?? 'Toko baru'} Ã‚Â· {item.outlet_address}
                         </p>
                     </div>
                     <div class="flex shrink-0 flex-col items-end gap-1">

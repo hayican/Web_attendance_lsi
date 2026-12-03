@@ -576,7 +576,7 @@
     {/if}
 
     <section
-        class="relative overflow-hidden rounded-2xl border border-[#583015]/80 bg-gradient-to-br from-[#6F3E1D] via-[#65381A] to-[#4E2A12] p-4 text-white shadow-sm"
+        class="relative overflow-hidden rounded-2xl border border-[#4E2E17]/80 bg-gradient-to-br from-[#8B5A2B] via-[#74481F] to-[#4E2E17] p-4 text-white shadow-sm"
     >
         <div
             class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
@@ -585,7 +585,7 @@
 
         <div class="relative flex items-start justify-between gap-2">
             <div>
-                <p class="text-xs font-medium text-[#F5EDE6]/85">
+                <p class="text-xs font-medium text-[#F0EFEC]/85">
                     Saldo Cuti Tahunan {balance.year}
                 </p>
                 <p
@@ -595,13 +595,13 @@
                         : 'text-white'}"
                 >
                     {formatDays(balance.available_balance)}
-                    <span class="text-sm font-medium text-[#F5EDE6]/80">hari</span>
+                    <span class="text-sm font-medium text-[#F0EFEC]/80">hari</span>
                 </p>
             </div>
             <span
                 class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap {balance.eligible_for_annual_leave
                     ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
-                    : 'border-white/20 bg-white/10 text-[#F5EDE6]'}"
+                    : 'border-white/20 bg-white/10 text-[#F0EFEC]'}"
             >
                 {balance.eligible_for_annual_leave
                     ? 'Cuti aktif'
@@ -613,13 +613,13 @@
             class="relative mt-3.5 grid grid-cols-4 gap-1.5 rounded-xl border border-white/12 bg-black/15 p-2 text-center"
         >
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Jatah</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Jatah</p>
                 <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
                     {formatDays(balance.base_quota)}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Terpakai</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Terpakai</p>
                 <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
                     {formatDays(
                         balance.used_days +
@@ -628,13 +628,13 @@
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Menunggu</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Menunggu</p>
                 <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
                     {formatDays(balance.pending_days)}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F5EDE6]/70">Sisa</p>
+                <p class="text-[10px] text-[#F0EFEC]/70">Sisa</p>
                 <p
                     class="mt-0.5 font-mono text-sm font-semibold tabular-nums {balance.available_balance <
                     0
@@ -646,7 +646,7 @@
             </div>
         </div>
 
-        <p class="relative mt-2.5 text-[11px] leading-snug text-[#F5EDE6]/80">
+        <p class="relative mt-2.5 text-[11px] leading-snug text-[#F0EFEC]/80">
             Prorata -{formatDays(balance.prorated_deduction)}, Cuti bersama
             -{formatDays(balance.collective_leave_deduction)}{#if balance.adjustment_days !== 0},
                 Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
@@ -655,7 +655,7 @@
         </p>
 
         {#if !balance.eligible_for_annual_leave}
-            <p class="relative mt-1 text-[11px] leading-snug text-[#F5EDE6]/90">
+            <p class="relative mt-1 text-[11px] leading-snug text-[#F0EFEC]/90">
                 {canSubmitDinasLuar
                     ? 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin, Sakit, dan Dinas Luar.'
                     : 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.'}
@@ -670,7 +670,7 @@
         {#if !desktop}
             <button
                 type="button"
-                class="relative mt-3.5 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#FFFDF9] px-3 text-sm font-semibold text-[#583015] shadow-xs transition hover:bg-[#F5EDE6] active:scale-[0.98]"
+                class="relative mt-3.5 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#FFFDF9] px-3 text-sm font-semibold text-[#4E2E17] shadow-xs transition hover:bg-[#F0EFEC] active:scale-[0.98]"
                 onclick={openForm}
             >
                 <Plus class="size-4" />
@@ -733,7 +733,7 @@
                                 <span class="font-mono text-[11px] tabular-nums text-stone-500">
                                     {formatDate(item.start_date)}
                                     {#if item.start_date.slice(0, 10) !== item.end_date.slice(0, 10)}
-                                        – {formatDate(item.end_date)}
+                                        Ã¢â‚¬â€œ {formatDate(item.end_date)}
                                     {/if}
                                 </span>
                             </div>
@@ -752,7 +752,7 @@
 
                     {#if item.type === 'DINAS_LUAR'}
                         <p class="mt-1 text-[11px] leading-snug text-blue-700">
-                            {item.destination_location ?? '-'} · mulai
+                            {item.destination_location ?? '-'} Ã‚Â· mulai
                             {item.scheduled_start_time?.slice(0, 5) ?? '-'}
                         </p>
                     {/if}
@@ -824,7 +824,7 @@
                                 }}
                             >
                                 {cancellingId === item.id
-                                    ? 'Membatalkan…'
+                                    ? 'MembatalkanÃ¢â‚¬Â¦'
                                     : 'Batalkan'}
                             </Button>
                         {/if}
@@ -1012,7 +1012,7 @@
                 bind:value={reason}
                 rows="3"
                 maxlength="1000"
-                placeholder="Jelaskan keperluan pengajuan…"
+                placeholder="Jelaskan keperluan pengajuanÃ¢â‚¬Â¦"
                 class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm leading-snug text-stone-900 placeholder:text-stone-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             ></textarea>
         </label>
@@ -1075,7 +1075,7 @@
                         class="mt-1 flex items-center justify-between gap-2"
                     >
                         <p class="text-[11px] font-medium text-stone-700">
-                            {attachment.name} ·
+                            {attachment.name} Ã‚Â·
                             {Math.round(attachment.size / 1024)} KB
                         </p>
                         <button
@@ -1119,7 +1119,7 @@
             disabled={!canSubmit}
             onclick={submitLeave}
         >
-            {submitting ? 'Mengirim…' : 'Kirim Pengajuan'}
+            {submitting ? 'MengirimÃ¢â‚¬Â¦' : 'Kirim Pengajuan'}
         </Button>
 {/snippet}
 
@@ -1159,7 +1159,7 @@
                     <span class="font-mono text-[11px] tabular-nums text-stone-600">
                         {formatDate(cancelTarget.start_date)}
                         {#if cancelTarget.start_date.slice(0, 10) !== cancelTarget.end_date.slice(0, 10)}
-                            – {formatDate(cancelTarget.end_date)}
+                            Ã¢â‚¬â€œ {formatDate(cancelTarget.end_date)}
                         {/if}
                     </span>
                 </div>
@@ -1188,7 +1188,7 @@
                     disabled={cancellingId !== null}
                     onclick={confirmCancelRequest}
                 >
-                    {cancellingId !== null ? 'Membatalkan…' : 'Ya, Batalkan'}
+                    {cancellingId !== null ? 'MembatalkanÃ¢â‚¬Â¦' : 'Ya, Batalkan'}
                 </Button>
             </div>
         {/if}

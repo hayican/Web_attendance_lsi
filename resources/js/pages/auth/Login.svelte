@@ -1,7 +1,7 @@
 <script module lang="ts">
     export const layout = {
-        title: 'Masuk ke Akun',
-        description: 'Masuk dengan NIK atau email dan password Anda',
+        title: 'Selamat datang kembali!',
+        description: 'Silakan masuk dengan akun kerja Anda.',
     };
 </script>
 
@@ -36,14 +36,15 @@
 <Form
     {...store.form()}
     resetOnSuccess={['password']}
-    class="flex flex-col gap-6"
+    class="flex flex-col gap-5"
 >
     {#snippet children({ errors, processing })}
-        <div class="grid gap-6">
+        <div class="grid gap-5">
             <div class="grid gap-2">
                 <Label for="email">NIK atau Email</Label>
                 <Input
                     id="email"
+                    class="h-12 rounded-[10px] px-4 text-base"
                     type="text"
                     name="email"
                     required
@@ -57,6 +58,7 @@
                 <Label for="password">Password</Label>
                 <PasswordInput
                     id="password"
+                    class="h-12 rounded-[10px] px-4 text-base"
                     name="password"
                     required
                     autocomplete="current-password"
@@ -77,7 +79,7 @@
 
             <Button
                 type="submit"
-                class="mt-4 min-h-12 w-full bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                class="mt-2 h-14 w-full rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
                 disabled={processing}
                 data-test="login-button"
             >

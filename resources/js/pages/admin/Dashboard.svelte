@@ -678,14 +678,14 @@
                     </span>
                 {/each}
             </div>
-            <Link href="/admin/master-data" class="text-[11px] font-medium text-[#6F3E1D] underline hover:text-[#583015]">
+            <Link href="/admin/master-data" class="text-[11px] font-medium text-[#8B5A2B] underline hover:text-[#4E2E17]">
                 Kelola Hari Libur
             </Link>
         </div>
     {/if}
 
-    <!-- Header & Export Bar with #8B5E3C accent -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C] p-4 text-white shadow-sm">
+    <!-- Header & Export Bar with #8B5A2B accent -->
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm">
         <div>
             <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
                 Dashboard Kehadiran HR
@@ -697,7 +697,7 @@
                     {#if gpsLoading}
                         Mengambil GPS...
                     {:else if gpsState?.lat !== null && gpsState?.lng !== null && gpsState}
-                        {gpsState.lat.toFixed(5)}, {gpsState.lng.toFixed(5)} (±{Math.round(gpsState.accuracyM ?? 0)}m)
+                        {gpsState.lat.toFixed(5)}, {gpsState.lng.toFixed(5)} (Ã‚Â±{Math.round(gpsState.accuracyM ?? 0)}m)
                     {:else}
                         {gpsState?.message ?? 'GPS belum aktif'}
                     {/if}
@@ -738,7 +738,7 @@
                     </select>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#583015] px-2.5 text-xs text-white hover:bg-[#43230e]"
+                        class="h-8 cursor-pointer bg-[#4E2E17] px-2.5 text-xs text-white hover:bg-[#43230e]"
                         onclick={() => exportFile('/admin/exports/talenta-office')}
                     >
                         <Download class="mr-1 size-3.5" />
@@ -771,10 +771,10 @@
             <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Link
                     href="/admin/leaves"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <CalendarCheck class="size-4 text-[#6F3E1D]" />
+                        <CalendarCheck class="size-4 text-[#8B5A2B]" />
                         Persetujuan Cuti/Izin
                     </span>
                     <span
@@ -787,10 +787,10 @@
                 </Link>
                 <Link
                     href="/admin/master-data"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <Store class="size-4 text-[#6F3E1D]" />
+                        <Store class="size-4 text-[#8B5A2B]" />
                         Data Master &amp; Toko Baru
                     </span>
                     <span
@@ -803,20 +803,20 @@
                 </Link>
                 <Link
                     href="/admin/talenta-mapping"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <FileCheck class="size-4 text-[#6F3E1D]" />
+                        <FileCheck class="size-4 text-[#8B5A2B]" />
                         Mapping Talenta
                     </span>
                     <Database class="size-3.5 text-stone-400" />
                 </Link>
                 <Link
                     href="/admin/audit-logs"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <History class="size-4 text-[#6F3E1D]" />
+                        <History class="size-4 text-[#8B5A2B]" />
                         Riwayat Audit
                     </span>
                     <span class="text-[11px] text-stone-500">Terverifikasi</span>
@@ -833,7 +833,7 @@
 
             <!-- 5 Compact KPI Cards -->
             <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Total Aktif</span>
                         <Users class="size-3.5 text-stone-400" />
@@ -842,7 +842,7 @@
                         {kpi.total}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Hadir</span>
                         <Check class="size-3.5 text-green-700" />
@@ -851,7 +851,7 @@
                         {kpi.hadir}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Terlambat</span>
                         <Clock class="size-3.5 text-yellow-800" />
@@ -860,7 +860,7 @@
                         {kpi.terlambat}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Belum / Alpa</span>
                         <AlertTriangle class="size-3.5 text-red-700" />
@@ -869,12 +869,12 @@
                         {kpi.absen}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Antrean Review</span>
-                        <ShieldAlert class="size-3.5 text-[#6F3E1D]" />
+                        <ShieldAlert class="size-3.5 text-[#8B5A2B]" />
                     </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-[#6F3E1D]">
+                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-[#8B5A2B]">
                         {kpi.review}
                     </p>
                 </div>
@@ -1193,7 +1193,7 @@
                                     <td class="px-2.5 py-1.5">
                                         <div class="flex flex-wrap items-center gap-1">
                                             <span class={statusBadgeClass(v.verification_status)}>
-                                                {visitStatusLabel(v.visit_status)} · {verificationLabel(v.verification_status)}
+                                                {visitStatusLabel(v.visit_status)} Ã‚Â· {verificationLabel(v.verification_status)}
                                             </span>
                                             {#each v.anomaly_flags as fl (fl)}
                                                 <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
@@ -1282,7 +1282,7 @@
                     />
                     <Button
                         disabled={busy}
-                        class="h-9 bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-9 bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={submitManual}
                     >
                         Simpan Manual
@@ -1566,7 +1566,7 @@
                 Ubah Status Jadi Disetujui
             </h3>
             <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono tabular-nums">{correctTarget.nik}</span> {correctTarget.name} ·
+                <span class="font-mono tabular-nums">{correctTarget.nik}</span> {correctTarget.name} Ã‚Â·
                 Fase <span class="font-semibold">{phaseLabel(correctTarget.rejected_phase ?? '')}</span> ({selectedDate})
             </p>
             <div class="mt-3 grid grid-cols-2 gap-2">
@@ -1613,7 +1613,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={submitCorrection}
                 >
                     Simpan Koreksi
@@ -1635,7 +1635,7 @@
                 Ubah Status Kunjungan Jadi Disetujui
             </h3>
             <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name} ·
+                <span class="font-mono tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name} Ã‚Â·
                 {correctVisitTarget.outlet_name} ({selectedDate})
             </p>
             <label class="mt-3 block text-xs font-medium text-stone-700">
@@ -1662,7 +1662,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
@@ -1705,7 +1705,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={confirmExport}
                 >
                     Tetap Export

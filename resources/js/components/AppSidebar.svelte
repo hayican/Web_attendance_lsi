@@ -58,10 +58,10 @@
 </script>
 
 <Sidebar collapsible="icon" variant="inset">
-    <SidebarHeader class="border-b border-stone-200 bg-[#FDFCFA] text-stone-900">
+    <SidebarHeader class="text-white">
         <SidebarMenu>
             <SidebarMenuItem>
-                <SidebarMenuButton size="lg" asChild class="hover:bg-stone-100 text-stone-900">
+                <SidebarMenuButton size="lg" asChild class="text-white hover:bg-white/10 hover:text-white">
                     {#snippet children(props)}
                         <Link {...props} href={toUrl(dashboard())} class={props.class}>
                             <AppLogo />
@@ -75,7 +75,7 @@
     <SidebarContent class="space-y-1 p-2">
         {#each sections as section (section.title)}
             <SidebarGroup class="px-2 py-0">
-                <SidebarGroupLabel class="text-[11px] font-medium uppercase tracking-wide text-stone-500">
+                <SidebarGroupLabel class="text-[11px] font-medium text-white/60">
                     {section.title}
                 </SidebarGroupLabel>
                 <SidebarMenu>
@@ -85,7 +85,7 @@
                                 asChild
                                 isActive={url.isCurrentUrl(item.href, url.currentUrl)}
                                 tooltip={item.title}
-                                class="data-[active=true]:bg-[#F5EDE6] data-[active=true]:text-[#6F3E1D] data-[active=true]:font-medium"
+                                class="rounded-2xl text-white hover:bg-white/10 hover:text-white data-[active=true]:bg-[#FFFFFF] data-[active=true]:text-[#4E2E17] data-[active=true]:font-semibold"
                             >
                                 {#snippet children(props)}
                                     <Link {...props} href={toUrl(item.href)} class={props.class}>

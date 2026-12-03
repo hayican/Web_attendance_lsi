@@ -176,14 +176,14 @@
             tindakan HR terekam di sini.
         </p>
         <p class="mt-1 text-[11px] text-stone-500">
-            Menampilkan {logs.length} catatan terbaru ·
+            Menampilkan {logs.length} catatan terbaru Â·
             {logs.length - invalidCount - legacyCount} terverifikasi
             {#if legacyCount > 0}
-                · {legacyCount} catatan lama
+                Â· {legacyCount} catatan lama
             {/if}
             {#if invalidCount > 0}
                 <span class="font-medium text-red-700">
-                    · {invalidCount} tidak valid
+                    Â· {invalidCount} tidak valid
                 </span>
             {/if}
         </p>
@@ -224,7 +224,7 @@
         />
         <Button
             size="sm"
-            class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+            class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
             onclick={applyFilters}
         >
             Filter
@@ -328,7 +328,7 @@
                                             class="mt-0.5 max-w-36 truncate font-mono text-[10px] tabular-nums text-stone-500"
                                             title={log.row_hash}
                                         >
-                                            {log.row_hash.slice(0, 16)}…
+                                            {log.row_hash.slice(0, 16)}â€¦
                                         </p>
                                     {/if}
                                 {/if}
@@ -397,7 +397,7 @@
                                     {#if log.has_hash}
                                         <p class="mt-1 text-[10px] text-stone-500">
                                             Verifikasi baris:
-                                            {log.hash_valid ? 'valid' : 'tidak valid'} ·
+                                            {log.hash_valid ? 'valid' : 'tidak valid'} Â·
                                             Urutan catatan:
                                             {log.chain_valid ? 'valid' : 'tidak valid'}
                                         </p>

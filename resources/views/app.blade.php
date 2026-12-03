@@ -12,6 +12,12 @@
         <link rel="icon" href="/favicon.png" type="image/png" sizes="64x64">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap"
+            rel="stylesheet"
+        >
         @fonts
 
         @vite(['resources/css/app.css', 'resources/js/app.ts'])
