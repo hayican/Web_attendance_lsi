@@ -11,6 +11,7 @@
     import User from '@lucide/svelte/icons/user';
     import { onMount, type Component, type Snippet } from 'svelte';
     import AppLogoIcon from '@/components/AppLogoIcon.svelte';
+    import StatusNotificationHost from '@/components/StatusNotificationHost.svelte';
     import { Button } from '@/components/ui/button';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { Toaster } from '@/components/ui/sonner';
@@ -24,6 +25,7 @@
         type DevicePermissionsSnapshot,
         type DevicePermissionState,
     } from '@/lib/devicePermissions';
+    import { notify } from '@/lib/statusNotify.svelte';
     import { toUrl } from '@/lib/utils';
     import {
         history,
@@ -187,7 +189,11 @@
                 permissionCloseTimer = setTimeout(() => {
                     permissionSheetOpen = false;
                     permissionsReady = false;
-                }, 650);
+                    notify.success(
+                        'Izin Perangkat Aktif',
+                        'Lokasi GPS dan kamera siap digunakan untuk absensi.',
+                    );
+                }, 450);
             }
         } finally {
             requestingPermissions = false;
@@ -597,5 +603,6 @@
         </div>
     </nav>
 
+    <StatusNotificationHost />
     <Toaster />
 </div>

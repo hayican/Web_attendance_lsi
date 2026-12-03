@@ -124,6 +124,12 @@
     --sidebar-border: #e7e5e4;
     --sidebar-ring: #6f3e1d;
     --sidebar: #ffffff;
+    --notif-success: #16a34a;
+    --notif-success-soft: #f0fdf4;
+    --notif-success-border: #86efac;
+    --notif-error: #dc2626;
+    --notif-error-soft: #fef2f2;
+    --notif-error-border: #fca5a5;
 }
 
 .dark {
@@ -160,6 +166,12 @@
     --sidebar-border: #e7e5e4;
     --sidebar-ring: #6f3e1d;
     --sidebar: #ffffff;
+    --notif-success: #16a34a;
+    --notif-success-soft: #f0fdf4;
+    --notif-success-border: #86efac;
+    --notif-error: #dc2626;
+    --notif-error-soft: #fef2f2;
+    --notif-error-border: #fca5a5;
 }
 
 @layer base {
@@ -244,12 +256,43 @@
     }
 }
 
+@keyframes lsi-cross-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.55) rotate(14deg);
+    }
+    55% {
+        opacity: 1;
+        transform: scale(1.14) rotate(-6deg);
+    }
+    80% {
+        transform: scale(0.97) rotate(3deg);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+    }
+}
+
+@keyframes lsi-hold-fill {
+    0% {
+        transform: scaleX(0);
+    }
+    100% {
+        transform: scaleX(1);
+    }
+}
+
 .animate-pop-in {
     animation: lsi-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-check-pop {
     animation: lsi-check-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-cross-pop {
+    animation: lsi-cross-pop 440ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .animate-nudge-x {
@@ -265,12 +308,18 @@
     animation: lsi-radar-pulse 1.25s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
+.animate-hold-fill {
+    animation: lsi-hold-fill 3000ms linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-pop-in,
     .animate-check-pop,
+    .animate-cross-pop,
     .animate-nudge-x,
     .animate-bell-wiggle,
-    .animate-radar-pulse {
+    .animate-radar-pulse,
+    .animate-hold-fill {
         animation: none;
     }
 }
