@@ -8,20 +8,6 @@ use Illuminate\Support\Facades\DB;
 
 class AuditLogger
 {
-    /** Sensitive column names that must never reach the permanent audit trail (PRD FR-6). */
-    private const array SENSITIVE_KEYS = [
-        'password',
-        'password_hash',
-        'remember_token',
-        'two_factor_secret',
-        'two_factor_recovery_codes',
-        'session_id',
-        'session_token',
-        'csrf_token',
-        '_token',
-        'XSRF-TOKEN',
-    ];
-
     /**
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
@@ -35,8 +21,8 @@ class AuditLogger
         ?array $newValues = null,
         ?string $reason = null,
     ): AuditLog {
-        $oldValues = $this->withoutSensitiveKeys($oldValues);
-        $newValues = $this->withoutSensitiveKeys($newValues);
+        $oldValues = $this->canonicalize(AuditLog::sanitizeValues($oldValues));
+        $newValues = $this->canonicalize(AuditLog::sanitizeValues($newValues));
         $createdAt = now('UTC');
         $createdAtString = $createdAt->format('Y-m-d H:i:s');
 
@@ -47,6 +33,14 @@ class AuditLogger
             DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
             $stored = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
             $prevHash = $stored === null ? null : (string) $stored;
+
+            if ($prevHash === null) {
+                $prevHash = AuditLog::query()->latest('id')->value('row_hash');
+
+                if ($prevHash !== null) {
+                    DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $prevHash]);
+                }
+            }
 
             $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
 
@@ -82,8 +76,8 @@ class AuditLogger
             entity: $log->entity,
             recordId: $log->record_id,
             action: $log->action,
-            oldValues: $log->old_values,
-            newValues: $log->new_values,
+            oldValues: $this->canonicalize($log->old_values),
+            newValues: $this->canonicalize($log->new_values),
             reason: $log->reason,
             createdAt: $log->created_at->format('Y-m-d H:i:s'),
             prevHash: $log->prev_hash,
@@ -93,31 +87,36 @@ class AuditLogger
     }
 
     /**
-     * @param  array<string, mixed>|null  $values
-     * @return array<string, mixed>|null
+     * Recursively sort associative arrays so MySQL JSON normalization and SQLite
+     * decode produce byte-identical hashes.
+     *
+     * @param  array<int|string, mixed>|null  $values
+     * @return array<int|string, mixed>|null
      */
-    private function withoutSensitiveKeys(?array $values): ?array
+    private function canonicalize(?array $values): ?array
     {
         if ($values === null) {
             return null;
         }
 
-        $filtered = [];
+        $canonical = [];
 
         foreach ($values as $key => $value) {
-            if (in_array((string) $key, self::SENSITIVE_KEYS, true)) {
-                continue;
-            }
-
-            $filtered[$key] = is_array($value) ? $this->withoutSensitiveKeys($value) : $value;
+            $canonical[$key] = is_array($value)
+                ? $this->canonicalize($value)
+                : $value;
         }
 
-        return $filtered;
+        if (! array_is_list($canonical)) {
+            ksort($canonical, SORT_STRING);
+        }
+
+        return $canonical;
     }
 
     /**
-     * @param  array<string, mixed>|null  $oldValues
-     * @param  array<string, mixed>|null  $newValues
+     * @param  array<int|string, mixed>|null  $oldValues
+     * @param  array<int|string, mixed>|null  $newValues
      */
     private function hashFor(
         ?int $actorId,

@@ -41,6 +41,7 @@ jobs:
       DB_PASSWORD: lsi_secret
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: 6379
+      REDIS_PASSWORD: 'null'
       CACHE_STORE: redis
       QUEUE_CONNECTION: redis
       SESSION_DRIVER: redis
@@ -75,4 +76,4 @@ jobs:
         run: composer ci:check
 
       - name: Run MySQL Test Suite
-        run: php artisan test --configuration=phpunit.mysql.xml
+        run: ./vendor/bin/pest -c phpunit.mysql.xml

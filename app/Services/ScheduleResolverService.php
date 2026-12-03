@@ -17,13 +17,18 @@ use Illuminate\Database\QueryException;
 
 class ScheduleResolverService
 {
-    public function resolveOrCreateSchedule(User $user, string $workDate): ?UserShiftSchedule
+    public function findSchedule(User $user, string $workDate): ?UserShiftSchedule
     {
-        $existing = UserShiftSchedule::query()
+        return UserShiftSchedule::query()
             ->with('shift')
             ->where('user_id', $user->id)
             ->whereDate('work_date', $workDate)
             ->first();
+    }
+
+    public function resolveOrCreateSchedule(User $user, string $workDate): ?UserShiftSchedule
+    {
+        $existing = $this->findSchedule($user, $workDate);
 
         if ($existing !== null) {
             return $existing;

@@ -290,6 +290,11 @@ class MasterDataController extends Controller
         $dateTo = trim((string) $request->query('date_to', ''));
         $isFiltered = $entity !== '' || $action !== '' || $dateFrom !== '' || $dateTo !== '';
 
+        $request->validate([
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
         $query = AuditLog::query()
             ->with('actor:id,nik,name')
             ->latest('id');
@@ -309,6 +314,21 @@ class MasterDataController extends Controller
 
         $records = $query->limit(201)->get();
 
+        $previousHashes = [];
+
+        if ($isFiltered && $records->isNotEmpty()) {
+            $visibleIds = $records->take(200)->pluck('id')->all();
+            $previousHashes = AuditLog::query()
+                ->from('audit_logs as a')
+                ->whereIn('a.id', $visibleIds)
+                ->selectRaw('a.id, (SELECT p.row_hash FROM audit_logs p WHERE p.id < a.id ORDER BY p.id DESC LIMIT 1) AS previous_hash')
+                ->get()
+                ->mapWithKeys(fn (AuditLog $row): array => [
+                    (int) $row->id => $row->getAttribute('previous_hash'),
+                ])
+                ->all();
+        }
+
         $logs = [];
 
         foreach ($records as $index => $log) {
@@ -316,19 +336,22 @@ class MasterDataController extends Controller
                 break;
             }
 
-            $older = $isFiltered
-                ? AuditLog::query()->where('id', '<', $log->id)->orderByDesc('id')->first(['id', 'row_hash'])
-                : $records->get($index + 1);
+            $olderHash = null;
+
+            if ($isFiltered) {
+                $olderHash = $previousHashes[$log->id] ?? null;
+            } else {
+                $olderHash = $records->get($index + 1)?->row_hash;
+            }
+
             $hasHash = $log->row_hash !== null;
 
             if (! $hasHash) {
                 $chainValid = true;
             } elseif ($log->prev_hash === null) {
-                $chainValid = $older === null || $older->row_hash === null;
+                $chainValid = $olderHash === null;
             } else {
-                $chainValid = $older !== null
-                    && $older->row_hash !== null
-                    && hash_equals($older->row_hash, $log->prev_hash);
+                $chainValid = $olderHash !== null && hash_equals((string) $olderHash, $log->prev_hash);
             }
 
             $logs[] = [
@@ -489,12 +512,16 @@ class MasterDataController extends Controller
             abort(403, 'Dilarang mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.');
         }
 
-        if (isset($validated['role']) && UserRole::from((string) $validated['role']) !== UserRole::EMPLOYEE_SALES) {
+        $finalRole = isset($validated['role'])
+            ? UserRole::from((string) $validated['role'])
+            : $user->role;
+
+        if (isset($validated['role'])) {
             $finalPattern = array_key_exists('default_shift_pattern_id', $validated)
                 ? $validated['default_shift_pattern_id']
                 : $user->default_shift_pattern_id;
 
-            if ($finalPattern === null) {
+            if ($finalRole !== UserRole::EMPLOYEE_SALES && $finalPattern === null) {
                 throw ValidationException::withMessages([
                     'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
                 ]);
@@ -513,6 +540,18 @@ class MasterDataController extends Controller
             $oldRole = $lockedUser->role;
             $newRole = isset($validated['role']) ? UserRole::from((string) $validated['role']) : $lockedUser->role;
             $newActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $lockedUser->is_active;
+
+            $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)
+                ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
+                : $lockedUser->default_shift_pattern_id;
+
+            if ($newRole !== UserRole::EMPLOYEE_SALES
+                && $oldRole === UserRole::EMPLOYEE_SALES
+                && $finalPatternId === null) {
+                throw ValidationException::withMessages([
+                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
+                ]);
+            }
 
             // Protect minimum 2 active HR_ADMINs atomically under row locks
             if ($lockedUser->role === UserRole::HR_ADMIN && ($newRole !== UserRole::HR_ADMIN || ! $newActive)) {
@@ -564,9 +603,19 @@ class MasterDataController extends Controller
                         ->lockForUpdate()
                         ->exists();
 
-                    if ($hasFutureDinas) {
+                    $hasFutureApprovedLeaveInPartial = LeaveRequest::query()
+                        ->where('user_id', $lockedUser->id)
+                        ->where('type', LeaveType::DINAS_LUAR)
+                        ->where('status', LeaveStatus::PARTIALLY_CANCELLED)
+                        ->whereHas('days', fn ($query) => $query
+                            ->where('status', 'APPROVED')
+                            ->whereDate('leave_date', '>=', $todayLocal))
+                        ->lockForUpdate()
+                        ->exists();
+
+                    if ($hasFutureDinas || $hasFutureApprovedLeaveInPartial) {
                         throw ValidationException::withMessages([
-                            'role' => ['Tidak dapat mengubah role menjadi Sales karena masih ada pengajuan DINAS_LUAR PENDING/APPROVED untuk tanggal >= hari ini. Batalkan terlebih dahulu.'],
+                            'role' => ['Tidak dapat mengubah role menjadi Sales karena masih ada DINAS_LUAR PENDING/APPROVED atau hari cuti APPROVED pada pengajuan PARTIALLY_CANCELLED untuk tanggal >= hari ini. Batalkan terlebih dahulu.'],
                         ]);
                     }
                 }
@@ -587,6 +636,8 @@ class MasterDataController extends Controller
 
             $patternChanged = array_key_exists('default_shift_pattern_id', $attributes)
                 && (int) ($attributes['default_shift_pattern_id'] ?? 0) !== (int) ($lockedUser->default_shift_pattern_id ?? 0);
+            $officeChanged = array_key_exists('office_location_id', $attributes)
+                && (int) $attributes['office_location_id'] !== (int) $lockedUser->office_location_id;
             $joinDateChanged = isset($attributes['join_date'])
                 && $attributes['join_date'] !== $lockedUser->join_date->toDateString();
 
@@ -620,6 +671,10 @@ class MasterDataController extends Controller
                     ->delete();
             } elseif ($patternChanged || ($oldRole === UserRole::EMPLOYEE_SALES && $newRole !== UserRole::EMPLOYEE_SALES)) {
                 $this->scheduleGenerator->generateForUser($lockedUser->fresh());
+            }
+
+            if ($newRole !== $oldRole || $patternChanged || $officeChanged) {
+                $this->balanceService->recalculateLeaveRequestDays($todayLocal, $lockedUser->id);
             }
 
             if (! $newActive) {
@@ -830,9 +885,11 @@ class MasterDataController extends Controller
                     continue;
                 }
 
-                $evalDate = $rowYear <= $today->year
-                    ? $today
-                    : CarbonImmutable::create($rowYear, 12, 31, 0, 0, 0, 'Asia/Jakarta');
+                $evalDate = $rowYear < $today->year
+                    ? CarbonImmutable::create($rowYear, 12, 31, 0, 0, 0, 'Asia/Jakarta')
+                    : ($rowYear === $today->year
+                        ? $today
+                        : CarbonImmutable::create($rowYear, 12, 31, 0, 0, 0, 'Asia/Jakarta'));
                 $adjustmentDays = (float) $row['adjustment_days'];
 
                 if ($adjustmentDays > 0.0 && ! $this->balanceService->isEligibleForAnnualLeave($target, $evalDate)) {
@@ -841,7 +898,7 @@ class MasterDataController extends Controller
                     ]);
                 }
 
-                $asOf = $rowYear <= $today->year ? $today : null;
+                $asOf = $rowYear === $today->year ? $today : null;
                 $bal = $this->balanceService->ensureBalanceForYear($target, $rowYear, $asOf);
                 $oldAdjustment = (float) $bal->adjustment_days;
 
@@ -893,6 +950,20 @@ class MasterDataController extends Controller
             throw ValidationException::withMessages([
                 'work_date' => ['Override jadwal hanya diperbolehkan untuk tanggal >= hari ini.'],
             ]);
+        }
+
+        if (! (bool) $validated['is_day_off']) {
+            if ($user->role === UserRole::EMPLOYEE_SALES) {
+                if (! empty($validated['shift_id'])) {
+                    throw ValidationException::withMessages([
+                        'shift_id' => ['Tim sales tidak memakai shift kantor; biarkan hari kerja mengikuti jadwal lapangan.'],
+                    ]);
+                }
+            } elseif (empty($validated['shift_id'])) {
+                throw ValidationException::withMessages([
+                    'shift_id' => ['Shift wajib dipilih saat menetapkan hari kerja.'],
+                ]);
+            }
         }
 
         $schedule = DB::transaction(function () use ($user, $actor, $targetDate, $validated, $todayLocal, $timezone, $replacementDate, $notes): UserShiftSchedule {
@@ -1457,41 +1528,48 @@ class MasterDataController extends Controller
             'status' => ['sometimes', Rule::enum(LocationStatus::class)],
         ]);
 
-        if (isset($validated['status']) && $validated['status'] === LocationStatus::INACTIVE->value && $location->type === LocationType::OFFICE) {
-            $hasActiveUsers = User::query()
-                ->where('office_location_id', $location->id)
-                ->where('is_active', true)
-                ->exists();
+        $location = DB::transaction(function () use ($location, $validated, $actor): Location {
+            $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
 
-            if ($hasActiveUsers) {
-                throw ValidationException::withMessages([
-                    'status' => ['Tidak dapat menonaktifkan kantor yang masih memiliki karyawan aktif.'],
-                ]);
+            if (isset($validated['status']) && $validated['status'] === LocationStatus::INACTIVE->value && $locked->type === LocationType::OFFICE) {
+                $hasActiveUsers = User::query()
+                    ->where('office_location_id', $locked->id)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->count() > 0;
+
+                if ($hasActiveUsers) {
+                    throw ValidationException::withMessages([
+                        'status' => ['Tidak dapat menonaktifkan kantor yang masih memiliki karyawan aktif.'],
+                    ]);
+                }
             }
-        }
 
-        $old = $location->only(['code', 'name', 'latitude', 'longitude', 'radius_m', 'timezone', 'status']);
-        if (array_key_exists('code', $validated)) {
-            $trimmedCode = trim((string) ($validated['code'] ?? ''));
-            if ($location->type === LocationType::OFFICE && $trimmedCode === '') {
-                throw ValidationException::withMessages(['code' => ['Kode kantor wajib diisi.']]);
+            $old = $locked->only(['code', 'name', 'latitude', 'longitude', 'radius_m', 'timezone', 'status']);
+            if (array_key_exists('code', $validated)) {
+                $trimmedCode = trim((string) ($validated['code'] ?? ''));
+                if ($locked->type === LocationType::OFFICE && $trimmedCode === '') {
+                    throw ValidationException::withMessages(['code' => ['Kode kantor wajib diisi.']]);
+                }
+                $validated['code'] = $trimmedCode !== '' ? strtoupper($trimmedCode) : null;
             }
-            $validated['code'] = $trimmedCode !== '' ? strtoupper($trimmedCode) : null;
-        }
-        if (isset($validated['work_days'])) {
-            $validated['work_days'] = array_values(array_unique(array_map('intval', $validated['work_days'])));
-        }
+            if (isset($validated['work_days'])) {
+                $validated['work_days'] = array_values(array_unique(array_map('intval', $validated['work_days'])));
+            }
 
-        $location->update($validated);
+            $locked->update($validated);
 
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'locations',
-            recordId: $location->id,
-            action: AuditAction::UPDATE,
-            oldValues: $old,
-            newValues: $location->only(['code', 'name', 'latitude', 'longitude', 'radius_m', 'timezone', 'status']),
-        );
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'locations',
+                recordId: $locked->id,
+                action: AuditAction::UPDATE,
+                oldValues: $old,
+                newValues: $locked->only(['code', 'name', 'latitude', 'longitude', 'radius_m', 'timezone', 'status']),
+            );
+
+            return $locked;
+        });
 
         return response()->json(['location' => $location->fresh()]);
     }
@@ -1530,6 +1608,18 @@ class MasterDataController extends Controller
             foreach ($validated['rows'] as $row) {
                 $normalizedCodes[] = strtoupper(trim((string) $row['code']));
             }
+
+            $duplicates = array_keys(array_filter(
+                array_count_values($normalizedCodes),
+                fn (int $count): bool => $count > 1,
+            ));
+
+            if ($duplicates !== []) {
+                throw ValidationException::withMessages([
+                    'rows' => ['Kode outlet duplikat dalam satu batch: '.implode(', ', $duplicates).'.'],
+                ]);
+            }
+
             $locationsByCode = Location::query()
                 ->whereIn('code', array_values(array_unique($normalizedCodes)))
                 ->get()
@@ -1673,30 +1763,37 @@ class MasterDataController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        if ($location->type === LocationType::OFFICE) {
-            $hasActiveUsers = User::query()
-                ->where('office_location_id', $location->id)
-                ->where('is_active', true)
-                ->exists();
+        $location = DB::transaction(function () use ($location, $actor): Location {
+            $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
 
-            if ($hasActiveUsers) {
-                throw ValidationException::withMessages([
-                    'location' => ['Tidak dapat menonaktifkan kantor yang masih memiliki karyawan aktif.'],
-                ]);
+            if ($locked->type === LocationType::OFFICE) {
+                $hasActiveUsers = User::query()
+                    ->where('office_location_id', $locked->id)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->count() > 0;
+
+                if ($hasActiveUsers) {
+                    throw ValidationException::withMessages([
+                        'location' => ['Tidak dapat menonaktifkan kantor yang masih memiliki karyawan aktif.'],
+                    ]);
+                }
             }
-        }
 
-        $old = ['status' => $location->status->value];
-        $location->update(['status' => LocationStatus::INACTIVE]);
+            $old = ['status' => $locked->status->value];
+            $locked->update(['status' => LocationStatus::INACTIVE]);
 
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'locations',
-            recordId: $location->id,
-            action: AuditAction::SOFT_DELETE,
-            oldValues: $old,
-            newValues: ['status' => LocationStatus::INACTIVE->value],
-        );
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'locations',
+                recordId: $locked->id,
+                action: AuditAction::SOFT_DELETE,
+                oldValues: $old,
+                newValues: ['status' => LocationStatus::INACTIVE->value],
+            );
+
+            return $locked;
+        });
 
         return response()->json(['location' => $location->fresh()]);
     }
@@ -1759,39 +1856,45 @@ class MasterDataController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
-        if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active'] && $shift->is_active) {
-            $this->assertShiftUnused($shift);
-        }
+        $shift = DB::transaction(function () use ($shift, $validated, $actor): Shift {
+            $locked = Shift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
 
-        $startTime = isset($validated['start_time']) ? $this->normalizeTime((string) $validated['start_time']) : $shift->start_time;
-        $endTime = isset($validated['end_time']) ? $this->normalizeTime((string) $validated['end_time']) : $shift->end_time;
-        if ($endTime <= $startTime) {
-            throw ValidationException::withMessages([
-                'end_time' => ['Jam pulang shift harus lebih besar dari jam masuk.'],
-            ]);
-        }
+            if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active'] && $locked->is_active) {
+                $this->assertShiftUnused($locked);
+            }
 
-        if (isset($validated['code'])) {
-            $validated['code'] = strtoupper(trim((string) $validated['code']));
-        }
-        if (isset($validated['start_time'])) {
-            $validated['start_time'] = $startTime;
-        }
-        if (isset($validated['end_time'])) {
-            $validated['end_time'] = $endTime;
-        }
+            $startTime = isset($validated['start_time']) ? $this->normalizeTime((string) $validated['start_time']) : $locked->start_time;
+            $endTime = isset($validated['end_time']) ? $this->normalizeTime((string) $validated['end_time']) : $locked->end_time;
+            if ($endTime <= $startTime) {
+                throw ValidationException::withMessages([
+                    'end_time' => ['Jam pulang shift harus lebih besar dari jam masuk.'],
+                ]);
+            }
 
-        $old = $shift->only(['code', 'name', 'start_time', 'end_time', 'grace_period_minutes', 'auto_close_hours', 'is_active']);
-        $shift->update($validated);
+            if (isset($validated['code'])) {
+                $validated['code'] = strtoupper(trim((string) $validated['code']));
+            }
+            if (isset($validated['start_time'])) {
+                $validated['start_time'] = $startTime;
+            }
+            if (isset($validated['end_time'])) {
+                $validated['end_time'] = $endTime;
+            }
 
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'shifts',
-            recordId: $shift->id,
-            action: AuditAction::UPDATE,
-            oldValues: $old,
-            newValues: $shift->only(['code', 'name', 'start_time', 'end_time', 'grace_period_minutes', 'auto_close_hours', 'is_active']),
-        );
+            $old = $locked->only(['code', 'name', 'start_time', 'end_time', 'grace_period_minutes', 'auto_close_hours', 'is_active']);
+            $locked->update($validated);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'shifts',
+                recordId: $locked->id,
+                action: AuditAction::UPDATE,
+                oldValues: $old,
+                newValues: $locked->only(['code', 'name', 'start_time', 'end_time', 'grace_period_minutes', 'auto_close_hours', 'is_active']),
+            );
+
+            return $locked;
+        });
 
         return response()->json(['shift' => $shift->fresh()]);
     }
@@ -1801,18 +1904,22 @@ class MasterDataController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        $this->assertShiftUnused($shift);
+        $shift = DB::transaction(function () use ($shift, $actor): Shift {
+            $locked = Shift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
+            $this->assertShiftUnused($locked);
+            $locked->update(['is_active' => false]);
 
-        $shift->update(['is_active' => false]);
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'shifts',
+                recordId: $locked->id,
+                action: AuditAction::SOFT_DELETE,
+                oldValues: ['is_active' => true],
+                newValues: ['is_active' => false],
+            );
 
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'shifts',
-            recordId: $shift->id,
-            action: AuditAction::SOFT_DELETE,
-            oldValues: ['is_active' => true],
-            newValues: ['is_active' => false],
-        );
+            return $locked;
+        });
 
         return response()->json(['shift' => $shift->fresh()]);
     }
@@ -1854,45 +1961,53 @@ class MasterDataController extends Controller
 
         $validated = $this->validateShiftPattern($request, true);
 
-        if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active'] && $shiftPattern->is_active) {
-            $hasUsers = User::query()
-                ->where('default_shift_pattern_id', $shiftPattern->id)
-                ->where('is_active', true)
-                ->exists();
-
-            if ($hasUsers) {
-                throw ValidationException::withMessages([
-                    'is_active' => ['Pola jadwal masih dipakai oleh karyawan aktif. Alihkan terlebih dahulu sebelum menonaktifkan.'],
-                ]);
-            }
-        }
-
-        $old = $shiftPattern->only(['name', 'mon_shift_id', 'tue_shift_id', 'wed_shift_id', 'thu_shift_id', 'fri_shift_id', 'sat_shift_id', 'sun_shift_id', 'is_active']);
-
         $generatedRows = 0;
-        DB::transaction(function () use ($shiftPattern, $validated, $actor, $old, &$generatedRows): void {
-            $shiftPattern->update($validated);
+        $shiftPattern = DB::transaction(function () use ($shiftPattern, $validated, $actor, &$generatedRows): ShiftPattern {
+            $lockedPattern = ShiftPattern::query()->whereKey($shiftPattern->id)->lockForUpdate()->firstOrFail();
+            $old = $lockedPattern->only(['name', 'mon_shift_id', 'tue_shift_id', 'wed_shift_id', 'thu_shift_id', 'fri_shift_id', 'sat_shift_id', 'sun_shift_id', 'is_active']);
 
-            if ($shiftPattern->is_active) {
+            if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active'] && $lockedPattern->is_active) {
+                $hasUsers = User::query()
+                    ->where('default_shift_pattern_id', $lockedPattern->id)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->count() > 0;
+
+                if ($hasUsers) {
+                    throw ValidationException::withMessages([
+                        'is_active' => ['Pola jadwal masih dipakai oleh karyawan aktif. Alihkan terlebih dahulu sebelum menonaktifkan.'],
+                    ]);
+                }
+            }
+
+            $lockedPattern->update($validated);
+
+            if ($lockedPattern->is_active) {
                 $users = User::query()
                     ->with('officeLocation')
-                    ->where('default_shift_pattern_id', $shiftPattern->id)
+                    ->where('default_shift_pattern_id', $lockedPattern->id)
                     ->where('is_active', true)
                     ->get();
 
                 foreach ($users as $u) {
                     $generatedRows += $this->scheduleGenerator->generateForUser($u);
+                    $todayLocal = CarbonImmutable::now('UTC')
+                        ->setTimezone($u->officeLocation->timezone ?? 'Asia/Jakarta')
+                        ->toDateString();
+                    $this->balanceService->recalculateLeaveRequestDays($todayLocal, $u->id);
                 }
             }
 
             $this->audit->log(
                 actorId: $actor->id,
                 entity: 'shift_patterns',
-                recordId: $shiftPattern->id,
+                recordId: $lockedPattern->id,
                 action: AuditAction::UPDATE,
                 oldValues: $old,
-                newValues: $shiftPattern->only(['name', 'mon_shift_id', 'tue_shift_id', 'wed_shift_id', 'thu_shift_id', 'fri_shift_id', 'sat_shift_id', 'sun_shift_id', 'is_active']),
+                newValues: $lockedPattern->only(['name', 'mon_shift_id', 'tue_shift_id', 'wed_shift_id', 'thu_shift_id', 'fri_shift_id', 'sat_shift_id', 'sun_shift_id', 'is_active']),
             );
+
+            return $lockedPattern;
         });
 
         return response()->json([
@@ -1906,27 +2021,34 @@ class MasterDataController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        $hasUsers = User::query()
-            ->where('default_shift_pattern_id', $shiftPattern->id)
-            ->where('is_active', true)
-            ->exists();
+        $shiftPattern = DB::transaction(function () use ($shiftPattern, $actor): ShiftPattern {
+            $locked = ShiftPattern::query()->whereKey($shiftPattern->id)->lockForUpdate()->firstOrFail();
 
-        if ($hasUsers) {
-            throw ValidationException::withMessages([
-                'pattern' => ['Pola jadwal masih dipakai oleh karyawan aktif. Alihkan terlebih dahulu sebelum menonaktifkan.'],
-            ]);
-        }
+            $hasUsers = User::query()
+                ->where('default_shift_pattern_id', $locked->id)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->count() > 0;
 
-        $shiftPattern->update(['is_active' => false]);
+            if ($hasUsers) {
+                throw ValidationException::withMessages([
+                    'pattern' => ['Pola jadwal masih dipakai oleh karyawan aktif. Alihkan terlebih dahulu sebelum menonaktifkan.'],
+                ]);
+            }
 
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'shift_patterns',
-            recordId: $shiftPattern->id,
-            action: AuditAction::SOFT_DELETE,
-            oldValues: ['is_active' => true],
-            newValues: ['is_active' => false],
-        );
+            $locked->update(['is_active' => false]);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'shift_patterns',
+                recordId: $locked->id,
+                action: AuditAction::SOFT_DELETE,
+                oldValues: ['is_active' => true],
+                newValues: ['is_active' => false],
+            );
+
+            return $locked;
+        });
 
         return response()->json(['pattern' => $shiftPattern->fresh()]);
     }
@@ -2020,12 +2142,14 @@ class MasterDataController extends Controller
                     ->orWhere('sat_shift_id', $shift->id)
                     ->orWhere('sun_shift_id', $shift->id);
             })
-            ->exists();
+            ->lockForUpdate()
+            ->count() > 0;
 
         $usedInFutureSchedule = UserShiftSchedule::query()
             ->where('shift_id', $shift->id)
             ->whereDate('work_date', '>=', CarbonImmutable::now('Asia/Jakarta')->toDateString())
-            ->exists();
+            ->lockForUpdate()
+            ->count() > 0;
 
         if ($usedInPattern || $usedInFutureSchedule) {
             throw ValidationException::withMessages([

@@ -25,6 +25,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -157,6 +158,14 @@ class LeaveController extends Controller
             if (trim((string) ($validated['destination_location'] ?? '')) === '' || empty($validated['scheduled_start_time'])) {
                 throw ValidationException::withMessages([
                     'destination_location' => ['Lokasi tujuan dan jam mulai agenda dinas wajib diisi untuk Dinas Luar.'],
+                ]);
+            }
+
+            $dinasStart = substr((string) $validated['scheduled_start_time'], 0, 5);
+
+            if ($this->minutesBetween($dinasStart, '23:59') < 8 * 60) {
+                throw ValidationException::withMessages([
+                    'scheduled_start_time' => ['Dinas Luar wajib menyisakan durasi minimal 8 jam sebelum pukul 23:59, termasuk saat rentang jatuh di akhir pekan/libur.'],
                 ]);
             }
         }
@@ -482,6 +491,28 @@ class LeaveController extends Controller
                 }
 
                 if ($type === LeaveType::IZIN) {
+                    $lockedRejectedAttendance = AttendanceLog::query()
+                        ->where('user_id', $user->id)
+                        ->whereDate('work_date', '>=', $startStr)
+                        ->whereDate('work_date', '<=', $endStr)
+                        ->where('clock_in_status', VerificationStatus::REJECTED)
+                        ->where('source', AttendanceSource::APP)
+                        ->lockForUpdate()
+                        ->exists();
+                    $lockedRejectedVisit = SalesVisit::query()
+                        ->where('user_id', $user->id)
+                        ->whereDate('visit_date', '>=', $startStr)
+                        ->whereDate('visit_date', '<=', $endStr)
+                        ->where('verification_status', VerificationStatus::REJECTED)
+                        ->lockForUpdate()
+                        ->exists();
+
+                    if ($lockedRejectedAttendance || $lockedRejectedVisit) {
+                        throw ValidationException::withMessages([
+                            'start_date' => ['Pengajuan Izin backdate ditolak karena ada absen/kunjungan REJECTED. Selesaikan lewat Koreksi Status HR.'],
+                        ]);
+                    }
+
                     /** @var array<string, float> $lockedPerMonth */
                     $lockedPerMonth = [];
                     foreach ($dayRows as $row) {
@@ -573,22 +604,40 @@ class LeaveController extends Controller
 
         $hrConflictWarning = false;
         if ($user->role === UserRole::HR_ADMIN && in_array($type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)) {
-            $activeHrCount = User::query()
-                ->where('role', UserRole::HR_ADMIN)
-                ->where('is_active', true)
-                ->where('id', '!=', $user->id)
-                ->count();
+            $warningDates = collect($dayRows)
+                ->filter(fn (array $row): bool => $row['value'] > 0.0)
+                ->pluck('date')
+                ->values()
+                ->all();
 
-            $otherHrOnLeave = LeaveRequestDay::query()
-                ->where('user_id', '!=', $user->id)
-                ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
-                ->whereDate('leave_date', '>=', $startDate->toDateString())
-                ->whereDate('leave_date', '<=', $endDate->toDateString())
-                ->whereHas('user', fn ($q) => $q->where('role', UserRole::HR_ADMIN)->where('is_active', true))
-                ->distinct('user_id')
-                ->count('user_id');
+            if ($warningDates !== []) {
+                $activeHrCount = User::query()
+                    ->where('role', UserRole::HR_ADMIN)
+                    ->where('is_active', true)
+                    ->count();
 
-            $hrConflictWarning = ($activeHrCount - $otherHrOnLeave) < 2;
+                $otherHrByDate = LeaveRequestDay::query()
+                    ->where('user_id', '!=', $user->id)
+                    ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
+                    ->where(function ($query) use ($warningDates): void {
+                        foreach ($warningDates as $date) {
+                            $query->orWhereDate('leave_date', $date);
+                        }
+                    })
+                    ->where('day_value', '>', 0)
+                    ->whereHas('user', fn ($q) => $q->where('role', UserRole::HR_ADMIN)->where('is_active', true))
+                    ->get(['leave_date', 'user_id'])
+                    ->groupBy(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString())
+                    ->map(fn (Collection $days): int => $days->pluck('user_id')->unique()->count());
+
+                foreach ($warningDates as $date) {
+                    if (($activeHrCount - 1 - (int) ($otherHrByDate[$date] ?? 0)) < 2) {
+                        $hrConflictWarning = true;
+
+                        break;
+                    }
+                }
+            }
         }
 
         return response()->json([
@@ -820,7 +869,7 @@ class LeaveController extends Controller
 
         for ($i = 0; $i < 20 && $counted < $effectiveWorkDays; $i++) {
             $cursor = $cursor->subDay();
-            if ($this->balanceService->isEffectiveWorkDay($user, $cursor->toDateString())) {
+            if ($this->balanceService->isEffectiveWorkDayReadOnly($user, $cursor->toDateString())) {
                 $counted++;
             }
         }
@@ -837,7 +886,7 @@ class LeaveController extends Controller
         $counted = 0;
 
         for ($i = 0; $i < 30 && $counted < 3; $i++) {
-            if ($this->balanceService->isEffectiveWorkDay($user, $cursor->toDateString())) {
+            if ($this->balanceService->isEffectiveWorkDayReadOnly($user, $cursor->toDateString())) {
                 $counted++;
                 if ($counted === 3) {
                     break;

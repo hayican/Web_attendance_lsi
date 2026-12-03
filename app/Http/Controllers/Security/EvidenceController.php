@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EvidenceController extends Controller
@@ -32,10 +33,32 @@ class EvidenceController extends Controller
             abort(403, 'Anda tidak berwenang mengakses berkas bukti ini.');
         }
 
-        if (! Storage::disk('local')->exists($path)) {
+        $disk = Storage::disk('local');
+
+        if (! $disk->exists($path)) {
             abort(404);
         }
 
-        return Storage::disk('local')->response($path);
+        $response = $disk->response($path, headers: [
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+
+        $isPdf = $disk->mimeType($path) === 'application/pdf'
+            || strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'pdf';
+
+        if ($isPdf) {
+            $response->headers->set(
+                'Content-Disposition',
+                HeaderUtils::makeDisposition(
+                    HeaderUtils::DISPOSITION_ATTACHMENT,
+                    basename($path),
+                    'lampiran.pdf',
+                ),
+            );
+            $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
+        }
+
+        return $response;
     }
 }

@@ -19,6 +19,12 @@ class EnsurePasswordChanged
 
         if ($user !== null && $user->must_change_password && ! $request->routeIs('security.edit',
             'user-password.update', 'logout')) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Wajib ganti password baru sebelum melanjutkan.',
+                ], 403);
+            }
+
             return redirect()->route('security.edit')
                 ->with('status', 'Wajib ganti password baru sebelum melanjutkan.');
         }

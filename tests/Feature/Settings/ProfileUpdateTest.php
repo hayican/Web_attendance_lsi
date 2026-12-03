@@ -34,42 +34,25 @@ test('hr profile uses admin-specific page component', function () {
         );
 });
 
-test('profile information can be updated', function () {
-    $user = User::factory()->create();
+test('profile information is read-only for every role', function () {
+    $user = User::factory()->create([
+        'name' => 'Original Name',
+        'email' => 'original@example.com',
+    ]);
+    $originalVerifiedAt = $user->email_verified_at;
 
-    $response = $this
-        ->actingAs($user)
-        ->patch(route('profile.update'), [
+    $this->actingAs($user)
+        ->patch('/settings/profile', [
             'name' => 'Test User',
             'email' => 'test@example.com',
-        ]);
-
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect(route('profile.edit'));
+        ])
+        ->assertStatus(405);
 
     $user->refresh();
 
-    expect($user->name)->toBe('Test User');
-    expect($user->email)->toBe('test@example.com');
-    expect($user->email_verified_at)->toBeNull();
-});
-
-test('email verification status is unchanged when the email address is unchanged', function () {
-    $user = User::factory()->create();
-
-    $response = $this
-        ->actingAs($user)
-        ->patch(route('profile.update'), [
-            'name' => 'Test User',
-            'email' => $user->email,
-        ]);
-
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect(route('profile.edit'));
-
-    expect($user->refresh()->email_verified_at)->not->toBeNull();
+    expect($user->name)->toBe('Original Name')
+        ->and($user->email)->toBe('original@example.com')
+        ->and($user->email_verified_at?->toIso8601String())->toBe($originalVerifiedAt?->toIso8601String());
 });
 
 test('settings profile and appearance require password change and consent while security remains accessible', function () {

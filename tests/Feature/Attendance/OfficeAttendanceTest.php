@@ -191,7 +191,7 @@ test('SHARED_DEVICE retroactively flags first user and IMPOSSIBLE_TRAVEL flags t
 
     $res1 = $this->actingAs($user1)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.2000000,
@@ -211,7 +211,7 @@ test('SHARED_DEVICE retroactively flags first user and IMPOSSIBLE_TRAVEL flags t
 
     $res2 = $this->actingAs($user2)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.2000000,
@@ -235,7 +235,7 @@ test('SHARED_DEVICE retroactively flags first user and IMPOSSIBLE_TRAVEL flags t
 
     $resOut = $this->actingAs($user1)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-out', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.9175000,
@@ -745,7 +745,7 @@ test('IMPOSSIBLE_TRAVEL ignores current point when accuracy_m exceeds 500m', fun
 
     $this->actingAs($user)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.2000000,
@@ -763,7 +763,7 @@ test('IMPOSSIBLE_TRAVEL ignores current point when accuracy_m exceeds 500m', fun
 
     $resOut = $this->actingAs($user)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-out', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.9175000,
@@ -801,7 +801,7 @@ test('failed clock-in with invalid photo does not retroactively mutate first use
 
     $res1 = $this->actingAs($user1)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.2000000,
@@ -821,7 +821,7 @@ test('failed clock-in with invalid photo does not retroactively mutate first use
 
     $this->actingAs($user2)
         ->withCredentials()
-        ->withUnencryptedCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
+        ->withCookie(EnsureDeviceCookie::COOKIE_NAME, $deviceId)
         ->postJson('/attendance/office/clock-in', [
             'idempotency_key' => (string) Str::uuid(),
             'lat' => -6.2000000,

@@ -29,7 +29,7 @@ class EnsureDeviceCookie
                 minutes: 60 * 24 * 365,
                 path: '/',
                 domain: null,
-                secure: $request->isSecure(),
+                secure: app()->isProduction() || $request->isSecure(),
                 httpOnly: true,
                 raw: false,
                 sameSite: 'lax',

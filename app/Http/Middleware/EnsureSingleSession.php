@@ -27,6 +27,14 @@ class EnsureSingleSession
 
         $activeSessionId = Cache::get(self::key((int) $user->getAuthIdentifier()));
 
+        if ($activeSessionId === $request->session()->getId()) {
+            Cache::put(
+                self::key((int) $user->getAuthIdentifier()),
+                $activeSessionId,
+                now()->addMinutes((int) config('session.lifetime', 120)),
+            );
+        }
+
         if ($activeSessionId !== null && $activeSessionId !== $request->session()->getId()) {
             Auth::logout();
             $request->session()->invalidate();
