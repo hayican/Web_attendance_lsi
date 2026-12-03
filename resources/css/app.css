@@ -170,3 +170,90 @@
         @apply bg-background text-foreground;
     }
 }
+
+@keyframes lsi-pop-in {
+    0% {
+        opacity: 0;
+        transform: translateY(6px) scale(0.97);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes lsi-check-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.55) rotate(-14deg);
+    }
+    65% {
+        opacity: 1;
+        transform: scale(1.16) rotate(4deg);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+    }
+}
+
+@keyframes lsi-nudge-x {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    20%,
+    60% {
+        transform: translateX(-4px);
+    }
+    40%,
+    80% {
+        transform: translateX(4px);
+    }
+}
+
+@keyframes lsi-bell-wiggle {
+    0%,
+    78%,
+    100% {
+        transform: rotate(0deg);
+    }
+    82% {
+        transform: rotate(14deg);
+    }
+    86% {
+        transform: rotate(-12deg);
+    }
+    90% {
+        transform: rotate(8deg);
+    }
+    94% {
+        transform: rotate(-5deg);
+    }
+}
+
+.animate-pop-in {
+    animation: lsi-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-check-pop {
+    animation: lsi-check-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-nudge-x {
+    animation: lsi-nudge-x 320ms ease-in-out both;
+}
+
+.animate-bell-wiggle {
+    transform-origin: top center;
+    animation: lsi-bell-wiggle 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-pop-in,
+    .animate-check-pop,
+    .animate-nudge-x,
+    .animate-bell-wiggle {
+        animation: none;
+    }
+}

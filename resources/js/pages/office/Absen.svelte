@@ -3,7 +3,11 @@
     import { router } from '@inertiajs/svelte';
     import { Link } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+    import ChevronRight from '@lucide/svelte/icons/chevron-right';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
+    import Clock from '@lucide/svelte/icons/clock';
+    import LogIn from '@lucide/svelte/icons/log-in';
+    import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import AppHead from '@/components/AppHead.svelte';
@@ -213,10 +217,14 @@
         }).format(new Date(ms));
     }
 
-    function formatLogDate(value: string): string {
-        const [year, month, day] = value.split('-');
+    function shortDateParts(value: string): { day: string; month: string } {
+        const [, , day = '--'] = value.split('-');
+        const month = new Intl.DateTimeFormat('id-ID', {
+            timeZone: office.timezone,
+            month: 'short',
+        }).format(new Date(`${value}T12:00:00Z`));
 
-        return year && month && day ? `${day}-${month}-${year}` : value;
+        return { day, month };
     }
 
     function recentFlags(log: OfficeProps['recentLogs'][number]): string[] {
@@ -260,6 +268,16 @@
             : serverTimeIso !== null
               ? Date.parse(serverTimeIso)
               : Date.now(),
+    );
+
+    const liveClockText = $derived(
+        new Intl.DateTimeFormat('id-ID', {
+            timeZone: office.timezone,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+        }).format(new Date(nowMs)),
     );
 
     onMount(() => {
@@ -310,6 +328,20 @@
 
     const effectiveStartMs = $derived(toMs(effectiveStartIso));
     const effectiveEndMs = $derived(toMs(effectiveEndIso));
+    const shiftProgressPercent = $derived.by<number | null>(() => {
+        if (
+            effectiveStartMs === null ||
+            effectiveEndMs === null ||
+            effectiveEndMs <= effectiveStartMs
+        ) {
+            return null;
+        }
+
+        const ratio =
+            (nowMs - effectiveStartMs) / (effectiveEndMs - effectiveStartMs);
+
+        return Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    });
     const effectiveRetryDeadlineIso = $derived(
         retryDeadlineIso ?? effectiveEndIso ?? closeDeadlineIso,
     );
@@ -594,6 +626,55 @@
         );
     });
 
+    const gpsConsoleState = $derived.by<{ label: string; dotClass: string }>(
+        () => {
+            if (gps === null || gps.lat === null || gps.lng === null) {
+                if (
+                    gps?.status === 'PERMISSION_DENIED' ||
+                    gps?.status === 'GPS_UNAVAILABLE'
+                ) {
+                    return {
+                        label: 'GPS tidak aktif',
+                        dotClass: 'bg-red-400',
+                    };
+                }
+
+                return {
+                    label: 'Mencari sinyal GPS…',
+                    dotClass: 'bg-amber-300 animate-pulse',
+                };
+            }
+
+            if (isHardBlocked) {
+                return {
+                    label: `Di luar batas (${Math.round(distanceM ?? 0)} m)`,
+                    dotClass: 'bg-red-400',
+                };
+            }
+
+            if (dinasLuar !== null) {
+                return {
+                    label: 'Dinas luar aktif',
+                    dotClass: 'bg-sky-300',
+                };
+            }
+
+            if (isOutsideRadius || isAccuracyPoor) {
+                return {
+                    label: isOutsideRadius
+                        ? `Di luar radius (${Math.round(distanceM ?? 0)} m)`
+                        : `Akurasi lemah (${Math.round(accuracyM ?? 0)} m)`,
+                    dotClass: 'bg-amber-300',
+                };
+            }
+
+            return {
+                label: `Dalam radius (${Math.round(distanceM ?? 0)} m)`,
+                dotClass: 'bg-emerald-400',
+            };
+        },
+    );
+
     const formTitle = $derived(
         isClockOutMode
             ? 'Clock-Out'
@@ -843,11 +924,11 @@
     </div>
 {/snippet}
 
-<div class="flex flex-col gap-3">
+<div class="flex flex-col gap-3.5">
     {#if inAppWarning}
         <div
             role="alert"
-            class="rounded-lg border border-red-300 bg-red-50 p-3 text-[13px] text-red-800"
+            class="animate-nudge-x rounded-xl border border-red-300 bg-red-50 p-3 text-[13px] text-red-800"
         >
             <p class="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle class="size-4 shrink-0" />
@@ -859,256 +940,284 @@
         </div>
     {/if}
 
-    <div class="grid grid-cols-2 gap-2">
-        <Button
-            type="button"
-            class="min-h-12"
-            variant={canClockIn ? 'default' : 'outline'}
-            disabled={!canClockIn}
-            onclick={openAttendance}
+    <section
+        class="relative overflow-hidden rounded-2xl border border-[#583015]/80 bg-gradient-to-br from-[#6F3E1D] via-[#65381A] to-[#4E2A12] p-4 text-white shadow-sm"
+    >
+        <div
+            class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
+            aria-hidden="true"
+        ></div>
+
+        <div class="relative flex items-start justify-between gap-2">
+            <div class="min-w-0">
+                <p class="text-xs font-medium text-[#F5EDE6]/90">
+                    {dateLabel}
+                </p>
+                <div class="mt-1.5 flex items-baseline gap-2">
+                    <p
+                        class="font-mono text-[32px] leading-none font-semibold tracking-tight tabular-nums text-white"
+                        aria-label="Jam server saat ini"
+                    >
+                        {liveClockText}
+                    </p>
+                    <span
+                        class="inline-flex items-center gap-1 text-[11px] font-medium text-[#F5EDE6]/80"
+                    >
+                        <span
+                            class="size-1.5 rounded-full bg-emerald-400 animate-pulse"
+                            aria-hidden="true"
+                        ></span>
+                        {timezoneLabel(office.timezone)}
+                    </span>
+                </div>
+            </div>
+            <span class={`${summaryMeta.className} shadow-2xs`}>
+                {summaryMeta.label}
+            </span>
+        </div>
+
+        <div
+            class="relative mt-3.5 rounded-xl border border-white/12 bg-black/15 p-3"
         >
-            Clock-In
-        </Button>
-        <Button
-            type="button"
-            class="min-h-12"
-            variant={canClockOut ? 'default' : 'outline'}
-            disabled={!canClockOut}
-            onclick={openAttendance}
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="flex items-center gap-1.5 font-medium text-white">
+                    <Clock class="size-3.5 text-[#F5EDE6]/80" />
+                    {#if shift}
+                        Shift {shift.code}
+                    {:else}
+                        Fleksibel / Libur
+                    {/if}
+                </span>
+                <span class="text-[11px] text-[#F5EDE6]/75">
+                    Toleransi
+                    {shift !== null
+                        ? `${shift.grace_period_minutes} mnt`
+                        : dinasLuar !== null
+                          ? '10 mnt'
+                          : '-'}
+                </span>
+            </div>
+
+            {#if shiftProgressPercent !== null}
+                <div class="mt-2.5 flex items-center gap-2.5">
+                    <div class="shrink-0">
+                        <p class="text-[10px] text-[#F5EDE6]/65">
+                            {dinasLuar !== null ? 'Mulai Dinas' : 'Masuk'}
+                        </p>
+                        <p
+                            class="font-mono text-xs font-semibold tabular-nums text-white"
+                        >
+                            {formatTime(effectiveStartIso)}
+                        </p>
+                    </div>
+                    <div class="relative flex-1 py-1">
+                        <div class="h-1.5 w-full rounded-full bg-white/15">
+                            <div
+                                class="h-full rounded-full bg-[#F5EDE6] transition-all duration-500"
+                                style={`width: ${shiftProgressPercent}%`}
+                            ></div>
+                        </div>
+                        <span
+                            class="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#6F3E1D] bg-white shadow-xs transition-all duration-500"
+                            style={`left: ${shiftProgressPercent}%`}
+                            aria-hidden="true"
+                        ></span>
+                    </div>
+                    <div class="shrink-0 text-right">
+                        <p class="text-[10px] text-[#F5EDE6]/65">Pulang</p>
+                        <p
+                            class="font-mono text-xs font-semibold tabular-nums text-white"
+                        >
+                            {formatTime(effectiveEndIso)}
+                        </p>
+                    </div>
+                </div>
+            {:else}
+                <div
+                    class="mt-2 flex items-center justify-between text-[11px] text-[#F5EDE6]/80"
+                >
+                    <span>Acuan masuk {formatTime(effectiveStartIso)}</span>
+                    <span>Acuan pulang {formatTime(effectiveEndIso)}</span>
+                </div>
+            {/if}
+
+            {#if activeLog !== null}
+                <div
+                    class="mt-2.5 space-y-1.5 border-t border-white/12 pt-2.5 text-white"
+                >
+                    <p class="text-[10px] text-[#F5EDE6]/70">
+                        Catatan hari ini (Percobaan #{activeLog.attempt_no})
+                    </p>
+                    <div class="rounded-lg bg-white/95 p-2 text-stone-900">
+                        <div class="space-y-1.5">
+                            {@render phaseRow(
+                                'Masuk',
+                                activeLog.clock_in_at,
+                                activeLog.clock_in_status,
+                                activeLog.clock_in_anomaly_flags,
+                            )}
+                            {#if activeLog.clock_out_at !== null || activeLog.clock_out_status !== null}
+                                {@render phaseRow(
+                                    'Pulang',
+                                    activeLog.clock_out_at,
+                                    activeLog.clock_out_status,
+                                    activeLog.clock_out_anomaly_flags,
+                                )}
+                            {/if}
+                            {#if activeLog.late_minutes > 0 || activeLog.early_leave_minutes > 0}
+                                <div class="flex flex-wrap gap-1 pt-0.5">
+                                    {#if activeLog.late_minutes > 0}
+                                        <span class={`${badgeBase} ${toneWarning}`}>
+                                            Terlambat {activeLog.late_minutes} menit
+                                        </span>
+                                    {/if}
+                                    {#if activeLog.early_leave_minutes > 0}
+                                        <span class={`${badgeBase} ${toneWarning}`}>
+                                            Pulang awal {activeLog.early_leave_minutes} menit
+                                        </span>
+                                    {/if}
+                                </div>
+                            {/if}
+                        </div>
+                    </div>
+                </div>
+            {:else if rejectedLog !== null}
+                <div class="mt-2.5 border-t border-white/12 pt-2.5">
+                    <div class="rounded-lg bg-white/95 p-2 text-stone-900">
+                        <div class="space-y-1.5">
+                            {@render phaseRow(
+                                'Masuk',
+                                rejectedLog.clock_in_at,
+                                rejectedLog.clock_in_status,
+                                rejectedLog.clock_in_anomaly_flags,
+                            )}
+                            {#if rejectedLog.clock_out_at !== null || rejectedLog.clock_out_status !== null}
+                                {@render phaseRow(
+                                    'Pulang',
+                                    rejectedLog.clock_out_at,
+                                    rejectedLog.clock_out_status,
+                                    rejectedLog.clock_out_anomaly_flags,
+                                )}
+                            {/if}
+                        </div>
+                    </div>
+                </div>
+            {/if}
+        </div>
+
+        <div
+            class="relative mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/8 px-3 py-1.5 text-[11px]"
         >
-            Clock-Out
-        </Button>
-    </div>
+            <div class="flex min-w-0 items-center gap-2">
+                <span
+                    class="size-2 shrink-0 rounded-full {gpsConsoleState.dotClass}"
+                    aria-hidden="true"
+                ></span>
+                <div class="min-w-0">
+                    <p class="truncate font-medium text-white">
+                        {gpsConsoleState.label}
+                    </p>
+                    <p
+                        class="font-mono text-[10px] tabular-nums text-[#F5EDE6]/70"
+                    >
+                        Akurasi {accuracyM !== null
+                            ? `${Math.round(accuracyM)} m`
+                            : '-'} / Radius {office.radius_m} m
+                    </p>
+                </div>
+            </div>
+            <button
+                type="button"
+                class="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#F5EDE6] transition hover:bg-white/12 active:scale-95 disabled:opacity-50"
+                aria-label="Muat ulang GPS"
+                disabled={refreshingGps || submitting}
+                onclick={refreshGps}
+            >
+                <RefreshCw
+                    class="size-4 {refreshingGps ? 'animate-spin' : ''}"
+                />
+            </button>
+        </div>
+
+        <div class="relative mt-3 grid grid-cols-2 gap-2">
+            <button
+                type="button"
+                class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed {canClockIn
+                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs hover:bg-[#F5EDE6]'
+                    : 'border border-white/15 bg-white/8 text-white/45'}"
+                disabled={!canClockIn}
+                onclick={openAttendance}
+            >
+                <LogIn class="size-4 shrink-0" />
+                <span>{rejectedLog !== null && !isClockOutMode ? 'Absen Ulang' : 'Clock-In'}</span>
+            </button>
+            <button
+                type="button"
+                class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed {canClockOut
+                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs hover:bg-[#F5EDE6]'
+                    : 'border border-white/15 bg-white/8 text-white/45'}"
+                disabled={!canClockOut}
+                onclick={openAttendance}
+            >
+                <LogOut class="size-4 shrink-0" />
+                <span>Clock-Out</span>
+            </button>
+        </div>
+    </section>
 
     {#if feedback}
         <div
             role={feedback.type === 'error' ? 'alert' : 'status'}
-            class="rounded-lg border p-3 text-[13px] {feedback.type === 'error'
-                ? 'border-red-300 bg-red-50 text-red-800'
-                : 'border-green-300 bg-green-50 text-green-800'}"
+            class="rounded-xl border p-3 text-[13px] {feedback.type === 'error'
+                ? 'animate-nudge-x border-red-300 bg-red-50 text-red-800'
+                : 'animate-pop-in border-green-300 bg-green-50 text-green-800'}"
         >
-            <p class="flex items-start gap-1.5">
+            <p class="flex items-start gap-2">
                 {#if feedback.type === 'error'}
                     <AlertTriangle class="mt-0.5 size-4 shrink-0" />
                 {:else}
-                    <CircleCheck class="mt-0.5 size-4 shrink-0" />
+                    <CircleCheck
+                        class="animate-check-pop mt-0.5 size-4 shrink-0 text-green-700"
+                    />
                 {/if}
-                <span>{feedback.message}</span>
+                <span class="font-medium">{feedback.message}</span>
             </p>
         </div>
     {/if}
 
-    <section
-        class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
-    >
-        <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-                <p
-                    class="text-[11px] font-medium uppercase tracking-wide text-stone-500"
-                >
-                    Status Absensi
-                </p>
-                <p class="mt-0.5 text-sm font-semibold text-stone-900">
-                    {dateLabel}
-                </p>
-            </div>
-            <span class={summaryMeta.className}>{summaryMeta.label}</span>
-        </div>
-
-        <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
-            <div>
-                <dt class="text-stone-500">Shift</dt>
-                <dd class="mt-0.5 font-medium text-stone-900">
-                    {#if shift}
-                        {shift.code} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)}
-                    {:else}
-                        Fleksibel / Libur
-                    {/if}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-stone-500">
-                    {dinasLuar !== null ? 'Acuan Masuk (Dinas)' : 'Acuan Masuk'}
-                </dt>
-                <dd class="mt-0.5 font-mono font-semibold tabular-nums text-stone-900">
-                    {formatTime(effectiveStartIso)}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-stone-500">Toleransi</dt>
-                <dd class="mt-0.5 font-medium text-stone-900">
-                    {shift !== null
-                        ? `${shift.grace_period_minutes} menit`
-                        : dinasLuar !== null
-                          ? '10 menit'
-                          : '-'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-stone-500">Acuan Pulang</dt>
-                <dd class="mt-0.5 font-mono font-semibold tabular-nums text-stone-900">
-                    {formatTime(effectiveEndIso)}
-                </dd>
-            </div>
-        </dl>
-
-        {#if dinasLuar !== null}
-            <div
-                class="mt-2 rounded-md border border-blue-300 bg-blue-50 p-2 text-[11px] leading-snug text-blue-800"
-            >
-                <p class="font-semibold">
-                    {dinasLuar.status === 'PENDING'
-                        ? 'Dinas luar (menunggu persetujuan)'
-                        : 'Dinas luar disetujui'}
-                </p>
-                <p>
-                    {dinasLuar.destination_location} · acuan masuk
-                    {dinasLuar.scheduled_start_time.slice(0, 5)}
-                    {timezoneLabel(office.timezone)}
-                </p>
-                <p>
-                    Batas radius kantor dibuka. Absen Anda akan dicek HR.
-                </p>
-            </div>
-        {/if}
-
-        {#if isDayOff}
-            <div
-                class="mt-2 rounded-md border border-stone-300 bg-stone-100 p-2 text-[11px] leading-snug text-stone-700"
-            >
-                Hari ini jadwal libur Anda. Anda tetap bisa absen lembur dan
-                akan dicek HR.
-            </div>
-        {/if}
-
-        {#if activeLog !== null}
-            <div class="mt-3 space-y-2 border-t border-stone-200 pt-2.5">
-                <p class="text-[11px] text-stone-500">
-                    Percobaan #{activeLog.attempt_no}
-                </p>
-                {@render phaseRow(
-                    'Masuk',
-                    activeLog.clock_in_at,
-                    activeLog.clock_in_status,
-                    activeLog.clock_in_anomaly_flags,
-                )}
-                {#if activeLog.clock_out_at !== null || activeLog.clock_out_status !== null}
-                    {@render phaseRow(
-                        'Pulang',
-                        activeLog.clock_out_at,
-                        activeLog.clock_out_status,
-                        activeLog.clock_out_anomaly_flags,
-                    )}
-                {/if}
-                <div class="flex flex-wrap gap-1">
-                    {#if activeLog.late_minutes > 0}
-                        <span class={`${badgeBase} ${toneWarning}`}>
-                            Terlambat {activeLog.late_minutes} menit
-                        </span>
-                    {/if}
-                    {#if activeLog.early_leave_minutes > 0}
-                        <span class={`${badgeBase} ${toneWarning}`}>
-                            Pulang awal {activeLog.early_leave_minutes} menit
-                        </span>
-                    {/if}
-                </div>
-            </div>
-        {:else if rejectedLog !== null}
-            <div class="mt-3 space-y-2 border-t border-stone-200 pt-2.5">
-                <p class="text-[11px] text-stone-500">
-                    Percobaan #{rejectedLog.attempt_no}
-                </p>
-                {@render phaseRow(
-                    'Masuk',
-                    rejectedLog.clock_in_at,
-                    rejectedLog.clock_in_status,
-                    rejectedLog.clock_in_anomaly_flags,
-                )}
-                {#if rejectedLog.clock_out_at !== null || rejectedLog.clock_out_status !== null}
-                    {@render phaseRow(
-                        'Pulang',
-                        rejectedLog.clock_out_at,
-                        rejectedLog.clock_out_status,
-                        rejectedLog.clock_out_anomaly_flags,
-                    )}
-                {/if}
-            </div>
-        {/if}
-    </section>
-
-    <section class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs">
-        <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-stone-900">
-                Riwayat 1 Minggu
-            </h2>
-            <span class="text-[11px] text-stone-500">
-                {recentLogs.length} catatan
-            </span>
-        </div>
-
-        {#if recentLogs.length === 0}
-            <p class="mt-2 text-[11px] text-stone-500">
-                Belum ada absensi dalam 7 hari terakhir.
-            </p>
-        {:else}
-            <div class="mt-2 divide-y divide-stone-100">
-                {#each recentLogs as log (log.id)}
-                    {@const inMeta = verificationMeta(log.clock_in_status)}
-                    {@const outMeta =
-                        log.clock_out_status !== null
-                            ? verificationMeta(log.clock_out_status)
-                            : null}
-                    <div class="py-2 first:pt-0 last:pb-0">
-                        <div class="flex items-start justify-between gap-2">
-                            <div>
-                                <p class="text-[11px] text-stone-500">
-                                    {formatLogDate(log.date)}
-                                    {#if log.attempt_no > 1}
-                                        · Percobaan #{log.attempt_no}
-                                    {/if}
-                                </p>
-                                <p class="text-xs font-medium text-stone-800">
-                                    Shift {log.shift ?? '-'}
-                                </p>
-                            </div>
-                            <div class="flex flex-wrap justify-end gap-1">
-                                <span class={inMeta.className}>
-                                    {inMeta.label}
-                                </span>
-                                {#if outMeta}
-                                    <span class={outMeta.className}>
-                                        {outMeta.label}
-                                    </span>
-                                {/if}
-                            </div>
-                        </div>
-                        <p
-                            class="mt-0.5 font-mono text-[11px] tabular-nums text-stone-600"
-                        >
-                            Masuk {log.clock_in_at ?? '-'} · Pulang {log.clock_out_at ?? '-'}
-                        </p>
-                        {#if recentFlags(log).length > 0}
-                            <div class="mt-1 flex flex-wrap gap-1">
-                                {#each recentFlags(log) as flag (flag)}
-                                    <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
-                                {/each}
-                            </div>
-                        {/if}
-                    </div>
-                {/each}
-            </div>
-        {/if}
-
-        <Link
-            href="/attendance/history"
-            class="mt-2 flex min-h-11 items-center justify-center rounded-md border border-stone-300 text-[12px] font-medium text-stone-700 hover:bg-stone-50"
+    {#if dinasLuar !== null}
+        <div
+            class="animate-pop-in rounded-xl border border-blue-300 bg-blue-50 p-3 text-xs leading-snug text-blue-900"
         >
-            Lihat Riwayat Lainnya
-        </Link>
-    </section>
+            <p class="font-semibold">
+                {dinasLuar.status === 'PENDING'
+                    ? 'Dinas luar menunggu persetujuan'
+                    : 'Dinas luar disetujui'}
+            </p>
+            <p class="mt-0.5 text-blue-800">
+                {dinasLuar.destination_location}, mulai
+                <span class="font-mono font-semibold tabular-nums">
+                    {dinasLuar.scheduled_start_time.slice(0, 5)}
+                </span>
+                {timezoneLabel(office.timezone)}. Batas radius kantor dibuka dan
+                absen Anda akan dicek HR.
+            </p>
+        </div>
+    {/if}
+
+    {#if isDayOff}
+        <div
+            class="rounded-xl border border-stone-300 bg-stone-100 p-3 text-xs leading-snug text-stone-700"
+        >
+            Hari ini jadwal libur Anda. Anda tetap dapat absen lembur untuk
+            dicek HR.
+        </div>
+    {/if}
 
     {#if rejectedLog !== null && !isFinishedToday}
-        <section class="rounded-xl border border-red-300 bg-red-50 p-3">
+        <section
+            class="animate-nudge-x rounded-xl border border-red-300 bg-red-50 p-3"
+        >
             <p
                 class="flex items-center gap-1.5 text-sm font-semibold text-red-800"
             >
@@ -1127,7 +1236,9 @@
                 Percobaan #{rejectedLog.attempt_no}.
                 {#if canRetryRejected}
                     Anda bisa absen ulang sampai pukul
-                    {formatTime(effectiveRetryDeadlineIso)}.
+                    <span class="font-mono font-semibold tabular-nums">
+                        {formatTime(effectiveRetryDeadlineIso)}
+                    </span>.
                 {:else}
                     Waktu absen ulang sudah habis. Hubungi HR untuk koreksi.
                 {/if}
@@ -1137,10 +1248,10 @@
 
     {#if hasApprovedTimeOff}
         <section
-            class="rounded-lg border border-stone-300 bg-stone-100 p-4 text-sm text-stone-700"
+            class="rounded-xl border border-stone-300 bg-stone-100 p-3.5 text-sm text-stone-700"
         >
             <p class="font-semibold text-stone-900">Absen dikunci</p>
-            <p class="mt-1 leading-snug">
+            <p class="mt-1 text-xs leading-snug">
                 Anda sedang Cuti, Izin, atau Sakit hari ini, jadi absen tidak
                 diperlukan.
             </p>
@@ -1148,7 +1259,7 @@
     {:else if isMissedClockOut}
         <section
             class="rounded-xl border p-3 {isClockOutRejected
-                ? 'border-red-300 bg-red-50'
+                ? 'animate-nudge-x border-red-300 bg-red-50'
                 : 'border-yellow-300 bg-yellow-50'}"
         >
             <p
@@ -1165,8 +1276,9 @@
                     : 'text-yellow-800'}"
             >
                 Anda belum Clock-Out sampai batas
-                {formatTime(closeDeadlineIso)}. HR akan menetapkan jam pulang
-                Anda.
+                <span class="font-mono font-semibold tabular-nums">
+                    {formatTime(closeDeadlineIso)}
+                </span>. HR akan menetapkan jam pulang Anda.
             </p>
             {#if isClockOutRejected}
                 <p class="mt-1 text-[12px] font-medium leading-snug text-red-800">
@@ -1176,9 +1288,9 @@
         </section>
     {:else if isFinishedToday}
         <section
-            class="rounded-lg border p-3 text-[13px] leading-snug {isClockOutRejected
-                ? 'border-red-300 bg-red-50 text-red-800'
-                : 'border-green-300 bg-green-50 text-green-800'}"
+            class="rounded-xl border p-3 text-[13px] leading-snug {isClockOutRejected
+                ? 'animate-nudge-x border-red-300 bg-red-50 text-red-800'
+                : 'animate-pop-in border-green-300 bg-green-50 text-green-800'}"
         >
             {#if isClockOutRejected}
                 <p class="flex items-center gap-1.5 font-semibold">
@@ -1191,18 +1303,20 @@
                 </p>
             {:else}
                 <p class="flex items-center gap-1.5 font-semibold">
-                    <CircleCheck class="size-4 shrink-0" />
+                    <CircleCheck
+                        class="animate-check-pop size-4 shrink-0 text-green-700"
+                    />
                     Absensi hari ini sudah tercatat
                 </p>
-                <p class="mt-1">
-                    Clock-In {formatTime(activeLog?.clock_in_at ?? null)} ·
-                    Clock-Out {formatTime(activeLog?.clock_out_at ?? null)}.
+                <p class="mt-1 font-mono text-xs tabular-nums">
+                    Masuk {formatTime(activeLog?.clock_in_at ?? null)} &rarr;
+                    Pulang {formatTime(activeLog?.clock_out_at ?? null)}
                 </p>
             {/if}
         </section>
     {:else if isClockInRejectedActive}
         <section
-            class="rounded-lg border border-red-300 bg-red-50 p-3 text-[13px] leading-snug text-red-800"
+            class="animate-nudge-x rounded-xl border border-red-300 bg-red-50 p-3 text-[13px] leading-snug text-red-800"
         >
             <p class="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle class="size-4 shrink-0" />
@@ -1215,43 +1329,138 @@
         </section>
     {:else if rejectedLog !== null && !canRetryRejected}
         <p
-            class="rounded-lg border border-stone-300 bg-stone-100 p-3 text-[13px] leading-snug text-stone-700"
+            class="rounded-xl border border-stone-300 bg-stone-100 p-3 text-[13px] leading-snug text-stone-700"
         >
             Waktu absen ulang sudah habis. Hubungi HR untuk koreksi.
         </p>
     {/if}
 
+    <section
+        class="rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs"
+    >
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-stone-900">
+                Riwayat 7 Hari Terakhir
+            </h2>
+            <span
+                class="rounded-full bg-stone-100 px-2 py-0.5 font-mono text-[11px] tabular-nums text-stone-600"
+            >
+                {recentLogs.length} catatan
+            </span>
+        </div>
+
+        {#if recentLogs.length === 0}
+            <p class="mt-2.5 text-xs text-stone-500">
+                Belum ada absensi dalam 7 hari terakhir.
+            </p>
+        {:else}
+            <div class="mt-2.5 divide-y divide-stone-100">
+                {#each recentLogs as log (log.id)}
+                    {@const inMeta = verificationMeta(log.clock_in_status)}
+                    {@const outMeta =
+                        log.clock_out_status !== null
+                            ? verificationMeta(log.clock_out_status)
+                            : null}
+                    {@const dateParts = shortDateParts(log.date)}
+                    <div class="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                        <div
+                            class="w-11 shrink-0 rounded-lg bg-[#F5EDE6]/80 py-1.5 text-center"
+                        >
+                            <p
+                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#6F3E1D]"
+                            >
+                                {dateParts.day}
+                            </p>
+                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5E3C]">
+                                {dateParts.month}
+                            </p>
+                        </div>
+
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p
+                                        class="font-mono text-xs font-semibold tabular-nums text-stone-900"
+                                    >
+                                        {log.clock_in_at ?? '--:--'}
+                                        <span class="mx-1 text-stone-400">&rarr;</span>
+                                        {log.clock_out_at ?? '--:--'}
+                                    </p>
+                                    <p class="mt-0.5 text-[11px] text-stone-500">
+                                        {log.shift ? `Shift ${log.shift}` : 'Hari Libur'}
+                                        {#if log.attempt_no > 1}
+                                            (Percobaan #{log.attempt_no})
+                                        {/if}
+                                    </p>
+                                </div>
+                                <div class="flex flex-wrap justify-end gap-1">
+                                    <span class={inMeta.className}>
+                                        {inMeta.label}
+                                    </span>
+                                    {#if outMeta}
+                                        <span class={outMeta.className}>
+                                            {outMeta.label}
+                                        </span>
+                                    {/if}
+                                </div>
+                            </div>
+                            {#if recentFlags(log).length > 0}
+                                <div class="mt-1.5 flex flex-wrap gap-1">
+                                    {#each recentFlags(log) as flag (flag)}
+                                        <span class={flagBadge(flag)}>
+                                            {flagLabel(flag)}
+                                        </span>
+                                    {/each}
+                                </div>
+                            {/if}
+                        </div>
+                    </div>
+                {/each}
+            </div>
+        {/if}
+
+        <Link
+            href="/attendance/history"
+            class="mt-3 flex min-h-11 items-center justify-center gap-1 rounded-xl border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 transition hover:border-[#8B5E3C]/40 hover:bg-[#F5EDE6]/50 hover:text-[#6F3E1D] active:scale-[0.99]"
+        >
+            <span>Lihat Semua Riwayat</span>
+            <ChevronRight class="size-4" />
+        </Link>
+    </section>
+
     <Sheet bind:open={sheetOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
         >
     {#if showForm}
         <section
-            class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
+            class="rounded-xl border border-stone-200 bg-white p-3.5 shadow-xs"
         >
             <div class="flex items-center justify-between gap-2 pr-8">
                 <h2 class="text-sm font-semibold text-stone-900">
                     {formTitle}
                 </h2>
-                <span class="text-[11px] text-stone-500">
+                <span
+                    class="rounded-full bg-stone-100 px-2 py-0.5 font-mono text-[11px] tabular-nums text-stone-600"
+                >
                     Percobaan #{nextAttemptNo}
                 </span>
             </div>
 
-            <div class="mt-3 rounded-md border border-stone-200 bg-stone-50 p-2.5">
+            <div class="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-2.5">
                 <div class="flex items-center justify-between gap-2">
                     <p
                         class="flex items-center gap-1 text-xs font-semibold text-stone-800"
                     >
-                        <MapPin class="size-3.5" />
-                        GPS
+                        <MapPin class="size-3.5 text-[#6F3E1D]" />
+                        Lokasi GPS
                     </p>
                     <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        class="h-11"
+                        class="h-11 cursor-pointer active:scale-95"
                         disabled={refreshingGps || submitting}
                         onclick={refreshGps}
                     >
@@ -1264,14 +1473,8 @@
                     </Button>
                 </div>
 
-                <p
-                    class="mt-1.5 font-mono text-[11px] tabular-nums text-stone-600"
-                >
-                    Jarak {distanceM !== null ? `${Math.round(distanceM)} m` : '-'} · Akurasi {accuracyM !== null ? `${Math.round(accuracyM)} m` : '-'} · Batas {office.radius_m} m
-                </p>
-
                 <div class="mt-2 grid grid-cols-3 gap-1.5 text-center">
-                    <div class="rounded border border-stone-200 bg-white p-1.5">
+                    <div class="rounded-lg border border-stone-200 bg-white p-1.5">
                         <p class="text-[10px] text-stone-500">Jarak</p>
                         <p
                             class="font-mono text-xs font-semibold tabular-nums text-stone-900"
@@ -1281,7 +1484,7 @@
                                 : '-'}
                         </p>
                     </div>
-                    <div class="rounded border border-stone-200 bg-white p-1.5">
+                    <div class="rounded-lg border border-stone-200 bg-white p-1.5">
                         <p class="text-[10px] text-stone-500">Akurasi</p>
                         <p
                             class="font-mono text-xs font-semibold tabular-nums text-stone-900"
@@ -1291,7 +1494,7 @@
                                 : '-'}
                         </p>
                     </div>
-                    <div class="rounded border border-stone-200 bg-white p-1.5">
+                    <div class="rounded-lg border border-stone-200 bg-white p-1.5">
                         <p class="text-[10px] text-stone-500">Radius</p>
                         <p
                             class="font-mono text-xs font-semibold tabular-nums text-stone-900"
@@ -1321,8 +1524,11 @@
                         </span>
                     </p>
                     {#if capturedPhoto !== null}
-                        <span class="text-[11px] font-medium text-green-700">
-                            Siap · {Math.round(capturedPhoto.blob.size / 1024)} KB
+                        <span
+                            class="animate-pop-in inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-green-700"
+                        >
+                            <CircleCheck class="animate-check-pop size-3" />
+                            {Math.round(capturedPhoto.blob.size / 1024)} KB
                         </span>
                     {/if}
                 </div>
@@ -1343,7 +1549,7 @@
 
             {#if isLateNow}
                 <label
-                    class="mt-3 flex items-start gap-2 rounded-md border border-yellow-300 bg-yellow-50 p-2.5 text-[12px] leading-snug text-yellow-900"
+                    class="mt-3 flex items-start gap-2 rounded-xl border border-yellow-300 bg-yellow-50 p-2.5 text-[12px] leading-snug text-yellow-900"
                 >
                     <input
                         type="checkbox"
@@ -1384,7 +1590,7 @@
                     rows="2"
                     maxlength="500"
                     placeholder={notesPlaceholder}
-                    class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm leading-snug text-stone-900 placeholder:text-stone-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    class="mt-1 w-full rounded-xl border border-stone-300 bg-white p-2.5 text-sm leading-snug text-stone-900 placeholder:text-stone-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                 ></textarea>
                 {#if notesReasons.length > 0}
                     <ul
@@ -1399,7 +1605,7 @@
 
             {#if feedback?.type === 'error'}
                 <p
-                    class="mt-3 rounded-md bg-destructive/10 p-2 text-sm text-destructive"
+                    class="animate-nudge-x mt-3 rounded-xl border border-red-200 bg-red-50 p-2.5 text-sm text-red-800"
                     role="alert"
                 >
                     {feedback.message}
@@ -1408,14 +1614,15 @@
 
             <Button
                 type="button"
-                class="mt-3 min-h-12 w-full"
+                class="mt-3 min-h-12 w-full cursor-pointer rounded-xl active:scale-[0.98]"
                 disabled={submitDisabled}
                 onclick={submitAttendance}
             >
                 {submitting ? 'Memproses…' : buttonLabel}
             </Button>
             <p class="mt-1.5 text-center text-[10px] text-stone-500">
-                Waktu mengikuti jam server {timezoneLabel(office.timezone)} · {office.name}
+                Waktu mengikuti jam server {timezoneLabel(office.timezone)},
+                {office.name}
             </p>
         </section>
     {/if}
