@@ -308,10 +308,10 @@
 </script>
 
 <div
-    class="flex min-h-dvh flex-col bg-gradient-to-b from-[#8B5E3C]/10 via-[#F8F7F4] to-[#F8F7F4]"
+    class="flex min-h-dvh flex-col bg-[#F7F7F5]"
 >
     <header
-        class="sticky top-0 z-30 h-13 shrink-0 border-b border-stone-200/80 bg-white/90 backdrop-blur"
+        class="sticky top-0 z-30 h-14 shrink-0 bg-[#F7F7F5]/90 backdrop-blur"
     >
         <div
             class="mx-auto flex h-full w-full max-w-lg items-center justify-between gap-2 px-3"
@@ -320,7 +320,7 @@
                 {#if isHrAdmin}
                     <Link
                         href="/admin/dashboard"
-                        class="-ml-1 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-stone-600 transition hover:bg-[#F5EDE6] hover:text-[#6F3E1D]"
+                        class="-ml-1 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-stone-600 transition hover:bg-[#F0EFEC] hover:text-[#8B5A2B]"
                         aria-label="Kembali ke dashboard HR"
                     >
                         <ArrowLeft class="size-4" />
@@ -333,7 +333,7 @@
                         {office?.name ?? 'Absensi'}
                     </p>
                     <span
-                        class="shrink-0 rounded-md border border-[#8B5E3C]/20 bg-[#F5EDE6] px-1.5 py-0.5 text-[10px] font-medium text-[#6F3E1D]"
+                        class="shrink-0 rounded-md border border-[#8B5A2B]/20 bg-[#F0EFEC] px-1.5 py-0.5 text-[10px] font-medium text-[#8B5A2B]"
                     >
                         {timezoneLabel}
                     </span>
@@ -343,13 +343,13 @@
             <div class="flex items-center gap-1.5">
                 <button
                     type="button"
-                    class="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-stone-600 transition hover:bg-[#F5EDE6] hover:text-[#6F3E1D] active:scale-95"
+                    class="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-stone-600 transition hover:bg-[#F0EFEC] hover:text-[#8B5A2B] active:scale-95"
                     aria-label="Notifikasi"
                     onclick={openNotifications}
                 >
                     <Bell
                         class="size-4 {unreadNotifications > 0
-                            ? 'animate-bell-wiggle text-[#6F3E1D]'
+                            ? 'animate-bell-wiggle text-[#8B5A2B]'
                             : ''}"
                     />
                     {#if unreadNotifications > 0}
@@ -383,7 +383,7 @@
                 </h2>
                 {#if notifications.length > 0}
                     <span
-                        class="rounded-full bg-[#F5EDE6] px-2 py-0.5 text-[11px] font-medium text-[#6F3E1D]"
+                        class="rounded-full bg-[#F0EFEC] px-2 py-0.5 text-[11px] font-medium text-[#8B5A2B]"
                     >
                         {notifications.length} pesan
                     </span>
@@ -407,11 +407,11 @@
                         {#if item.url}
                             <a
                                 href={item.url}
-                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-stone-200 bg-white p-3 text-xs transition hover:border-[#8B5E3C]/40 hover:bg-[#F5EDE6]/30"
+                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-stone-200 bg-white p-3 text-xs transition hover:border-[#8B5A2B]/40 hover:bg-[#F0EFEC]/30"
                             >
                                 {#if !item.read}
                                     <span
-                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-[#6F3E1D]"
+                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-[#8B5A2B]"
                                     ></span>
                                 {/if}
                                 <div class="min-w-0">
@@ -429,7 +429,7 @@
                             >
                                 {#if !item.read}
                                     <span
-                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-[#6F3E1D]"
+                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-[#8B5A2B]"
                                     ></span>
                                 {/if}
                                 <div class="min-w-0">
@@ -457,7 +457,7 @@
             {@const camMeta = permissionStatusMeta(permissions.camera)}
             <div class="pr-8">
                 <p class="flex items-center gap-1.5 text-base font-semibold text-stone-900">
-                    <ShieldCheck class="size-4 text-[#6F3E1D]" />
+                    <ShieldCheck class="size-4 text-[#8B5A2B]" />
                     Izin Lokasi &amp; Kamera
                 </p>
                 <p class="mt-0.5 text-xs leading-snug text-stone-500">
@@ -472,7 +472,7 @@
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#6F3E1D] shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#8B5A2B] shadow-2xs"
                         >
                             <MapPin class="size-4" />
                         </span>
@@ -500,7 +500,7 @@
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#6F3E1D] shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#8B5A2B] shadow-2xs"
                         >
                             <Camera class="size-4" />
                         </span>
@@ -550,7 +550,7 @@
                     onclick={handleGrantPermissions}
                 >
                     {requestingPermissions
-                        ? 'Meminta izin browser…'
+                        ? 'Meminta izin browserÃ¢â‚¬Â¦'
                         : 'Izinkan Lokasi & Kamera'}
                 </Button>
                 {#if !permissionsReady}
@@ -575,7 +575,7 @@
     </main>
 
     <nav
-        class="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200/90 bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+        class="fixed inset-x-0 bottom-0 z-30 rounded-t-3xl bg-[#FFFFFF] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(28_25_23/0.08)]"
         aria-label="Navigasi utama"
     >
         <div class="mx-auto grid h-16 w-full max-w-lg grid-cols-4 px-1.5">
@@ -584,13 +584,13 @@
                 <Link
                     href={item.href}
                     class="flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition active:scale-95 {active
-                        ? 'text-[#6F3E1D]'
+                        ? 'text-[#4E2E17]'
                         : 'text-stone-500 hover:text-stone-800'}"
                     aria-current={active ? 'page' : undefined}
                 >
                     <span
                         class="flex h-7 w-12 items-center justify-center rounded-full transition-colors {active
-                            ? 'bg-[#F5EDE6] text-[#6F3E1D]'
+                            ? 'bg-[#8B5A2B] text-white'
                             : 'bg-transparent'}"
                     >
                         <item.icon class="size-[18px]" />

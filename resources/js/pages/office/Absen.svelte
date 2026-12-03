@@ -627,7 +627,7 @@
 
     const gpsMeta = $derived.by<{ label: string; className: string }>(() => {
         if (gps === null) {
-            return { label: 'Menunggu lokasi GPS…', className: 'text-stone-500' };
+            return { label: 'Menunggu lokasi GPSÃ¢â‚¬Â¦', className: 'text-stone-500' };
         }
 
         if (gps.status === 'PERMISSION_DENIED') {
@@ -645,7 +645,7 @@
         }
 
         if (gps.lat === null || gps.lng === null) {
-            return { label: 'Menunggu lokasi GPS…', className: 'text-stone-500' };
+            return { label: 'Menunggu lokasi GPSÃ¢â‚¬Â¦', className: 'text-stone-500' };
         }
 
         if (isHardBlocked) {
@@ -814,7 +814,7 @@
                 }
 
                 return {
-                    label: 'Mencari sinyal GPS…',
+                    label: 'Mencari sinyal GPSÃ¢â‚¬Â¦',
                     dotClass: 'bg-amber-300 animate-pulse',
                 };
             }
@@ -1116,7 +1116,7 @@
     {/if}
 
     <section
-        class="relative overflow-hidden rounded-2xl border border-[#583015]/80 bg-gradient-to-br from-[#6F3E1D] via-[#65381A] to-[#4E2A12] p-4 text-white shadow-sm"
+        class="relative overflow-hidden rounded-2xl border border-[#4E2E17]/80 bg-gradient-to-br from-[#8B5A2B] via-[#74481F] to-[#4E2E17] p-4 text-white shadow-sm"
     >
         <div
             class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
@@ -1125,7 +1125,7 @@
 
         <div class="relative flex items-start justify-between gap-2">
             <div class="min-w-0">
-                <p class="text-xs font-medium text-[#F5EDE6]/90">
+                <p class="text-xs font-medium text-[#F0EFEC]/90">
                     {dateLabel}
                 </p>
                 <div class="mt-1.5 flex items-baseline gap-2">
@@ -1136,7 +1136,7 @@
                         {liveClockText}
                     </p>
                     <span
-                        class="inline-flex items-center gap-1 text-[11px] font-medium text-[#F5EDE6]/80"
+                        class="inline-flex items-center gap-1 text-[11px] font-medium text-[#F0EFEC]/80"
                     >
                         <span
                             class="size-1.5 rounded-full bg-emerald-400 animate-pulse"
@@ -1156,14 +1156,14 @@
         >
             <div class="flex items-center justify-between gap-2 text-xs">
                 <span class="flex items-center gap-1.5 font-medium text-white">
-                    <Clock class="size-3.5 text-[#F5EDE6]/80" />
+                    <Clock class="size-3.5 text-[#F0EFEC]/80" />
                     {#if shift}
                         Shift {shift.code}
                     {:else}
                         Fleksibel / Libur
                     {/if}
                 </span>
-                <span class="text-[11px] text-[#F5EDE6]/75">
+                <span class="text-[11px] text-[#F0EFEC]/75">
                     Toleransi
                     {shift !== null
                         ? `${shift.grace_period_minutes} mnt`
@@ -1176,7 +1176,7 @@
             {#if shiftProgressPercent !== null}
                 <div class="mt-2.5 flex items-center gap-2.5">
                     <div class="shrink-0">
-                        <p class="text-[10px] text-[#F5EDE6]/65">
+                        <p class="text-[10px] text-[#F0EFEC]/65">
                             {dinasLuar !== null ? 'Mulai Dinas' : 'Masuk'}
                         </p>
                         <p
@@ -1188,18 +1188,18 @@
                     <div class="relative flex-1 py-1">
                         <div class="h-1.5 w-full rounded-full bg-white/15">
                             <div
-                                class="h-full rounded-full bg-[#F5EDE6] transition-all duration-500"
+                                class="h-full rounded-full bg-[#F0EFEC] transition-all duration-500"
                                 style={`width: ${shiftProgressPercent}%`}
                             ></div>
                         </div>
                         <span
-                            class="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#6F3E1D] bg-white shadow-xs transition-all duration-500"
+                            class="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#8B5A2B] bg-white shadow-xs transition-all duration-500"
                             style={`left: ${shiftProgressPercent}%`}
                             aria-hidden="true"
                         ></span>
                     </div>
                     <div class="shrink-0 text-right">
-                        <p class="text-[10px] text-[#F5EDE6]/65">Pulang</p>
+                        <p class="text-[10px] text-[#F0EFEC]/65">Pulang</p>
                         <p
                             class="font-mono text-xs font-semibold tabular-nums text-white"
                         >
@@ -1209,7 +1209,7 @@
                 </div>
             {:else}
                 <div
-                    class="mt-2 flex items-center justify-between text-[11px] text-[#F5EDE6]/80"
+                    class="mt-2 flex items-center justify-between text-[11px] text-[#F0EFEC]/80"
                 >
                     <span>Acuan masuk {formatTime(effectiveStartIso)}</span>
                     <span>Acuan pulang {formatTime(effectiveEndIso)}</span>
@@ -1220,7 +1220,7 @@
                 <div
                     class="mt-2.5 space-y-1.5 border-t border-white/12 pt-2.5 text-white"
                 >
-                    <p class="text-[10px] text-[#F5EDE6]/70">
+                    <p class="text-[10px] text-[#F0EFEC]/70">
                         Catatan hari ini (Percobaan #{activeLog.attempt_no})
                     </p>
                     <div class="rounded-lg bg-white/95 p-2 text-stone-900">
@@ -1306,7 +1306,7 @@
                     <div class="flex flex-wrap items-center gap-1.5">
                         <p class="truncate font-medium text-white">
                             {refreshingGps
-                                ? 'Memperbarui lokasi GPS…'
+                                ? 'Memperbarui lokasi GPSÃ¢â‚¬Â¦'
                                 : gpsConsoleState.label}
                         </p>
                         {#if !refreshingGps && gpsRefreshNotice}
@@ -1327,13 +1327,13 @@
                         {/if}
                     </div>
                     <p
-                        class="font-mono text-[10px] tabular-nums text-[#F5EDE6]/70"
+                        class="font-mono text-[10px] tabular-nums text-[#F0EFEC]/70"
                     >
                         Akurasi {accuracyM !== null
                             ? `${Math.round(accuracyM)} m`
                             : '-'} / Radius {office.radius_m} m
                         {#if lastGpsUpdatedAt !== null}
-                            · Diperbarui {lastGpsUpdatedAt}
+                            Ã‚Â· Diperbarui {lastGpsUpdatedAt}
                         {/if}
                     </p>
                     {#if !refreshingGps && gps?.status === 'PERMISSION_DENIED'}
@@ -1346,7 +1346,7 @@
             </div>
             <button
                 type="button"
-                class="relative flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-white/15 bg-white/10 text-[11px] font-medium text-[#F5EDE6] select-none touch-manipulation transition hover:bg-white/18 active:scale-95 disabled:opacity-60 {holdingGps
+                class="relative flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-white/15 bg-white/10 text-[11px] font-medium text-[#F0EFEC] select-none touch-manipulation transition hover:bg-white/18 active:scale-95 disabled:opacity-60 {holdingGps
                     ? 'ring-2 ring-amber-300/70'
                     : ''} {refreshingGps ? 'px-2.5' : 'min-w-11'}"
                 aria-label="Muat ulang GPS (tahan 3 detik untuk cek izin)"
@@ -1362,7 +1362,7 @@
                     class="size-3.5 {refreshingGps ? 'animate-spin' : ''}"
                 />
                 {#if refreshingGps}
-                    <span>Memuat…</span>
+                    <span>MemuatÃ¢â‚¬Â¦</span>
                 {/if}
                 {#if holdingGps}
                     <span
@@ -1377,7 +1377,7 @@
             <button
                 type="button"
                 class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed {canClockIn
-                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs hover:bg-[#F5EDE6]'
+                    ? 'bg-[#FFFDF9] text-[#4E2E17] shadow-xs hover:bg-[#F0EFEC]'
                     : 'border border-white/15 bg-white/8 text-white/45'}"
                 disabled={!canClockIn}
                 onclick={openAttendance}
@@ -1388,7 +1388,7 @@
             <button
                 type="button"
                 class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed {canClockOut
-                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs hover:bg-[#F5EDE6]'
+                    ? 'bg-[#FFFDF9] text-[#4E2E17] shadow-xs hover:bg-[#F0EFEC]'
                     : 'border border-white/15 bg-white/8 text-white/45'}"
                 disabled={!canClockOut}
                 onclick={openAttendance}
@@ -1590,14 +1590,14 @@
                     {@const dateParts = shortDateParts(log.date)}
                     <div class="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
                         <div
-                            class="w-11 shrink-0 rounded-lg bg-[#F5EDE6]/80 py-1.5 text-center"
+                            class="w-11 shrink-0 rounded-lg bg-[#F0EFEC]/80 py-1.5 text-center"
                         >
                             <p
-                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#6F3E1D]"
+                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#8B5A2B]"
                             >
                                 {dateParts.day}
                             </p>
-                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5E3C]">
+                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5A2B]">
                                 {dateParts.month}
                             </p>
                         </div>
@@ -1647,7 +1647,7 @@
 
         <Link
             href="/attendance/history"
-            class="mt-3 flex min-h-11 items-center justify-center gap-1 rounded-xl border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 transition hover:border-[#8B5E3C]/40 hover:bg-[#F5EDE6]/50 hover:text-[#6F3E1D] active:scale-[0.99]"
+            class="mt-3 flex min-h-11 items-center justify-center gap-1 rounded-xl border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 transition hover:border-[#8B5A2B]/40 hover:bg-[#F0EFEC]/50 hover:text-[#8B5A2B] active:scale-[0.99]"
         >
             <span>Lihat Semua Riwayat</span>
             <ChevronRight class="size-4" />
@@ -1679,7 +1679,7 @@
                     <p
                         class="flex items-center gap-1 text-xs font-semibold text-stone-800"
                     >
-                        <MapPin class="size-3.5 text-[#6F3E1D]" />
+                        <MapPin class="size-3.5 text-[#8B5A2B]" />
                         Lokasi GPS
                     </p>
                     <Button
@@ -1846,7 +1846,7 @@
                 disabled={submitDisabled}
                 onclick={submitAttendance}
             >
-                {submitting ? 'Memproses…' : buttonLabel}
+                {submitting ? 'MemprosesÃ¢â‚¬Â¦' : buttonLabel}
             </Button>
             <p class="mt-1.5 text-center text-[10px] text-stone-500">
                 Waktu mengikuti jam server {timezoneLabel(office.timezone)},

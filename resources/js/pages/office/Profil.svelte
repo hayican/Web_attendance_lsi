@@ -69,7 +69,7 @@
 
     function formatDate(value?: string | null): string {
         if (!value) {
-            return '—';
+            return 'Ã¢â‚¬â€';
         }
 
         const [year, month, day] = value.slice(0, 10).split('-');
@@ -101,7 +101,7 @@
     <div class="mt-2.5">
         <TextLink
             href={toUrl(editSecurity())}
-            class="text-xs font-semibold text-[#6F3E1D]"
+            class="text-xs font-semibold text-[#8B5A2B]"
         >
             Ganti password
         </TextLink>
@@ -133,19 +133,19 @@
             class="overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-xs"
         >
             <div
-                class="h-14 bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C]"
+                class="h-14 bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B]"
                 aria-hidden="true"
             ></div>
             <div class="px-4 pb-4">
                 <div class="flex items-start gap-3">
                     <Avatar
-                        class="-mt-8 size-16 shrink-0 border-2 border-white bg-[#F5EDE6] shadow-xs ring-1 ring-stone-200"
+                        class="-mt-8 size-16 shrink-0 border-2 border-white bg-[#F0EFEC] shadow-xs ring-1 ring-stone-200"
                     >
                         {#if profilePhotoUrl}
                             <AvatarImage src={profilePhotoUrl} alt={user.name} />
                         {/if}
                         <AvatarFallback
-                            class="bg-[#F5EDE6] text-base font-semibold text-[#6F3E1D]"
+                            class="bg-[#F0EFEC] text-base font-semibold text-[#8B5A2B]"
                         >
                             {initials}
                         </AvatarFallback>
@@ -159,10 +159,10 @@
                             <span
                                 class="font-mono text-xs tabular-nums text-stone-500"
                             >
-                                {user.nik ?? '—'}
+                                {user.nik ?? 'Ã¢â‚¬â€'}
                             </span>
                             <span
-                                class="inline-flex rounded-md border border-[#8B5E3C]/25 bg-[#F5EDE6] px-1.5 py-0.5 text-[10px] font-medium text-[#6F3E1D]"
+                                class="inline-flex rounded-md border border-[#8B5A2B]/25 bg-[#F0EFEC] px-1.5 py-0.5 text-[10px] font-medium text-[#8B5A2B]"
                             >
                                 {roleLabel(user.role)}
                             </span>
@@ -176,7 +176,7 @@
                     <div>
                         <dt class="text-stone-500">Cabang</dt>
                         <dd class="mt-0.5 font-medium text-stone-900">
-                            {office?.name ?? '—'}
+                            {office?.name ?? 'Ã¢â‚¬â€'}
                         </dd>
                     </div>
                     <div>
@@ -188,25 +188,25 @@
                     <div>
                         <dt class="text-stone-500">Organisasi</dt>
                         <dd class="mt-0.5 font-medium text-stone-900">
-                            {user.organization ?? '—'}
+                            {user.organization ?? 'Ã¢â‚¬â€'}
                         </dd>
                     </div>
                     <div>
                         <dt class="text-stone-500">Jabatan</dt>
                         <dd class="mt-0.5 font-medium text-stone-900">
-                            {user.job_position ?? '—'}
+                            {user.job_position ?? 'Ã¢â‚¬â€'}
                         </dd>
                     </div>
                     <div>
                         <dt class="text-stone-500">Level</dt>
                         <dd class="mt-0.5 font-medium text-stone-900">
-                            {user.job_level ?? '—'}
+                            {user.job_level ?? 'Ã¢â‚¬â€'}
                         </dd>
                     </div>
                     <div>
                         <dt class="text-stone-500">Status Kepegawaian</dt>
                         <dd class="mt-0.5 font-medium text-stone-900">
-                            {user.employment_status ?? '—'}
+                            {user.employment_status ?? 'Ã¢â‚¬â€'}
                         </dd>
                     </div>
                     <div class="col-span-2">
@@ -242,11 +242,11 @@
             <div class="mt-2 divide-y divide-stone-100">
                 <Link
                     href={toUrl(editSecurity())}
-                    class="flex min-h-12 items-center justify-between gap-2 text-sm text-stone-800 transition hover:text-[#6F3E1D] active:scale-[0.99]"
+                    class="flex min-h-12 items-center justify-between gap-2 text-sm text-stone-800 transition hover:text-[#8B5A2B] active:scale-[0.99]"
                 >
                     <span class="flex items-center gap-2.5">
                         <span
-                            class="flex size-8 items-center justify-center rounded-lg bg-[#F5EDE6] text-[#6F3E1D]"
+                            class="flex size-8 items-center justify-center rounded-lg bg-[#F0EFEC] text-[#8B5A2B]"
                         >
                             <Shield class="size-4" />
                         </span>
@@ -260,11 +260,11 @@
 
                 <Link
                     href={toUrl(editAppearance())}
-                    class="flex min-h-12 items-center justify-between gap-2 text-sm text-stone-800 transition hover:text-[#6F3E1D] active:scale-[0.99]"
+                    class="flex min-h-12 items-center justify-between gap-2 text-sm text-stone-800 transition hover:text-[#8B5A2B] active:scale-[0.99]"
                 >
                     <span class="flex items-center gap-2.5">
                         <span
-                            class="flex size-8 items-center justify-center rounded-lg bg-[#F5EDE6] text-[#6F3E1D]"
+                            class="flex size-8 items-center justify-center rounded-lg bg-[#F0EFEC] text-[#8B5A2B]"
                         >
                             <Palette class="size-4" />
                         </span>

@@ -39,12 +39,6 @@
         attachment_url?: string | null;
         reject_reason?: string | null;
         hr_conflict_warning?: boolean;
-        is_backdate?: boolean;
-        backdate_label?: string | null;
-        backdate_day_status?: string | null;
-        rejected_attendance_warning?: boolean;
-        rejected_attendance_dates?: string[];
-        monthly_limit_warning?: boolean;
         user: {
             id: number;
             nik: string;
@@ -55,10 +49,7 @@
         reviewer?: { id: number; name: string } | null;
     };
 
-    let {
-        requests,
-        todayDate,
-    }: { requests: LeaveItem[]; todayDate: string } = $props();
+    let { requests }: { requests: LeaveItem[] } = $props();
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
@@ -144,14 +135,11 @@
     }
 
     function typeBadgeClass(type: string): string {
-        if (type === 'CUTI') {
-            return `${badgeBase} border-primary/30 bg-accent text-accent-foreground`;
-        }
         if (type === 'DINAS_LUAR') {
             return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700`;
         }
         if (type === 'SAKIT') {
-            return `${badgeBase} border-red-300 bg-red-50 text-red-700`;
+            return `${badgeBase} border-rose-300 bg-rose-50 text-rose-800`;
         }
         return `${badgeBase} border-stone-300 bg-stone-100 text-stone-700`;
     }
@@ -308,7 +296,7 @@
 
 <div class="space-y-4 p-4 text-stone-900 lg:p-5">
     <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C] p-4 text-white shadow-sm"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm"
     >
         <div>
             <h1
@@ -324,7 +312,6 @@
 
             {#if feedback}
                 <div
-                    role="alert"
                     class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
                 >
                     {feedback}
@@ -333,7 +320,7 @@
 
             <div class="grid grid-cols-3 gap-3">
                 <div
-                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs"
+                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs"
                 >
                     <p class="text-xs text-stone-600">Menunggu Persetujuan</p>
                     <p
@@ -343,7 +330,7 @@
                     </p>
                 </div>
                 <div
-                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs"
+                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs"
                 >
                     <p class="text-xs text-stone-600">Disetujui</p>
                     <p
@@ -353,7 +340,7 @@
                     </p>
                 </div>
                 <div
-                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs"
+                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs"
                 >
                     <p class="text-xs text-stone-600">Sebagian Dibatalkan</p>
                     <p
@@ -462,27 +449,8 @@
                                                 {/if}
                                             </p>
                                         {/if}
-                                        {#if req.backdate_label}
-                                            <p class="mt-1 max-w-56 rounded border border-amber-300 bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
-                                                {req.backdate_label}
-                                                {#if req.backdate_day_status}
-                                                    · status hari itu: {req.backdate_day_status}
-                                                {/if}
-                                            </p>
-                                        {/if}
-                                        {#if req.rejected_attendance_warning}
-                                            <p class="mt-1 max-w-56 rounded border border-red-300 bg-red-50 px-1.5 py-1 text-[11px] leading-snug text-red-700">
-                                                Ada absen/kunjungan REJECTED pada tanggal
-                                                {req.rejected_attendance_dates?.join(', ') ?? 'ini'}.
-                                            </p>
-                                        {/if}
-                                        {#if req.status === 'PENDING' && req.monthly_limit_warning}
-                                            <p class="mt-1 max-w-56 rounded border border-amber-300 bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
-                                                CUTI &gt; 2 hari/bulan — konfirmasi override saat approve.
-                                            </p>
-                                        {/if}
                                         {#if req.hr_conflict_warning}
-                                            <p class="mt-1 max-w-56 rounded border border-amber-300 bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
+                                            <p class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
                                                 HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
                                             </p>
                                         {/if}
@@ -505,15 +473,11 @@
                                                 href={req.attachment_url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#6F3E1D] hover:underline"
+                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#8B5A2B] hover:underline"
                                             >
                                                 <FileText class="size-3" />
                                                 Lihat Lampiran
                                             </a>
-                                        {:else if req.type === 'SAKIT'}
-                                            <p class="mt-1 text-[11px] text-stone-500">
-                                                Berkas melewati retensi 12 bulan
-                                            </p>
                                         {/if}
                                     </td>
                                     <td class="px-2.5 py-2">
@@ -614,7 +578,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 cursor-pointer bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 cursor-pointer bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={() =>
                         overrideTarget && approve(overrideTarget.id, true)}
                 >
@@ -717,17 +681,12 @@
                     Pilih tanggal yang ingin dibatalkan:
                 </p>
                 {#each (cancelTarget.days ?? []).filter((d) => d.status === 'APPROVED') as day (day.id)}
-                    {@const isPast = day.leave_date.slice(0, 10) < todayDate}
                     <label
-                        class="flex items-center justify-between rounded border border-stone-200 px-2.5 py-1.5 text-xs hover:bg-stone-50 {isPast
-                            ? 'cursor-not-allowed opacity-50'
-                            : 'cursor-pointer'}"
-                        title={isPast ? 'Tanggal sudah lewat' : undefined}
+                        class="flex cursor-pointer items-center justify-between rounded border border-stone-200 px-2.5 py-1.5 text-xs hover:bg-stone-50"
                     >
                         <span class="flex items-center gap-2 font-mono tabular-nums">
                             <input
                                 type="checkbox"
-                                disabled={isPast}
                                 checked={cancelDayIds.includes(day.id)}
                                 onchange={(e) => {
                                     const checked = (
@@ -771,7 +730,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 cursor-pointer bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 cursor-pointer bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={submitPartialCancel}
                 >
                     Batalkan Tanggal Terpilih

@@ -130,7 +130,7 @@
 
 <div class="space-y-4 p-4 text-stone-900 lg:p-5">
     <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C] p-4 text-white shadow-sm"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm"
     >
         <div>
             <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
@@ -213,7 +213,7 @@
                                 <Button
                                     size="sm"
                                     disabled={savingId !== null || !isDirty(m)}
-                                    class="h-8 cursor-pointer bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                                    class="h-8 cursor-pointer bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                                     onclick={() => saveMapping(m)}
                                 >
                                     <Save class="mr-1 size-3.5" />

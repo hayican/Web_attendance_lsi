@@ -55,8 +55,6 @@
         review_locked: boolean;
         visit_status?: 'IN_PROGRESS' | 'COMPLETED' | 'AUTO_CLOSED' | 'CANCELLED';
         default_out_time?: string | null;
-        retry_deadline?: string | null;
-        retry_remaining_minutes?: number | null;
         dinas_info?: {
             destination_location: string;
             scheduled_start_time: string | null;
@@ -80,8 +78,6 @@
         attendance_status: string;
         verification_status: string;
         source: string;
-        manual_actor?: string | null;
-        manual_reason?: string | null;
         rejected_log_id: number | null;
         rejected_phase: 'clock_in' | 'clock_out' | null;
     };
@@ -438,7 +434,7 @@
             });
 
             if (!res.ok) {
-                const err = (await res.json().catch(() => ({}))) as { message?: string };
+                const err = (await res.json()) as { message?: string };
                 feedback = err.message ?? 'Gagal memproses verifikasi.';
                 return;
             }
@@ -456,19 +452,13 @@
                 (q) =>
                     selectedKeys.includes(itemKey(q)) &&
                     q.bulk_eligible &&
-                    !q.review_locked &&
                     q.user_id !== currentUserId,
             )
             .map((q) => ({ kind: q.kind, id: q.id, phase: q.phase }));
 
         if (items.length === 0) return;
 
-        if (!window.confirm(`Setujui ${items.length} item terpilih sekaligus?`)) {
-            return;
-        }
-
         busy = true;
-        feedback = null;
         try {
             const res = await fetch('/admin/reviews/bulk-approve', {
                 method: 'POST',
@@ -481,20 +471,10 @@
                 body: JSON.stringify({ items }),
             });
 
-            if (!res.ok) {
-                const data = (await res.json().catch(() => ({}))) as {
-                    message?: string;
-                    errors?: Record<string, string[]>;
-                };
-                feedback =
-                    data.errors
-                        ? Object.values(data.errors).flat()[0]
-                        : (data.message ?? 'Gagal menyetujui item terpilih.');
-                return;
+            if (res.ok) {
+                selectedKeys = [];
+                router.reload();
             }
-
-            selectedKeys = [];
-            router.reload();
         } finally {
             busy = false;
         }
@@ -534,7 +514,7 @@
                 ),
             });
 
-            const data = (await res.json().catch(() => ({}))) as { message?: string };
+            const data = (await res.json()) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Input manual gagal.';
                 return;
@@ -547,29 +527,9 @@
         }
     }
 
-    const exportFetchHeaders = {
-        Accept: 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-    };
-
-    function extractExportError(
-        data: { message?: string; errors?: Record<string, string[]> },
-        fallback: string,
-    ): string {
-        if (data.errors) {
-            const first = Object.values(data.errors).flat()[0];
-            if (first) return first;
-        }
-        return data.message ?? fallback;
-    }
-
     async function saveResponse(res: Response) {
         if (!res.ok) {
-            const data = (await res.json().catch(() => ({}))) as {
-                message?: string;
-                errors?: Record<string, string[]>;
-            };
-            feedback = extractExportError(data, 'Unduhan gagal. Coba lagi.');
+            feedback = 'Unduhan gagal. Coba lagi.';
             return;
         }
 
@@ -589,38 +549,18 @@
         if (path.includes('sales-visits') && includeUnverifiedSales) {
             url += '&include_unverified=1';
         }
-
-        busy = true;
-        feedback = null;
-        try {
-            const res = await fetch(url, {
-                credentials: 'same-origin',
-                headers: exportFetchHeaders,
-            });
-
-            if (res.status === 409) {
-                const data = (await res.json().catch(() => ({}))) as { message?: string };
-                exportConfirm = {
-                    url,
-                    message: data.message ?? 'Terdapat data belum terverifikasi. Tetap unduh?',
-                };
+        if (path.includes('talenta-office') || path.includes('sales-visits')) {
+            const check = await fetch(url, { credentials: 'same-origin' });
+            if (check.status === 409) {
+                const data = (await check.json()) as { message: string };
+                exportConfirm = { url, message: data.message };
                 return;
             }
-
-            if (res.status === 422) {
-                const data = (await res.json().catch(() => ({}))) as {
-                    message?: string;
-                    errors?: Record<string, string[]>;
-                };
-                feedback = extractExportError(data, 'Rentang ekspor tidak valid.');
-                return;
-            }
-
             // Reuse this single response: re-requesting the URL would generate the file twice.
-            await saveResponse(res);
-        } finally {
-            busy = false;
+            await saveResponse(check);
+            return;
         }
+        window.location.href = url;
     }
 
     async function confirmExport() {
@@ -630,10 +570,7 @@
         busy = true;
         try {
             await saveResponse(
-                await fetch(targetUrl, {
-                    credentials: 'same-origin',
-                    headers: exportFetchHeaders,
-                }),
+                await fetch(targetUrl, { credentials: 'same-origin' }),
             );
         } finally {
             busy = false;
@@ -664,7 +601,7 @@
                     ...(correctClockOut ? { clock_out_time: correctClockOut } : {}),
                 }),
             });
-            const data = (await res.json().catch(() => ({}))) as { message?: string };
+            const data = (await res.json()) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Koreksi status gagal.';
                 return;
@@ -700,7 +637,7 @@
                     reason: correctVisitReason.trim(),
                 }),
             });
-            const data = (await res.json().catch(() => ({}))) as { message?: string };
+            const data = (await res.json()) as { message?: string };
             if (!res.ok) {
                 feedback = data.message ?? 'Koreksi kunjungan gagal.';
                 return;
@@ -741,14 +678,14 @@
                     </span>
                 {/each}
             </div>
-            <Link href="/admin/master-data" class="text-[11px] font-medium text-[#6F3E1D] underline hover:text-[#583015]">
+            <Link href="/admin/master-data" class="text-[11px] font-medium text-[#8B5A2B] underline hover:text-[#4E2E17]">
                 Kelola Hari Libur
             </Link>
         </div>
     {/if}
 
-    <!-- Header & Export Bar with #8B5E3C accent -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C] p-4 text-white shadow-sm">
+    <!-- Header & Export Bar with #8B5A2B accent -->
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm">
         <div>
             <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
                 Dashboard Kehadiran HR
@@ -760,7 +697,7 @@
                     {#if gpsLoading}
                         Mengambil GPS...
                     {:else if gpsState?.lat !== null && gpsState?.lng !== null && gpsState}
-                        {gpsState.lat.toFixed(5)}, {gpsState.lng.toFixed(5)} (±{Math.round(gpsState.accuracyM ?? 0)}m)
+                        {gpsState.lat.toFixed(5)}, {gpsState.lng.toFixed(5)} (Ã‚Â±{Math.round(gpsState.accuracyM ?? 0)}m)
                     {:else}
                         {gpsState?.message ?? 'GPS belum aktif'}
                     {/if}
@@ -801,8 +738,7 @@
                     </select>
                     <Button
                         size="sm"
-                        disabled={busy}
-                        class="h-8 cursor-pointer bg-[#583015] px-2.5 text-xs text-white hover:bg-[#43230e]"
+                        class="h-8 cursor-pointer bg-[#4E2E17] px-2.5 text-xs text-white hover:bg-[#43230e]"
                         onclick={() => exportFile('/admin/exports/talenta-office')}
                     >
                         <Download class="mr-1 size-3.5" />
@@ -810,7 +746,6 @@
                     </Button>
                     <Button
                         size="sm"
-                        disabled={busy}
                         class="h-8 cursor-pointer border border-white/30 bg-white/15 px-2.5 text-xs text-white hover:bg-white/25"
                         onclick={() => exportFile('/admin/exports/sales-visits')}
                     >
@@ -820,7 +755,6 @@
                     <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy}
                         class="h-8 cursor-pointer border-white/30 bg-white/10 px-2.5 text-xs text-white hover:bg-white/20 hover:text-white"
                         onclick={() => exportFile('/admin/exports/audit')}
                     >
@@ -837,10 +771,10 @@
             <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Link
                     href="/admin/leaves"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <CalendarCheck class="size-4 text-[#6F3E1D]" />
+                        <CalendarCheck class="size-4 text-[#8B5A2B]" />
                         Persetujuan Cuti/Izin
                     </span>
                     <span
@@ -853,10 +787,10 @@
                 </Link>
                 <Link
                     href="/admin/master-data"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <Store class="size-4 text-[#6F3E1D]" />
+                        <Store class="size-4 text-[#8B5A2B]" />
                         Data Master &amp; Toko Baru
                     </span>
                     <span
@@ -869,20 +803,20 @@
                 </Link>
                 <Link
                     href="/admin/talenta-mapping"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <FileCheck class="size-4 text-[#6F3E1D]" />
+                        <FileCheck class="size-4 text-[#8B5A2B]" />
                         Mapping Talenta
                     </span>
                     <Database class="size-3.5 text-stone-400" />
                 </Link>
                 <Link
                     href="/admin/audit-logs"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5E3C]"
+                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
                 >
                     <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <History class="size-4 text-[#6F3E1D]" />
+                        <History class="size-4 text-[#8B5A2B]" />
                         Riwayat Audit
                     </span>
                     <span class="text-[11px] text-stone-500">Terverifikasi</span>
@@ -891,7 +825,6 @@
 
             {#if feedback}
                 <div
-                    role="alert"
                     class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
                 >
                     {feedback}
@@ -900,7 +833,7 @@
 
             <!-- 5 Compact KPI Cards -->
             <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Total Aktif</span>
                         <Users class="size-3.5 text-stone-400" />
@@ -909,7 +842,7 @@
                         {kpi.total}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Hadir</span>
                         <Check class="size-3.5 text-green-700" />
@@ -918,7 +851,7 @@
                         {kpi.hadir}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Terlambat</span>
                         <Clock class="size-3.5 text-yellow-800" />
@@ -927,7 +860,7 @@
                         {kpi.terlambat}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Belum / Alpa</span>
                         <AlertTriangle class="size-3.5 text-red-700" />
@@ -936,12 +869,12 @@
                         {kpi.absen}
                     </p>
                 </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5E3C] bg-white p-3 shadow-xs">
+                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
                     <div class="flex items-center justify-between text-xs text-stone-600">
                         <span>Antrean Review</span>
-                        <ShieldAlert class="size-3.5 text-[#6F3E1D]" />
+                        <ShieldAlert class="size-3.5 text-[#8B5A2B]" />
                     </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-[#6F3E1D]">
+                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-[#8B5A2B]">
                         {kpi.review}
                     </p>
                 </div>
@@ -1002,7 +935,6 @@
                     <option value="CONSTANT_ACCURACY">Akurasi GPS selalu sama</option>
                     <option value="STALE_TIMESTAMP">Data GPS kedaluwarsa</option>
                     <option value="EARLY_LEAVE">Pulang lebih awal</option>
-                    <option value="LATE_PERMISSION">Izin masuk siang</option>
                     <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
                     <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
                     <option value="OFFSITE_DUTY">Dinas luar</option>
@@ -1053,7 +985,7 @@
                                 <div class="flex items-center gap-2.5">
                                     <input
                                         type="checkbox"
-                                        disabled={!item.bulk_eligible || isSelf || item.review_locked}
+                                        disabled={!item.bulk_eligible || isSelf}
                                         checked={selectedKeys.includes(itemKey(item))}
                                         aria-label="Pilih {item.name}"
                                         onchange={(e) => {
@@ -1085,11 +1017,6 @@
                                                     {flagLabel(fl)}
                                                 </span>
                                             {/each}
-                                            {#if item.phase === 'clock_in' && item.retry_remaining_minutes !== null && item.retry_remaining_minutes !== undefined}
-                                                <span class="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-800">
-                                                    Sisa waktu absen ulang: {item.retry_remaining_minutes} menit
-                                                </span>
-                                            {/if}
                                         </div>
                                     </div>
                                 </div>
@@ -1171,17 +1098,9 @@
                                         {row.name}
                                     </span>
                                     {#if row.source === 'MANUAL_HR'}
-                                        <span
-                                            class="{badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700"
-                                            title={`Diinput oleh ${row.manual_actor ?? 'HR'}${row.manual_reason ? ` — ${row.manual_reason}` : ''}`}
-                                        >
-                                            Input Manual HR{row.manual_actor ? ` · ${row.manual_actor}` : ''}
+                                        <span class="{badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700">
+                                            Input Manual HR
                                         </span>
-                                        {#if row.manual_reason}
-                                            <p class="mt-0.5 text-[10px] text-blue-700">
-                                                Alasan: {row.manual_reason}
-                                            </p>
-                                        {/if}
                                     {/if}
                                 </td>
                                 <td class="px-2.5 py-1.5 text-xs text-stone-600">
@@ -1200,14 +1119,6 @@
                                     <span class={statusBadgeClass(row.attendance_status)}>
                                         {row.attendance_status}
                                     </span>
-                                    {#if row.attendance_status.startsWith('Belum Absen (Pending')}
-                                        <Link
-                                            href="/admin/leaves"
-                                            class="ml-1 text-[11px] font-medium text-[#6F3E1D] underline"
-                                        >
-                                            Antrean HR
-                                        </Link>
-                                    {/if}
                                 </td>
                                 <td class="px-2.5 py-1.5">
                                     <div class="flex flex-wrap items-center gap-1.5">
@@ -1282,7 +1193,7 @@
                                     <td class="px-2.5 py-1.5">
                                         <div class="flex flex-wrap items-center gap-1">
                                             <span class={statusBadgeClass(v.verification_status)}>
-                                                {visitStatusLabel(v.visit_status)} · {verificationLabel(v.verification_status)}
+                                                {visitStatusLabel(v.visit_status)} Ã‚Â· {verificationLabel(v.verification_status)}
                                             </span>
                                             {#each v.anomaly_flags as fl (fl)}
                                                 <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
@@ -1371,7 +1282,7 @@
                     />
                     <Button
                         disabled={busy}
-                        class="h-9 bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-9 bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={submitManual}
                     >
                         Simpan Manual
@@ -1467,7 +1378,6 @@
                 <button
                     type="button"
                     aria-label="Tutup modal"
-                    class="cursor-pointer rounded p-1 hover:bg-stone-100"
                     onclick={() => {
                         activeReview = null;
                     }}
@@ -1656,7 +1566,7 @@
                 Ubah Status Jadi Disetujui
             </h3>
             <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono tabular-nums">{correctTarget.nik}</span> {correctTarget.name} ·
+                <span class="font-mono tabular-nums">{correctTarget.nik}</span> {correctTarget.name} Ã‚Â·
                 Fase <span class="font-semibold">{phaseLabel(correctTarget.rejected_phase ?? '')}</span> ({selectedDate})
             </p>
             <div class="mt-3 grid grid-cols-2 gap-2">
@@ -1703,7 +1613,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={submitCorrection}
                 >
                     Simpan Koreksi
@@ -1725,7 +1635,7 @@
                 Ubah Status Kunjungan Jadi Disetujui
             </h3>
             <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name} ·
+                <span class="font-mono tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name} Ã‚Â·
                 {correctVisitTarget.outlet_name} ({selectedDate})
             </p>
             <label class="mt-3 block text-xs font-medium text-stone-700">
@@ -1752,7 +1662,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
@@ -1795,7 +1705,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={confirmExport}
                 >
                     Tetap Export

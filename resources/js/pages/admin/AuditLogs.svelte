@@ -1,14 +1,3 @@
-<script module lang="ts">
-    export const layout = {
-        breadcrumbs: [
-            {
-                title: 'Riwayat Audit',
-                href: '/admin/audit-logs',
-            },
-        ],
-    };
-</script>
-
 <script lang="ts">
     import { page, router } from '@inertiajs/svelte';
     import AppHead from '@/components/AppHead.svelte';
@@ -177,29 +166,27 @@
 
 <AppHead title="Riwayat Audit Sistem" />
 
-<div class="space-y-4 p-4 text-stone-900 lg:p-5">
-    <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C] p-4 text-white shadow-sm"
-    >
-        <div>
-            <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
-                Riwayat Audit Sistem
-            </h1>
-            <p class="text-xs text-stone-200">
-                Catatan terkunci dan diverifikasi otomatis untuk setiap perubahan data dan tindakan HR.
-            </p>
-        </div>
-        <div class="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 font-mono text-xs tabular-nums">
-            {logs.length} catatan · {logs.length - invalidCount - legacyCount} terverifikasi
+<div class="mx-auto flex w-full max-w-7xl flex-col gap-3 p-4 lg:p-5">
+    <div>
+        <h1 class="text-lg font-semibold tracking-tight text-stone-900 md:text-xl">
+            Riwayat Audit Sistem
+        </h1>
+        <p class="mt-0.5 text-[11px] text-stone-500">
+            Catatan terkunci dan diverifikasi otomatis. Setiap perubahan data dan
+            tindakan HR terekam di sini.
+        </p>
+        <p class="mt-1 text-[11px] text-stone-500">
+            Menampilkan {logs.length} catatan terbaru Â·
+            {logs.length - invalidCount - legacyCount} terverifikasi
             {#if legacyCount > 0}
-                · {legacyCount} lama
+                Â· {legacyCount} catatan lama
             {/if}
             {#if invalidCount > 0}
-                <span class="font-semibold text-red-200">
-                    · {invalidCount} tidak valid
+                <span class="font-medium text-red-700">
+                    Â· {invalidCount} tidak valid
                 </span>
             {/if}
-        </div>
+        </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-white p-3 shadow-xs">
@@ -237,7 +224,7 @@
         />
         <Button
             size="sm"
-            class="h-8 bg-[#6F3E1D] px-3 text-xs text-white hover:bg-[#583015]"
+            class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
             onclick={applyFilters}
         >
             Filter
@@ -254,7 +241,7 @@
 
     {#if logs.length === 0}
         <div
-            class="rounded-lg border border-dashed border-stone-300 bg-white p-6 text-center"
+            class="rounded-xl border border-dashed border-stone-300 bg-white p-6 text-center"
         >
             <p class="text-sm font-medium text-stone-700">Belum ada audit log</p>
             <p class="mt-0.5 text-[11px] text-stone-500">
@@ -263,20 +250,20 @@
         </div>
     {:else}
         <div
-            class="overflow-x-auto rounded-lg border border-stone-200 bg-white shadow-xs"
+            class="overflow-x-auto rounded-xl border border-stone-200 bg-white shadow-xs"
         >
             <table class="min-w-full text-[13px]">
                 <thead
-                    class="h-8 bg-stone-100 text-[11px] uppercase tracking-wide text-stone-600"
+                    class="bg-stone-100 text-[11px] uppercase tracking-wide text-stone-500"
                 >
                     <tr>
-                        <th class="px-2.5 text-left font-medium">Waktu</th>
-                        <th class="px-2.5 text-left font-medium">Aktor</th>
-                        <th class="px-2.5 text-left font-medium">Aksi</th>
-                        <th class="px-2.5 text-left font-medium">Entitas</th>
-                        <th class="px-2.5 text-left font-medium">Alasan</th>
-                        <th class="px-2.5 text-left font-medium">Verifikasi</th>
-                        <th class="px-2.5 text-right font-medium"></th>
+                        <th class="px-2.5 py-2 text-left font-medium">Waktu</th>
+                        <th class="px-2.5 py-2 text-left font-medium">Aktor</th>
+                        <th class="px-2.5 py-2 text-left font-medium">Aksi</th>
+                        <th class="px-2.5 py-2 text-left font-medium">Entitas</th>
+                        <th class="px-2.5 py-2 text-left font-medium">Alasan</th>
+                        <th class="px-2.5 py-2 text-left font-medium">Verifikasi</th>
+                        <th class="px-2.5 py-2 text-right font-medium"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -341,7 +328,7 @@
                                             class="mt-0.5 max-w-36 truncate font-mono text-[10px] tabular-nums text-stone-500"
                                             title={log.row_hash}
                                         >
-                                            {log.row_hash.slice(0, 16)}…
+                                            {log.row_hash.slice(0, 16)}â€¦
                                         </p>
                                     {/if}
                                 {/if}
@@ -410,7 +397,7 @@
                                     {#if log.has_hash}
                                         <p class="mt-1 text-[10px] text-stone-500">
                                             Verifikasi baris:
-                                            {log.hash_valid ? 'valid' : 'tidak valid'} ·
+                                            {log.hash_valid ? 'valid' : 'tidak valid'} Â·
                                             Urutan catatan:
                                             {log.chain_valid ? 'valid' : 'tidak valid'}
                                         </p>

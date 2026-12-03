@@ -861,11 +861,9 @@
     );
     const csvOutletRows = $derived(
         csvOutletText
-            .replace(/^\uFEFF/, '')
             .split(/\r?\n/)
             .map((l) => l.trim())
             .filter(Boolean)
-            .filter((line) => !/^code\s*[,;]\s*name/i.test(line))
             .map((line) => {
                 const [
                     code = '',
@@ -983,7 +981,7 @@
 
 <div class="space-y-4 p-4 text-stone-900 lg:p-5">
     <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#6F3E1D] via-[#8B5E3C] to-[#8B5E3C] p-4 text-white shadow-sm"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm"
     >
         <div>
             <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
@@ -1010,12 +1008,12 @@
     {/if}
 
     {#if errorMsg}
-        <div role="alert" class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
             {errorMsg}
         </div>
     {/if}
     {#if successMsg}
-        <div role="status" class="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
+        <div class="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
             {successMsg}
         </div>
     {/if}
@@ -1028,7 +1026,7 @@
             { key: 'offices', label: `Kantor (${offices.length})` },
             {
                 key: 'outlets',
-                label: `Outlet & NOO (${outlets.length})${pendingNooCount ? ` • ${pendingNooCount} NOO` : ''}`,
+                label: `Outlet & NOO (${outlets.length})${pendingNooCount ? ` Ã¢â‚¬Â¢ ${pendingNooCount} NOO` : ''}`,
             },
             { key: 'categories', label: `Kategori Aktivitas (${categories.length})` },
             { key: 'holidays', label: `Hari Libur (${holidays.length})` },
@@ -1037,8 +1035,8 @@
                 type="button"
                 class={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition ${
                     activeTab === tab.key
-                        ? 'bg-[#6F3E1D] text-white'
-                        : 'text-stone-700 hover:bg-[#F5EDE6] hover:text-[#6F3E1D]'
+                        ? 'bg-[#8B5A2B] text-white'
+                        : 'text-stone-700 hover:bg-[#F0EFEC] hover:text-[#8B5A2B]'
                 }`}
                 onclick={() => {
                     activeTab = tab.key as TabKey;
@@ -1092,7 +1090,7 @@
                     </Button>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={openCreateUser}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Karyawan
@@ -1116,13 +1114,6 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-stone-200">
-                        {#if filteredUsers.length === 0}
-                            <tr>
-                                <td colspan="9" class="p-4 text-center text-xs text-stone-500">
-                                    Tidak ada karyawan yang sesuai filter.
-                                </td>
-                            </tr>
-                        {:else}
                         {#each filteredUsers as u (u.id)}
                             {@const isSelf = u.id === currentUserId}
                             <tr class="hover:bg-stone-50">
@@ -1137,7 +1128,7 @@
                                         {/if}
                                         <div>
                                             <p class="font-medium text-stone-900">
-                                                <span class="font-mono tabular-nums">{u.nik}</span> • {u.name}
+                                                <span class="font-mono tabular-nums">{u.nik}</span> Ã¢â‚¬Â¢ {u.name}
                                                 {#if isSelf}
                                                     <span class={`${badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700`}>
                                                         Akun Anda
@@ -1230,7 +1221,6 @@
                                 </td>
                             </tr>
                         {/each}
-                        {/if}
                     </tbody>
                 </table>
             </div>
@@ -1250,7 +1240,7 @@
                     </div>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={() => openPatternModal(null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Pola
@@ -1329,7 +1319,7 @@
                     <h2 class="text-sm font-semibold">Master Jam Shift</h2>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={() => openShiftModal(null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Shift
@@ -1354,7 +1344,7 @@
                                     <td class="px-2.5 py-2 font-mono font-semibold tabular-nums">{s.code}</td>
                                     <td class="px-2.5 py-2">{s.name}</td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
-                                        {s.start_time.slice(0, 5)} – {s.end_time.slice(0, 5)}
+                                        {s.start_time.slice(0, 5)} Ã¢â‚¬â€œ {s.end_time.slice(0, 5)}
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{s.grace_period_minutes} mnt</td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{s.auto_close_hours} jam</td>
@@ -1408,7 +1398,7 @@
                 <h2 class="text-sm font-semibold">Lokasi Kantor Cabang</h2>
                 <Button
                     size="sm"
-                    class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                    class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                     onclick={() => openLocationModal('OFFICE', null)}
                 >
                     <Plus class="mr-1 size-3.5" /> Tambah Kantor
@@ -1436,7 +1426,7 @@
                                     <p class="text-[11px] text-stone-500">{loc.address}</p>
                                 </td>
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
-                                    {loc.latitude}, {loc.longitude} • R: {loc.radius_m}m
+                                    {loc.latitude}, {loc.longitude} Ã¢â‚¬Â¢ R: {loc.radius_m}m
                                 </td>
                                 <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{loc.work_days?.join(',')}</td>
@@ -1513,7 +1503,7 @@
                     </Button>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={() => openLocationModal('OUTLET', null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Outlet
@@ -1554,7 +1544,7 @@
                                         {/if}
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
-                                        {loc.latitude}, {loc.longitude} • R: {loc.radius_m}m
+                                        {loc.latitude}, {loc.longitude} Ã¢â‚¬Â¢ R: {loc.radius_m}m
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
                                     <td class="px-2.5 py-2">
@@ -1565,7 +1555,7 @@
                                             {#if loc.status === 'PENDING_VERIFICATION'}
                                                 <Button
                                                     size="sm"
-                                                    class="h-7 cursor-pointer bg-[#6F3E1D] px-2 text-[11px] text-white hover:bg-[#583015]"
+                                                    class="h-7 cursor-pointer bg-[#8B5A2B] px-2 text-[11px] text-white hover:bg-[#4E2E17]"
                                                     onclick={() => openNooModal(loc)}
                                                 >
                                                     <ShieldCheck class="mr-1 size-3" /> Verifikasi NOO
@@ -1614,7 +1604,7 @@
                 <h2 class="text-sm font-semibold">Kategori Aktivitas Sales</h2>
                 <Button
                     size="sm"
-                    class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                    class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                     onclick={() => openCatModal(null)}
                 >
                     <Plus class="mr-1 size-3.5" /> Tambah Kategori
@@ -1702,7 +1692,7 @@
                     </select>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#6F3E1D] text-xs text-white hover:bg-[#583015]"
+                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
                         onclick={() => openHolidayModal(null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Hari Libur
@@ -1777,14 +1767,7 @@
                 <h3 class="text-sm font-semibold">
                     {editingUser ? `Edit Karyawan (${editingUser.nik})` : 'Tambah Karyawan Baru'}
                 </h3>
-                <button
-                    type="button"
-                    aria-label="Tutup"
-                    class="cursor-pointer rounded p-1 hover:bg-stone-100"
-                    onclick={() => (userModalOpen = false)}
-                >
-                    <X class="size-4 text-stone-500" />
-                </button>
+                <button type="button" onclick={() => (userModalOpen = false)}><X class="size-4" /></button>
             </div>
             {#if isSelfEdit}
                 <p class="mb-3 rounded border border-yellow-300 bg-yellow-50 p-2 text-xs text-yellow-800">
@@ -1895,7 +1878,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
                     onclick={submitUser}
                 >
                     Simpan
@@ -1922,7 +1905,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!resetTarget) return;
                         const ok = await sendJson(
@@ -1986,7 +1969,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!balanceTarget) return;
                         const ok = await sendJson(
@@ -2039,12 +2022,12 @@
                                             type="button"
                                             class={`cursor-pointer rounded border px-2 py-1 font-mono text-[11px] tabular-nums transition ${
                                                 ovReplacementDate === origin.source_date
-                                                    ? 'border-[#6F3E1D] bg-[#6F3E1D] text-white'
-                                                    : 'border-stone-300 bg-white text-stone-800 hover:border-[#6F3E1D]'
+                                                    ? 'border-[#8B5A2B] bg-[#8B5A2B] text-white'
+                                                    : 'border-stone-300 bg-white text-stone-800 hover:border-[#8B5A2B]'
                                             }`}
                                             onclick={() => (ovReplacementDate = origin.source_date)}
                                         >
-                                            {origin.source_date} (≤ {origin.deadline_date})
+                                            {origin.source_date} (Ã¢â€°Â¤ {origin.deadline_date})
                                         </button>
                                     {/each}
                                 </div>
@@ -2077,7 +2060,7 @@
                                     <p class="font-mono text-[11px] font-medium text-stone-900 tabular-nums">
                                         {item.work_date}
                                         <span class="font-normal text-stone-500">
-                                            ← {item.compensation_source_date}
+                                            Ã¢â€ Â {item.compensation_source_date}
                                         </span>
                                     </p>
                                     {#if item.notes}
@@ -2111,7 +2094,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!overrideTarget) return;
                         const ok = await sendJson(
@@ -2152,7 +2135,7 @@
                     </label>
                     <input type="file" accept=".csv,text/csv" onchange={(e) => readCsvFile(e, (t) => (csvBalanceText = t))} />
                     <a
-                        class="ml-auto font-medium text-[#6F3E1D] underline"
+                        class="ml-auto font-medium text-[#8B5A2B] underline"
                         href="data:text/csv;charset=utf-8,nik%2Cyear%2Cadjustment_days%2Cnotes%0AOFF001%2C2026%2C2%2CSaldo%20awal%0ASLS001%2C2026%2C-1.5%2CKoreksi"
                         download="template-saldo-cuti.csv"
                     >
@@ -2212,7 +2195,7 @@
                 <Button
                     size="sm"
                     disabled={busy || csvBalanceRows.length === 0 || csvBalanceRows.some((r) => r.hasError)}
-                    class="bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
                     onclick={async () => {
                         const ok = await sendJson(
                             '/admin/users/leave-balances/import',
@@ -2271,7 +2254,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (shiftModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#6F3E1D] text-white hover:bg-[#583015]" onclick={submitShift}>
+                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitShift}>
                     Simpan
                 </Button>
             </div>
@@ -2305,7 +2288,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (patternModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#6F3E1D] text-white hover:bg-[#583015]" onclick={submitPattern}>
+                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitPattern}>
                     Simpan Pola
                 </Button>
             </div>
@@ -2380,7 +2363,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (locModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#6F3E1D] text-white hover:bg-[#583015]" onclick={submitLocation}>
+                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitLocation}>
                     Simpan
                 </Button>
             </div>
@@ -2470,7 +2453,7 @@
                 <Button
                     size="sm"
                     disabled={busy || csvOutletRows.length === 0 || csvOutletRows.some((r) => r.unsafe)}
-                    class="bg-[#6F3E1D] text-white hover:bg-[#583015]"
+                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
                     onclick={async () => {
                         const ok = await sendJson(
                             '/admin/locations/outlets/import',
@@ -2505,7 +2488,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (catModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#6F3E1D] text-white hover:bg-[#583015]" onclick={submitCategory}>
+                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitCategory}>
                     Simpan
                 </Button>
             </div>
@@ -2528,9 +2511,9 @@
                 <label class="block">
                     <span class="mb-1 block font-medium">Tipe Libur</span>
                     <select bind:value={hType} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
-                        <option value="NATIONAL">Nasional</option>
-                        <option value="LOCAL">Lokal (Cabang Tertentu)</option>
-                        <option value="COLLECTIVE_LEAVE">Cuti Bersama</option>
+                        <option value="NATIONAL">NATIONAL (Nasional)</option>
+                        <option value="LOCAL">LOCAL (Cabang Tertentu)</option>
+                        <option value="COLLECTIVE_LEAVE">COLLECTIVE_LEAVE (Cuti Bersama)</option>
                     </select>
                 </label>
                 {#if hType === 'LOCAL'}
@@ -2550,7 +2533,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (holidayModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#6F3E1D] text-white hover:bg-[#583015]" onclick={submitHoliday}>
+                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitHoliday}>
                     Simpan
                 </Button>
             </div>
