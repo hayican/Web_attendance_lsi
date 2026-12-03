@@ -170,6 +170,17 @@
         return year && month && day ? `${day}-${month}-${year}` : value;
     }
 
+    function shortDateParts(value: string): { day: string; month: string } {
+        const dateOnly = value.slice(0, 10);
+        const [, , day = '--'] = dateOnly.split('-');
+        const monthText = new Intl.DateTimeFormat('id-ID', {
+            timeZone: office.timezone,
+            month: 'short',
+        }).format(new Date(`${dateOnly}T12:00:00Z`));
+
+        return { day, month: monthText };
+    }
+
     function monthLabel(value: string): string {
         return new Intl.DateTimeFormat('id-ID', {
             month: 'long',
@@ -190,6 +201,38 @@
     const salesItems = $derived(
         mode === 'sales' ? (items as SalesHistoryItem[]) : [],
     );
+
+    const summaryStats = $derived.by(() => {
+        if (mode === 'office') {
+            const approved = officeItems.filter(
+                (i) =>
+                    i.clock_in_status === 'AUTO_APPROVED' ||
+                    i.clock_in_status === 'APPROVED',
+            ).length;
+            const attention = officeItems.filter(
+                (i) =>
+                    i.clock_in_status === 'PENDING_REVIEW' ||
+                    i.clock_in_status === 'REJECTED' ||
+                    i.clock_out_status === 'PENDING_REVIEW' ||
+                    i.clock_out_status === 'REJECTED',
+            ).length;
+
+            return { total: officeItems.length, approved, attention };
+        }
+
+        const approved = salesItems.filter(
+            (i) =>
+                i.verification_status === 'AUTO_APPROVED' ||
+                i.verification_status === 'APPROVED',
+        ).length;
+        const attention = salesItems.filter(
+            (i) =>
+                i.verification_status === 'PENDING_REVIEW' ||
+                i.verification_status === 'REJECTED',
+        ).length;
+
+        return { total: salesItems.length, approved, attention };
+    });
 
     function applyRange(nextRange: 'month' | '30d') {
         router.get(
@@ -256,61 +299,112 @@
 <AppHead title="Riwayat Absensi" />
 
 <div
-    class="mx-auto flex w-full flex-col gap-3 {isHrAdmin
+    class="mx-auto flex w-full flex-col gap-3.5 {isHrAdmin
         ? 'max-w-3xl p-4'
         : ''}"
 >
-    <div>
-        <h1 class="text-lg font-semibold tracking-tight text-stone-900">
-            Riwayat {mode === 'sales' ? 'Kunjungan Sales' : 'Absensi'}
-        </h1>
-        <p class="mt-0.5 text-[11px] text-stone-500">
-            Menampilkan riwayat milik akun Anda.
-        </p>
-    </div>
+    <section
+        class="relative overflow-hidden rounded-2xl border border-[#583015]/80 bg-gradient-to-br from-[#6F3E1D] via-[#65381A] to-[#4E2A12] p-4 text-white shadow-sm"
+    >
+        <div
+            class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
+            aria-hidden="true"
+        ></div>
 
-    <section class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs">
-        <div class="grid grid-cols-2 gap-2">
-            <Button
+        <div class="relative flex items-start justify-between gap-2">
+            <div>
+                <h1 class="text-base font-semibold tracking-tight text-white">
+                    Riwayat {mode === 'sales' ? 'Kunjungan Sales' : 'Absensi'}
+                </h1>
+                <p class="mt-0.5 text-[11px] text-[#F5EDE6]/80">
+                    {range === 'month'
+                        ? monthLabel(month)
+                        : `30 hari terakhir sampai ${formatDate(todayDate)}`}
+                </p>
+            </div>
+            <span
+                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#F5EDE6]"
+            >
+                {summaryStats.total} catatan
+            </span>
+        </div>
+
+        <div
+            class="relative mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-white/12 bg-black/15 p-2 text-center"
+        >
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Total</p>
+                <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-white">
+                    {summaryStats.total}
+                </p>
+            </div>
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Disetujui</p>
+                <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-emerald-200">
+                    {summaryStats.approved}
+                </p>
+            </div>
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Perlu Cek</p>
+                <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber-200">
+                    {summaryStats.attention}
+                </p>
+            </div>
+        </div>
+
+        <div
+            class="relative mt-3 grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1"
+            role="tablist"
+            aria-label="Rentang riwayat"
+        >
+            <button
                 type="button"
-                variant={range === '30d' ? 'default' : 'outline'}
-                class="min-h-11"
+                role="tab"
+                aria-selected={range === '30d'}
+                class="min-h-11 cursor-pointer rounded-lg text-xs font-semibold transition active:scale-[0.98] {range ===
+                '30d'
+                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs'
+                    : 'text-[#F5EDE6]/80 hover:text-white'}"
                 onclick={() => applyRange('30d')}
             >
                 30 Hari Terakhir
-            </Button>
-            <Button
+            </button>
+            <button
                 type="button"
-                variant={range === 'month' ? 'default' : 'outline'}
-                class="min-h-11"
+                role="tab"
+                aria-selected={range === 'month'}
+                class="min-h-11 cursor-pointer rounded-lg text-xs font-semibold transition active:scale-[0.98] {range ===
+                'month'
+                    ? 'bg-[#FFFDF9] text-[#583015] shadow-xs'
+                    : 'text-[#F5EDE6]/80 hover:text-white'}"
                 onclick={() => applyRange('month')}
             >
                 Per Bulan
-            </Button>
+            </button>
         </div>
 
         {#if range === 'month'}
             <div
-                class="mt-2 flex items-center justify-between gap-2 rounded-md border border-stone-200 bg-stone-50 p-1"
+                class="relative mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/8 p-1"
             >
                 <Button
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="min-h-11 min-w-11"
+                    class="min-h-11 min-w-11 cursor-pointer text-white hover:bg-white/15 hover:text-white active:scale-95"
                     aria-label="Bulan sebelumnya"
                     onclick={() => shiftMonth(-1)}
                 >
                     <ChevronLeft class="size-4" />
                 </Button>
-                <span class="text-xs font-semibold text-stone-800">
+                <span class="text-xs font-semibold text-white">
                     {monthLabel(month)}
                 </span>
                 <Button
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="min-h-11 min-w-11"
+                    class="min-h-11 min-w-11 cursor-pointer text-white hover:bg-white/15 hover:text-white active:scale-95 disabled:opacity-40"
                     disabled={!canGoNextMonth}
                     aria-label="Bulan berikutnya"
                     onclick={() => shiftMonth(1)}
@@ -318,15 +412,7 @@
                     <ChevronRight class="size-4" />
                 </Button>
             </div>
-        {:else}
-            <p class="mt-2 text-center text-[11px] text-stone-500">
-                30 hari terakhir sampai {formatDate(todayDate)}
-            </p>
         {/if}
-
-        <p class="mt-2 text-[11px] text-stone-500">
-            {items.length} catatan pada periode ini.
-        </p>
     </section>
 
     {#if items.length === 0}
@@ -345,19 +431,32 @@
         {#each officeItems as item (item.id)}
             {@const clockInMeta = verificationMeta(item.clock_in_status)}
             {@const clockOutMeta = verificationMeta(item.clock_out_status)}
+            {@const dateParts = shortDateParts(item.date)}
             <article
-                class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
+                class="animate-pop-in rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs"
             >
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <p
-                            class="text-[11px] font-medium uppercase tracking-wide text-stone-500"
+                <div class="flex items-start justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5">
+                        <div
+                            class="w-11 shrink-0 rounded-lg bg-[#F5EDE6]/85 py-1.5 text-center"
                         >
-                            {formatDate(item.date)}
-                        </p>
-                        <p class="mt-0.5 text-sm font-semibold text-stone-900">
-                            Shift {item.shift} · Percobaan #{item.attempt_no}
-                        </p>
+                            <p
+                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#6F3E1D]"
+                            >
+                                {dateParts.day}
+                            </p>
+                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5E3C]">
+                                {dateParts.month}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-sm font-semibold text-stone-900">
+                                Shift {item.shift}
+                            </p>
+                            <p class="font-mono text-[11px] tabular-nums text-stone-500">
+                                {formatDate(item.date)} (Percobaan #{item.attempt_no})
+                            </p>
+                        </div>
                     </div>
                     {#if item.source === 'MANUAL_HR'}
                         <span class={`${badgeBase} ${toneInfo}`}>
@@ -366,12 +465,12 @@
                     {/if}
                 </div>
 
-                <div class="mt-2 grid grid-cols-2 gap-2">
+                <div class="mt-2.5 grid grid-cols-2 gap-2">
                     <div
-                        class="rounded-md border border-stone-200 bg-stone-50 p-2"
+                        class="rounded-xl border border-stone-200/80 bg-[#F8F7F4] p-2.5"
                     >
-                        <p class="text-[10px] text-stone-500">Masuk</p>
-                        <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                        <p class="text-[10px] font-medium text-stone-500">Masuk</p>
+                        <div class="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
                                 class="font-mono text-sm font-semibold tabular-nums text-stone-900"
                             >
@@ -383,10 +482,10 @@
                         </div>
                     </div>
                     <div
-                        class="rounded-md border border-stone-200 bg-stone-50 p-2"
+                        class="rounded-xl border border-stone-200/80 bg-[#F8F7F4] p-2.5"
                     >
-                        <p class="text-[10px] text-stone-500">Pulang</p>
-                        <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                        <p class="text-[10px] font-medium text-stone-500">Pulang</p>
+                        <div class="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
                                 class="font-mono text-sm font-semibold tabular-nums text-stone-900"
                             >

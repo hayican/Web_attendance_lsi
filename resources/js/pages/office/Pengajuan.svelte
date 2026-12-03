@@ -545,24 +545,26 @@
     {#if pageFeedback}
         <div
             role={pageFeedback.type === 'error' ? 'alert' : 'status'}
-            class="rounded-lg border p-3 text-[13px] {pageFeedback.type === 'error'
-                ? 'border-red-300 bg-red-50 text-red-800'
-                : 'border-green-300 bg-green-50 text-green-800'}"
+            class="rounded-xl border p-3 text-[13px] {pageFeedback.type === 'error'
+                ? 'animate-nudge-x border-red-300 bg-red-50 text-red-800'
+                : 'animate-pop-in border-green-300 bg-green-50 text-green-800'}"
         >
-            <p class="flex items-start gap-1.5">
+            <p class="flex items-start gap-2">
                 {#if pageFeedback.type === 'error'}
                     <AlertTriangle class="mt-0.5 size-4 shrink-0" />
                 {:else}
-                    <CircleCheck class="mt-0.5 size-4 shrink-0" />
+                    <CircleCheck
+                        class="animate-check-pop mt-0.5 size-4 shrink-0 text-green-700"
+                    />
                 {/if}
-                <span>{pageFeedback.message}</span>
+                <span class="font-medium">{pageFeedback.message}</span>
             </p>
         </div>
     {/if}
 
     {#if serverWarnings.length > 0}
         <div
-            class="rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-[12px] leading-snug text-yellow-900"
+            class="animate-pop-in rounded-xl border border-yellow-300 bg-yellow-50 p-3 text-[12px] leading-snug text-yellow-900"
         >
             <p class="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle class="size-4 shrink-0" />
@@ -576,26 +578,33 @@
         </div>
     {/if}
 
-    <section class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs">
-        <div class="flex items-start justify-between gap-2">
+    <section
+        class="relative overflow-hidden rounded-2xl border border-[#583015]/80 bg-gradient-to-br from-[#6F3E1D] via-[#65381A] to-[#4E2A12] p-4 text-white shadow-sm"
+    >
+        <div
+            class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
+            aria-hidden="true"
+        ></div>
+
+        <div class="relative flex items-start justify-between gap-2">
             <div>
-                <p
-                    class="text-[11px] font-medium uppercase tracking-wide text-stone-500"
-                >
+                <p class="text-xs font-medium text-[#F5EDE6]/85">
                     Saldo Cuti Tahunan {balance.year}
                 </p>
                 <p
-                    class="mt-0.5 font-mono text-2xl font-bold tabular-nums {balance.available_balance <
+                    class="mt-1 font-mono text-3xl leading-none font-bold tabular-nums {balance.available_balance <
                     0
-                        ? 'text-red-600'
-                        : 'text-stone-900'}"
+                        ? 'text-red-200'
+                        : 'text-white'}"
                 >
                     {formatDays(balance.available_balance)}
-                    <span class="text-sm font-medium text-stone-500">hari</span>
+                    <span class="text-sm font-medium text-[#F5EDE6]/80">hari</span>
                 </p>
             </div>
             <span
-                class={`${badgeBase} ${balance.eligible_for_annual_leave ? toneSuccess : toneNeutral}`}
+                class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap {balance.eligible_for_annual_leave
+                    ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
+                    : 'border-white/20 bg-white/10 text-[#F5EDE6]'}"
             >
                 {balance.eligible_for_annual_leave
                     ? 'Cuti aktif'
@@ -603,73 +612,79 @@
             </span>
         </div>
 
-        <div class="mt-3 grid grid-cols-4 gap-1.5 text-center">
-            <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
-                <p class="text-[10px] text-stone-500">Jatah</p>
-                <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
+        <div
+            class="relative mt-3.5 grid grid-cols-4 gap-1.5 rounded-xl border border-white/12 bg-black/15 p-2 text-center"
+        >
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Jatah</p>
+                <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
                     {formatDays(balance.base_quota)}
                 </p>
             </div>
-            <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
-                <p class="text-[10px] text-stone-500">Terpakai</p>
-                <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Terpakai</p>
+                <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
                     {formatDays(
                         balance.used_days +
                             balance.collective_leave_deduction,
                     )}
                 </p>
             </div>
-            <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
-                <p class="text-[10px] text-stone-500">Menunggu</p>
-                <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Menunggu</p>
+                <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
                     {formatDays(balance.pending_days)}
                 </p>
             </div>
-            <div class="rounded-md border border-stone-200 bg-stone-50 px-1 py-1.5">
-                <p class="text-[10px] text-stone-500">Sisa</p>
+            <div>
+                <p class="text-[10px] text-[#F5EDE6]/70">Sisa</p>
                 <p
-                    class="font-mono text-sm font-semibold tabular-nums {balance.available_balance <
+                    class="mt-0.5 font-mono text-sm font-semibold tabular-nums {balance.available_balance <
                     0
-                        ? 'text-red-600'
-                        : 'text-stone-900'}"
+                        ? 'text-red-200'
+                        : 'text-white'}"
                 >
                     {formatDays(balance.available_balance)}
                 </p>
             </div>
         </div>
 
-        <p class="mt-2 text-[11px] leading-snug text-stone-500">
-            Prorata -{formatDays(balance.prorated_deduction)} · Cuti bersama
-            -{formatDays(balance.collective_leave_deduction)}
-            {#if balance.adjustment_days !== 0}
-                · Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
+        <p class="relative mt-2.5 text-[11px] leading-snug text-[#F5EDE6]/80">
+            Prorata -{formatDays(balance.prorated_deduction)}, Cuti bersama
+            -{formatDays(balance.collective_leave_deduction)}{#if balance.adjustment_days !== 0},
+                Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
                     balance.adjustment_days,
-                )}
-            {/if}
+                )}{/if}
         </p>
 
         {#if !balance.eligible_for_annual_leave}
-            <p class="mt-1 text-[11px] leading-snug text-stone-600">
+            <p class="relative mt-1 text-[11px] leading-snug text-[#F5EDE6]/90">
                 {canSubmitDinasLuar
                     ? 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin, Sakit, dan Dinas Luar.'
                     : 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.'}
             </p>
         {:else if calendar.min_start_dates.CUTI === null}
-            <p class="mt-1 text-[11px] leading-snug text-yellow-800">
+            <p class="relative mt-1 text-[11px] leading-snug text-amber-200">
                 Jadwal 3 bulan ke depan belum terbit, jadi Cuti Tahunan belum
                 bisa diajukan.
             </p>
         {/if}
-    </section>
 
-    {#if !desktop}
-        <Button type="button" class="min-h-12 w-full" onclick={openForm}>
-            <Plus class="size-4" />
-            {canSubmitDinasLuar
-                ? 'Ajukan Cuti / Izin / Sakit / Dinas'
-                : 'Ajukan Cuti / Izin / Sakit'}
-        </Button>
-    {/if}
+        {#if !desktop}
+            <button
+                type="button"
+                class="relative mt-3.5 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#FFFDF9] px-3 text-sm font-semibold text-[#583015] shadow-xs transition hover:bg-[#F5EDE6] active:scale-[0.98]"
+                onclick={openForm}
+            >
+                <Plus class="size-4" />
+                <span>
+                    {canSubmitDinasLuar
+                        ? 'Buat Pengajuan Baru'
+                        : 'Ajukan Cuti / Izin / Sakit'}
+                </span>
+            </button>
+        {/if}
+    </section>
 
     <div
         class={desktop
@@ -1086,13 +1101,13 @@
         {#if formError}
             <p
                 role="alert"
-                class="mt-3 rounded-md border border-red-300 bg-red-50 p-2.5 text-[12px] leading-snug text-red-800"
+                class="animate-nudge-x mt-3 rounded-xl border border-red-300 bg-red-50 p-2.5 text-[12px] leading-snug text-red-800"
             >
                 {formError}
             </p>
         {/if}
 
-        <p class="mt-3 rounded-md bg-stone-100 p-2.5 text-[10px] leading-snug text-stone-600">
+        <p class="mt-3 rounded-xl bg-stone-100 p-2.5 text-[10px] leading-snug text-stone-600">
             {#if calendar.requires_published_schedule}
                 Pilih tanggal sesuai jadwal 3 bulan yang sudah terbit. Hari
                 libur tidak dihitung.
@@ -1103,7 +1118,7 @@
 
         <Button
             type="button"
-            class="mt-3 min-h-12 w-full"
+            class="mt-3 min-h-12 w-full cursor-pointer rounded-xl active:scale-[0.98]"
             disabled={!canSubmit}
             onclick={submitLeave}
         >
