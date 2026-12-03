@@ -76,4 +76,4 @@ jobs:
         run: composer ci:check
 
       - name: Run MySQL Test Suite
-        run: php artisan test --configuration=phpunit.mysql.xml
+        run: ./vendor/bin/pest -c phpunit.mysql.xml

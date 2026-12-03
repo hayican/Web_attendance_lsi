@@ -692,3 +692,169 @@ test('office roles require a shift pattern and moving to sales drops manual over
         ->where('source', ScheduleSource::MANUAL_OVERRIDE)
         ->exists())->toBeFalse();
 });
+
+test('schedule override and historical balance import enforce PRD v10 guards', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $officeEmployee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => null,
+    ]);
+    $sales = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_SALES,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => null,
+    ]);
+    $shift = Shift::query()->create([
+        'code' => 'OVR',
+        'name' => 'Override Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson("/admin/users/{$officeEmployee->id}/schedule-override", [
+            'work_date' => '2026-11-24',
+            'is_day_off' => false,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('shift_id');
+
+    $this->actingAs($hr)
+        ->postJson("/admin/users/{$officeEmployee->id}/schedule-override", [
+            'work_date' => '2026-11-24',
+            'is_day_off' => false,
+            'shift_id' => $shift->id,
+        ])
+        ->assertOk();
+
+    $this->actingAs($hr)
+        ->postJson("/admin/users/{$sales->id}/schedule-override", [
+            'work_date' => '2026-11-24',
+            'is_day_off' => false,
+            'shift_id' => $shift->id,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('shift_id');
+
+    $historical = User::factory()->create([
+        'nik' => 'HIST01',
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-06-01',
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/users/leave-balances/import', [
+            'rows' => [[
+                'nik' => $historical->nik,
+                'year' => 2024,
+                'adjustment_days' => 1.0,
+            ]],
+        ])
+        ->assertUnprocessable();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('changing office location recalculates affected leave request days', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $oldOffice = Location::factory()->create([
+        'type' => LocationType::OFFICE,
+        'timezone' => 'Asia/Jakarta',
+        'work_days' => [1, 2, 3, 4, 5],
+    ]);
+    $newOffice = Location::factory()->create([
+        'type' => LocationType::OFFICE,
+        'timezone' => 'Asia/Jakarta',
+        'work_days' => [2, 3, 4, 5, 6],
+    ]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $oldOffice->id]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $oldOffice->id,
+        'default_shift_pattern_id' => null,
+        'join_date' => '2024-01-01',
+    ]);
+
+    $leave = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::IZIN,
+        'start_date' => '2026-11-23',
+        'end_date' => '2026-11-23',
+        'total_days' => 1.0,
+        'reason' => 'Izin hari Senin',
+        'status' => LeaveStatus::PENDING,
+    ]);
+    $day = LeaveRequestDay::query()->create([
+        'leave_request_id' => $leave->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-11-23',
+        'day_value' => 1.0,
+        'status' => LeaveDayStatus::PENDING,
+    ]);
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['office_location_id' => $newOffice->id])
+        ->assertOk();
+
+    expect((float) $day->fresh()->day_value)->toBe(0.0)
+        ->and($day->fresh()->status)->toBe(LeaveDayStatus::CANCELLED)
+        ->and((float) $leave->fresh()->total_days)->toBe(0.0)
+        ->and($leave->fresh()->status)->toBe(LeaveStatus::CANCELLED);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('sales promotion to office without a shift pattern is rejected', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_SALES,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => null,
+    ]);
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$sales->id}", ['role' => UserRole::EMPLOYEE_OFFICE->value])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('default_shift_pattern_id');
+
+    expect($sales->fresh()->role)->toBe(UserRole::EMPLOYEE_SALES);
+});
+
+test('historical leave balance import uses the historical-year quota reference', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'nik' => 'HIST02',
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-06-01',
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/users/leave-balances/import', [
+            'rows' => [[
+                'nik' => $employee->nik,
+                'year' => 2024,
+                'adjustment_days' => 0,
+            ]],
+        ])
+        ->assertOk();
+
+    $balance = LeaveBalance::query()
+        ->where('user_id', $employee->id)
+        ->where('year', 2024)
+        ->firstOrFail();
+
+    expect((float) $balance->base_quota)->toBe(0.0)
+        ->and((float) $balance->prorated_deduction)->toBe(0.0);
+});

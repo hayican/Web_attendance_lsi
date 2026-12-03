@@ -588,3 +588,60 @@ test('schedule override keeps an approved DINAS_LUAR at zero effective days', fu
 
     CarbonImmutable::setTestNow();
 });
+
+test('schedule generator preserves manual overrides and clears created_by on pattern rows', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $shift = Shift::query()->create([
+        'code' => 'GEN',
+        'name' => 'Generator Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Generator Pattern',
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
+        'sat_shift_id' => null,
+        'sun_shift_id' => null,
+        'is_active' => true,
+    ]);
+    $user = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $pattern->id,
+    ]);
+
+    $override = UserShiftSchedule::query()->create([
+        'user_id' => $user->id,
+        'work_date' => '2026-11-25',
+        'shift_id' => null,
+        'is_day_off' => true,
+        'source' => ScheduleSource::MANUAL_OVERRIDE,
+        'notes' => 'Libur manual',
+        'created_by' => $user->id,
+    ]);
+
+    app(ShiftScheduleGeneratorService::class)->generateForUser($user, CarbonImmutable::parse('2026-11-23'), 4);
+
+    expect($override->fresh()->source)->toBe(ScheduleSource::MANUAL_OVERRIDE)
+        ->and($override->fresh()->is_day_off)->toBeTrue();
+
+    $patternRow = UserShiftSchedule::query()
+        ->where('user_id', $user->id)
+        ->whereDate('work_date', '2026-11-24')
+        ->firstOrFail();
+
+    expect($patternRow->source)->toBe(ScheduleSource::PATTERN)
+        ->and($patternRow->created_by)->toBeNull()
+        ->and($patternRow->shift_id)->toBe($shift->id);
+
+    CarbonImmutable::setTestNow();
+});
