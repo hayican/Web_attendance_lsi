@@ -11,7 +11,7 @@
 
 <script lang="ts">
     import { page, router } from '@inertiajs/svelte';
-    import { SvelteMap } from 'svelte/reactivity';
+    import { SvelteMap, SvelteURL } from 'svelte/reactivity';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import KeyRound from '@lucide/svelte/icons/key-round';
@@ -167,6 +167,15 @@
         | 'categories'
         | 'holidays';
 
+    const validTabs: readonly TabKey[] = [
+        'users',
+        'shifts',
+        'offices',
+        'outlets',
+        'categories',
+        'holidays',
+    ];
+
     let activeTab = $state<TabKey>('users');
     let busy = $state(false);
     let errorMsg = $state<string | null>(null);
@@ -179,6 +188,27 @@
     let outletStatusFilter = $state('');
     let outletSearch = $state('');
     let holidayYearFilter = $state('');
+
+    $effect(() => {
+        const parsed = new SvelteURL(page.url, 'http://localhost');
+        const tabParam = parsed.searchParams.get('tab');
+        const qParam = parsed.searchParams.get('q');
+
+        let resolvedTab: TabKey | null = null;
+        if (tabParam && validTabs.includes(tabParam as TabKey)) {
+            resolvedTab = tabParam as TabKey;
+            activeTab = resolvedTab;
+        }
+
+        if (qParam !== null) {
+            const targetTab = resolvedTab ?? 'users';
+            if (targetTab === 'users') {
+                userSearch = qParam;
+            } else if (targetTab === 'outlets') {
+                outletSearch = qParam;
+            }
+        }
+    });
 
     // Derived lists
     const offices = $derived(locations.filter((l) => l.type === 'OFFICE'));
