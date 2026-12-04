@@ -323,6 +323,42 @@
     animation: lsi-hold-fill 3000ms linear forwards;
 }
 
+.lsi-sidebar-active {
+    position: relative;
+    background-color: var(--background);
+    color: #4e2e17;
+    border-top-left-radius: 9999px;
+    border-bottom-left-radius: 9999px;
+}
+
+.lsi-sidebar-active::before,
+.lsi-sidebar-active::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    width: 20px;
+    height: 20px;
+    pointer-events: none;
+}
+
+.lsi-sidebar-active::before {
+    top: -20px;
+    background: radial-gradient(
+        circle at 0 0,
+        transparent 20px,
+        var(--background) 20.5px
+    );
+}
+
+.lsi-sidebar-active::after {
+    bottom: -20px;
+    background: radial-gradient(
+        circle at 0 100%,
+        transparent 20px,
+        var(--background) 20.5px
+    );
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-pop-in,
     .animate-check-pop,

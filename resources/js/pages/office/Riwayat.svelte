@@ -72,13 +72,13 @@
     }: HistoryProps = $props();
 
     const badgeBase =
-        'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-green-300 bg-green-50 text-green-700';
-    const toneWarning = 'border-yellow-300 bg-yellow-50 text-yellow-800';
-    const toneError = 'border-red-300 bg-red-50 text-red-700';
-    const toneFraud = 'border-rose-300 bg-rose-50 text-rose-800';
-    const toneInfo = 'border-blue-300 bg-blue-50 text-blue-700';
-    const toneNeutral = 'border-stone-300 bg-stone-100 text-stone-700';
+        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
+    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
+    const toneError = 'border-red-200 bg-red-50 text-red-700';
+    const toneFraud = 'border-rose-200 bg-rose-50 text-rose-800';
+    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
         OUT_OF_RADIUS: 'Di luar radius',
@@ -299,61 +299,54 @@
 <AppHead title="Riwayat Absensi" />
 
 <div
-    class="mx-auto flex w-full flex-col gap-3.5 {isHrAdmin
-        ? 'max-w-3xl p-4'
+    class="mx-auto flex w-full flex-col gap-4 {isHrAdmin
+        ? 'max-w-3xl p-6'
         : ''}"
 >
-    <section
-        class="relative overflow-hidden rounded-2xl border border-[#4E2E17]/80 bg-gradient-to-br from-[#8B5A2B] via-[#74481F] to-[#4E2E17] p-4 text-white shadow-sm"
-    >
-        <div
-            class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
-            aria-hidden="true"
-        ></div>
-
-        <div class="relative flex items-start justify-between gap-2">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+        <div class="flex items-start justify-between gap-3">
             <div>
-                <h1 class="text-base font-semibold tracking-tight text-white">
-                    Riwayat {mode === 'sales' ? 'Kunjungan Sales' : 'Absensi'}
+                <h1 class="text-lg leading-7 font-medium text-white">
+                    Riwayat {mode === 'sales' ? 'kunjungan sales' : 'absensi'}
                 </h1>
-                <p class="mt-0.5 text-[11px] text-[#F0EFEC]/80">
+                <p class="mt-0.5 text-xs text-white/80">
                     {range === 'month'
                         ? monthLabel(month)
                         : `30 hari terakhir sampai ${formatDate(todayDate)}`}
                 </p>
             </div>
             <span
-                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#F0EFEC]"
+                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-white/90"
             >
                 {summaryStats.total} catatan
             </span>
         </div>
 
         <div
-            class="relative mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-white/12 bg-black/15 p-2 text-center"
+            class="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-black/15 p-3 text-center"
         >
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Total</p>
-                <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-white">
+                <p class="text-[11px] text-white/70">Total</p>
+                <p class="mt-1 text-base leading-none font-medium tabular-nums text-white">
                     {summaryStats.total}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Disetujui</p>
-                <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-emerald-200">
+                <p class="text-[11px] text-white/70">Disetujui</p>
+                <p class="mt-1 text-base leading-none font-medium tabular-nums text-emerald-200">
                     {summaryStats.approved}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Perlu Cek</p>
-                <p class="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber-200">
+                <p class="text-[11px] text-white/70">Perlu cek</p>
+                <p class="mt-1 text-base leading-none font-medium tabular-nums text-amber-200">
                     {summaryStats.attention}
                 </p>
             </div>
         </div>
 
         <div
-            class="relative mt-3 grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1"
+            class="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1"
             role="tablist"
             aria-label="Rentang riwayat"
         >
@@ -361,55 +354,55 @@
                 type="button"
                 role="tab"
                 aria-selected={range === '30d'}
-                class="min-h-11 cursor-pointer rounded-lg text-xs font-semibold transition active:scale-[0.98] {range ===
+                class="h-11 cursor-pointer rounded-[10px] text-xs font-medium transition-colors active:scale-[0.98] {range ===
                 '30d'
-                    ? 'bg-[#FFFDF9] text-[#4E2E17] shadow-xs'
-                    : 'text-[#F0EFEC]/80 hover:text-white'}"
+                    ? 'bg-white text-[#4E2E17]'
+                    : 'text-white/80 hover:text-white'}"
                 onclick={() => applyRange('30d')}
             >
-                30 Hari Terakhir
+                30 hari terakhir
             </button>
             <button
                 type="button"
                 role="tab"
                 aria-selected={range === 'month'}
-                class="min-h-11 cursor-pointer rounded-lg text-xs font-semibold transition active:scale-[0.98] {range ===
+                class="h-11 cursor-pointer rounded-[10px] text-xs font-medium transition-colors active:scale-[0.98] {range ===
                 'month'
-                    ? 'bg-[#FFFDF9] text-[#4E2E17] shadow-xs'
-                    : 'text-[#F0EFEC]/80 hover:text-white'}"
+                    ? 'bg-white text-[#4E2E17]'
+                    : 'text-white/80 hover:text-white'}"
                 onclick={() => applyRange('month')}
             >
-                Per Bulan
+                Per bulan
             </button>
         </div>
 
         {#if range === 'month'}
             <div
-                class="relative mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/8 p-1"
+                class="mt-3 flex items-center justify-between gap-2 rounded-xl bg-white/10 p-1"
             >
                 <Button
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="min-h-11 min-w-11 cursor-pointer text-white hover:bg-white/15 hover:text-white active:scale-95"
+                    class="size-11 cursor-pointer rounded-[10px] text-white hover:bg-white/15 hover:text-white active:scale-95"
                     aria-label="Bulan sebelumnya"
                     onclick={() => shiftMonth(-1)}
                 >
-                    <ChevronLeft class="size-4" />
+                    <ChevronLeft class="size-4" strokeWidth={1.5} />
                 </Button>
-                <span class="text-xs font-semibold text-white">
+                <span class="text-sm font-medium text-white">
                     {monthLabel(month)}
                 </span>
                 <Button
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="min-h-11 min-w-11 cursor-pointer text-white hover:bg-white/15 hover:text-white active:scale-95 disabled:opacity-40"
+                    class="size-11 cursor-pointer rounded-[10px] text-white hover:bg-white/15 hover:text-white active:scale-95 disabled:opacity-40"
                     disabled={!canGoNextMonth}
                     aria-label="Bulan berikutnya"
                     onclick={() => shiftMonth(1)}
                 >
-                    <ChevronRight class="size-4" />
+                    <ChevronRight class="size-4" strokeWidth={1.5} />
                 </Button>
             </div>
         {/if}
@@ -417,13 +410,16 @@
 
     {#if items.length === 0}
         <div
-            class="rounded-xl border border-dashed border-stone-300 bg-white p-6 text-center"
+            class="rounded-2xl border border-dashed border-border bg-white p-6 text-center"
         >
-            <CalendarCheck class="mx-auto size-6 text-stone-400" />
-            <p class="mt-2 text-sm font-medium text-stone-700">
+            <CalendarCheck
+                class="mx-auto size-6 text-muted-foreground"
+                strokeWidth={1.5}
+            />
+            <p class="mt-2 text-sm font-medium text-foreground">
                 Belum ada riwayat
             </p>
-            <p class="mt-0.5 text-[11px] text-stone-500">
+            <p class="mt-1 text-xs text-muted-foreground">
                 Belum ada absensi atau kunjungan pada periode ini.
             </p>
         </div>
@@ -432,48 +428,38 @@
             {@const clockInMeta = verificationMeta(item.clock_in_status)}
             {@const clockOutMeta = verificationMeta(item.clock_out_status)}
             {@const dateParts = shortDateParts(item.date)}
-            <article
-                class="animate-pop-in rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs"
-            >
+            <article class="rounded-2xl border border-border bg-white p-4">
                 <div class="flex items-start justify-between gap-2.5">
-                    <div class="flex items-center gap-2.5">
-                        <div
-                            class="w-11 shrink-0 rounded-lg bg-[#F0EFEC]/85 py-1.5 text-center"
-                        >
-                            <p
-                                class="font-mono text-sm leading-none font-bold tabular-nums text-[#8B5A2B]"
-                            >
+                    <div class="flex items-center gap-3">
+                        <div class="w-12 shrink-0 rounded-xl bg-muted py-2 text-center">
+                            <p class="text-sm leading-none font-medium tabular-nums text-foreground">
                                 {dateParts.day}
                             </p>
-                            <p class="mt-0.5 text-[10px] font-medium text-[#8B5A2B]">
+                            <p class="mt-1 text-[11px] text-muted-foreground">
                                 {dateParts.month}
                             </p>
                         </div>
                         <div>
-                            <p class="text-sm font-semibold text-stone-900">
+                            <p class="text-sm font-medium text-foreground">
                                 Shift {item.shift}
                             </p>
-                            <p class="font-mono text-[11px] tabular-nums text-stone-500">
+                            <p class="mt-0.5 text-xs tabular-nums text-muted-foreground">
                                 {formatDate(item.date)} (Percobaan #{item.attempt_no})
                             </p>
                         </div>
                     </div>
                     {#if item.source === 'MANUAL_HR'}
                         <span class={`${badgeBase} ${toneInfo}`}>
-                            Input Manual HR
+                            Input manual HR
                         </span>
                     {/if}
                 </div>
 
-                <div class="mt-2.5 grid grid-cols-2 gap-2">
-                    <div
-                        class="rounded-xl border border-stone-200/80 bg-[#F7F7F5] p-2.5"
-                    >
-                        <p class="text-[10px] font-medium text-stone-500">Masuk</p>
+                <div class="mt-3 grid grid-cols-2 gap-2.5">
+                    <div class="rounded-xl border border-border bg-background p-3">
+                        <p class="text-[11px] text-muted-foreground">Masuk</p>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span
-                                class="font-mono text-sm font-semibold tabular-nums text-stone-900"
-                            >
+                            <span class="text-sm font-medium tabular-nums text-foreground">
                                 {item.clock_in_at ?? '-'}
                             </span>
                             <span class={clockInMeta.className}>
@@ -481,14 +467,10 @@
                             </span>
                         </div>
                     </div>
-                    <div
-                        class="rounded-xl border border-stone-200/80 bg-[#F7F7F5] p-2.5"
-                    >
-                        <p class="text-[10px] font-medium text-stone-500">Pulang</p>
+                    <div class="rounded-xl border border-border bg-background p-3">
+                        <p class="text-[11px] text-muted-foreground">Pulang</p>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span
-                                class="font-mono text-sm font-semibold tabular-nums text-stone-900"
-                            >
+                            <span class="text-sm font-medium tabular-nums text-foreground">
                                 {item.clock_out_at ?? '-'}
                             </span>
                             {#if item.clock_out_status}
@@ -501,7 +483,7 @@
                 </div>
 
                 {#if item.late_minutes > 0 || item.early_leave_minutes > 0}
-                    <div class="mt-2 flex flex-wrap gap-1">
+                    <div class="mt-2.5 flex flex-wrap gap-1.5">
                         {#if item.late_minutes > 0}
                             <span class={`${badgeBase} ${toneWarning}`}>
                                 Terlambat {item.late_minutes} menit
@@ -516,7 +498,7 @@
                 {/if}
 
                 {#if item.clock_in_flags.length > 0 || item.clock_out_flags.length > 0}
-                    <div class="mt-2 flex flex-wrap gap-1">
+                    <div class="mt-2.5 flex flex-wrap gap-1.5">
                         {#each item.clock_in_flags as flag (flag)}
                             <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
                         {/each}
@@ -528,7 +510,7 @@
 
                 {#if item.clock_in_reject_reason || item.clock_out_reject_reason}
                     <div
-                        class="mt-2 space-y-1 rounded-md border border-red-200 bg-red-50 p-2 text-[11px] leading-snug text-red-800"
+                        class="mt-2.5 space-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800"
                     >
                         {#if item.clock_in_reject_reason}
                             <p>Masuk ditolak: {item.clock_in_reject_reason}</p>
@@ -540,7 +522,7 @@
                 {/if}
 
                 {#if item.clock_in_notes || item.clock_out_notes}
-                    <div class="mt-2 space-y-0.5 text-[11px] text-stone-600">
+                    <div class="mt-2.5 space-y-0.5 text-xs text-muted-foreground">
                         {#if item.clock_in_notes}
                             <p>Catatan masuk: {item.clock_in_notes}</p>
                         {/if}
@@ -551,10 +533,10 @@
                 {/if}
 
                 {#if item.clock_in_at || item.clock_out_at || item.clock_in_photo_url || item.clock_out_photo_url || item.clock_in_photo_notice || item.clock_out_photo_notice}
-                    <div class="mt-2 flex items-end gap-2">
+                    <div class="mt-3 flex items-end gap-3 border-t border-border pt-3">
                         {#if item.clock_in_at || item.clock_in_photo_url || item.clock_in_photo_notice}
                             <div class="space-y-1">
-                                <p class="text-[10px] text-stone-500">
+                                <p class="text-[11px] text-muted-foreground">
                                     Foto masuk
                                 </p>
                                 {@render photo(
@@ -566,7 +548,7 @@
                         {/if}
                         {#if item.clock_out_at || item.clock_out_photo_url || item.clock_out_photo_notice}
                             <div class="space-y-1">
-                                <p class="text-[10px] text-stone-500">
+                                <p class="text-[11px] text-muted-foreground">
                                     Foto pulang
                                 </p>
                                 {@render photo(
@@ -584,21 +566,17 @@
         {#each salesItems as item (item.id)}
             {@const visitMeta = visitStatusMeta(item.visit_status)}
             {@const verification = verificationMeta(item.verification_status)}
-            <article
-                class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
-            >
-                <div class="flex items-start justify-between gap-2">
+            <article class="rounded-2xl border border-border bg-white p-4">
+                <div class="flex items-start justify-between gap-2.5">
                     <div class="min-w-0">
-                        <p
-                            class="text-[11px] font-medium uppercase tracking-wide text-stone-500"
-                        >
+                        <p class="text-xs tabular-nums text-muted-foreground">
                             {formatDate(item.date)}
                         </p>
-                        <p class="mt-0.5 truncate text-sm font-semibold text-stone-900">
+                        <p class="mt-0.5 truncate text-sm font-medium text-foreground">
                             {item.outlet_name}
                         </p>
-                        <p class="text-[11px] text-stone-500">
-                            {item.outlet_code ?? 'Toko baru'} Ã‚Â· {item.outlet_address}
+                        <p class="mt-0.5 text-xs text-muted-foreground">
+                            {item.outlet_code ?? 'Toko baru'}, {item.outlet_address}
                         </p>
                     </div>
                     <div class="flex shrink-0 flex-col items-end gap-1">
@@ -611,43 +589,43 @@
                     </div>
                 </div>
 
-                <div class="mt-2 grid grid-cols-3 gap-2 text-[11px]">
-                    <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                        <p class="text-[10px] text-stone-500">Visit In</p>
-                        <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+                <div class="mt-3 grid grid-cols-3 gap-2">
+                    <div class="rounded-xl border border-border bg-background p-2.5">
+                        <p class="text-[11px] text-muted-foreground">Visit In</p>
+                        <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                             {item.visit_in_at ?? '-'}
                         </p>
                     </div>
-                    <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                        <p class="text-[10px] text-stone-500">Visit Out</p>
-                        <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+                    <div class="rounded-xl border border-border bg-background p-2.5">
+                        <p class="text-[11px] text-muted-foreground">Visit Out</p>
+                        <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                             {item.visit_out_at ?? '-'}
                         </p>
                     </div>
-                    <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                        <p class="text-[10px] text-stone-500">Durasi</p>
-                        <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums">
+                    <div class="rounded-xl border border-border bg-background p-2.5">
+                        <p class="text-[11px] text-muted-foreground">Durasi</p>
+                        <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                             {item.duration_minutes !== null
-                                ? `${item.duration_minutes} menit`
+                                ? `${item.duration_minutes} mnt`
                                 : '-'}
                         </p>
                     </div>
                 </div>
 
                 {#if item.category}
-                    <p class="mt-2 text-[11px] text-stone-600">
-                        Aktivitas: {item.category}
+                    <p class="mt-2.5 text-xs text-muted-foreground">
+                        Aktivitas: <span class="text-foreground">{item.category}</span>
                     </p>
                 {/if}
 
                 {#if item.visit_notes || item.visit_in_notes}
-                    <p class="mt-1.5 text-[12px] leading-snug text-stone-600">
+                    <p class="mt-1.5 text-xs leading-5 text-muted-foreground">
                         {item.visit_notes ?? item.visit_in_notes}
                     </p>
                 {/if}
 
                 {#if item.anomaly_flags.length > 0}
-                    <div class="mt-2 flex flex-wrap gap-1">
+                    <div class="mt-2.5 flex flex-wrap gap-1.5">
                         {#each item.anomaly_flags as flag (flag)}
                             <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
                         {/each}
@@ -656,15 +634,15 @@
 
                 {#if item.reject_reason}
                     <p
-                        class="mt-2 rounded-md border border-red-200 bg-red-50 p-2 text-[11px] leading-snug text-red-800"
+                        class="mt-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800"
                     >
                         Alasan ditolak: {item.reject_reason}
                     </p>
                 {/if}
 
-                <div class="mt-2 flex items-end gap-2">
+                <div class="mt-3 flex items-end gap-3 border-t border-border pt-3">
                     <div class="space-y-1">
-                        <p class="text-[10px] text-stone-500">Foto Visit In</p>
+                        <p class="text-[11px] text-muted-foreground">Foto Visit In</p>
                         {@render photo(
                             item.photo_url,
                             item.photo_expired_notice,

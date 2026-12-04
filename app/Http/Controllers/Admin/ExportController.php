@@ -14,12 +14,12 @@ use App\Enums\VisitStatus;
 use App\Exports\TabularReportExport;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
 use App\Models\SalesVisit;
 use App\Models\Shift;
-use App\Models\TalentaMapping;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
@@ -45,15 +45,15 @@ class ExportController extends Controller
         private readonly ScheduleResolverService $scheduleResolver,
     ) {}
 
-    public function talentaOffice(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
+    public function officeAttendance(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
     {
         [$start, $end, $actor, $format] = $this->validateExportRange($request);
 
-        $mappings = TalentaMapping::query()->pluck('mapping_value', 'mapping_key');
+        $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
         $presentCode = (string) ($mappings['attendance_present'] ?? 'H');
         $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
-        $useOffsiteSchedule = (bool) filter_var($mappings['use_offsite_schedule_for_talenta'] ?? 'true', FILTER_VALIDATE_BOOLEAN);
-        $exportOffdayOvertime = (bool) filter_var($mappings['export_offday_overtime_to_talenta'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
+        $useOffsiteSchedule = (bool) filter_var($mappings['use_offsite_schedule_for_export'] ?? 'true', FILTER_VALIDATE_BOOLEAN);
+        $exportOffdayOvertime = (bool) filter_var($mappings['export_offday_overtime_to_export'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
 
         /** @var Collection<string, Collection<int, Holiday>> $holidaysByDate */
         $holidaysByDate = Holiday::query()
@@ -394,10 +394,10 @@ class ExportController extends Controller
             entity: 'attendance_logs',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'talenta_office', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
+            newValues: ['file' => 'office_attendance', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
         );
 
-        return $this->downloadReport('talenta-office-'.$start->toDateString(), 'Sheet1', $headers, $rows, $format);
+        return $this->downloadReport('office-attendance-'.$start->toDateString(), 'Sheet1', $headers, $rows, $format);
     }
 
     public function salesVisits(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
@@ -518,7 +518,7 @@ class ExportController extends Controller
             }
         }
 
-        $mappings = TalentaMapping::query()->pluck('mapping_value', 'mapping_key');
+        $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
         $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
 
         $holidaysByDate = Holiday::query()

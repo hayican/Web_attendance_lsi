@@ -17,13 +17,13 @@ use App\Http\Middleware\EnsureSingleSession;
 use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
+use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
-use App\Models\TalentaMapping;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Notifications\StatusChangedNotification;
@@ -221,24 +221,24 @@ class MasterDataController extends Controller
         ]);
     }
 
-    public function talentaMappingIndex(): Response
+    public function exportMappingIndex(): Response
     {
-        TalentaMapping::ensureDefaults();
+        ExportMapping::ensureDefaults();
 
-        return Inertia::render('admin/TalentaMapping', [
-            'mappings' => TalentaMapping::query()
+        return Inertia::render('admin/ExportMapping', [
+            'mappings' => ExportMapping::query()
                 ->with('updater:id,nik,name')
                 ->orderBy('mapping_key')
                 ->get(),
         ]);
     }
 
-    public function updateTalentaMapping(Request $request, TalentaMapping $talentaMapping): JsonResponse
+    public function updateExportMapping(Request $request, ExportMapping $exportMapping): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
 
-        $isBooleanOption = in_array($talentaMapping->mapping_key, TalentaMapping::BOOLEAN_KEYS, true);
+        $isBooleanOption = in_array($exportMapping->mapping_key, ExportMapping::BOOLEAN_KEYS, true);
 
         $validated = $request->validate([
             'mapping_value' => $isBooleanOption
@@ -254,25 +254,25 @@ class MasterDataController extends Controller
             ]);
         }
 
-        $old = ['mapping_value' => $talentaMapping->mapping_value, 'description' => $talentaMapping->description];
-        $talentaMapping->update([
+        $old = ['mapping_value' => $exportMapping->mapping_value, 'description' => $exportMapping->description];
+        $exportMapping->update([
             'mapping_value' => $newValue,
             'description' => array_key_exists('description', $validated) && $validated['description'] !== null
                 ? trim((string) $validated['description'])
-                : $talentaMapping->description,
+                : $exportMapping->description,
             'updated_by' => $actor->id,
         ]);
 
         $this->audit->log(
             actorId: $actor->id,
-            entity: 'talenta_mappings',
-            recordId: $talentaMapping->id,
+            entity: 'export_mappings',
+            recordId: $exportMapping->id,
             action: AuditAction::UPDATE,
             oldValues: $old,
-            newValues: ['mapping_value' => $talentaMapping->mapping_value, 'description' => $talentaMapping->description],
+            newValues: ['mapping_value' => $exportMapping->mapping_value, 'description' => $exportMapping->description],
         );
 
-        return response()->json(['mapping' => $talentaMapping->fresh('updater:id,nik,name')]);
+        return response()->json(['mapping' => $exportMapping->fresh('updater:id,nik,name')]);
     }
 
     public function auditLogsIndex(Request $request): Response
@@ -912,7 +912,7 @@ class MasterDataController extends Controller
                     action: AuditAction::BULK_IMPORT,
                     oldValues: ['adjustment_days' => $oldAdjustment],
                     newValues: ['adjustment_days' => (float) $bal->adjustment_days],
-                    reason: $rowNotes !== '' ? $rowNotes : 'Bulk import saldo awal cuti Talenta',
+                    reason: $rowNotes !== '' ? $rowNotes : 'Bulk import saldo awal cuti',
                 );
                 $updated++;
             }

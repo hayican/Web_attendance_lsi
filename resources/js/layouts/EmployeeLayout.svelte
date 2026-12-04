@@ -213,7 +213,11 @@
     const isHrAdmin = $derived(role === 'HR_ADMIN');
     const isSales = $derived(role === 'EMPLOYEE_SALES');
     const timezoneLabel = $derived(
-        office?.timezone === 'Asia/Makassar' ? 'WITA' : 'WIB',
+        office?.timezone === 'Asia/Makassar'
+            ? 'WITA'
+            : office?.timezone === 'Asia/Jayapura'
+              ? 'WIT'
+              : 'WIB',
     );
 
     const navItems = $derived.by<NavItem[]>(() => {
@@ -360,14 +364,6 @@
                         </span>
                     {/if}
                 </button>
-                {#if clockText}
-                    <p
-                        class="rounded-md bg-stone-100 px-2 py-1 font-mono text-xs font-semibold tabular-nums text-stone-800"
-                        aria-label="Jam server"
-                    >
-                        {clockText}
-                    </p>
-                {/if}
             </div>
         </div>
     </header>

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Link } from '@inertiajs/svelte';
+    import { Link, router } from '@inertiajs/svelte';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import ClipboardList from '@lucide/svelte/icons/clipboard-list';
     import Clock from '@lucide/svelte/icons/clock';
@@ -7,21 +7,11 @@
     import FileCheck from '@lucide/svelte/icons/file-check';
     import History from '@lucide/svelte/icons/history';
     import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+    import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import type { Snippet } from 'svelte';
-    import AppLogo from '@/components/AppLogo.svelte';
-    import NavUser from '@/components/NavUser.svelte';
-    import {
-        Sidebar,
-        SidebarContent,
-        SidebarFooter,
-        SidebarGroup,
-        SidebarGroupLabel,
-        SidebarHeader,
-        SidebarMenu,
-        SidebarMenuButton,
-        SidebarMenuItem,
-    } from '@/components/ui/sidebar';
+    import AppLogoIcon from '@/components/AppLogoIcon.svelte';
+    import { Sidebar, useSidebar } from '@/components/ui/sidebar';
     import { currentUrlState } from '@/lib/currentUrl.svelte';
     import { toUrl } from '@/lib/utils';
     import { dashboard } from '@/routes';
@@ -29,20 +19,22 @@
     let { children }: { children?: Snippet } = $props();
 
     const url = currentUrlState();
+    const { state: sidebarState, isMobile, setOpenMobile } = useSidebar();
+    const isCollapsed = $derived($sidebarState === 'collapsed' && !$isMobile);
 
     const sections = [
         {
             title: 'Monitoring',
             items: [
                 { title: 'Dashboard Rekap', href: '/admin/dashboard', icon: LayoutDashboard },
-                { title: 'Persetujuan Cuti/Izin', href: '/admin/leaves', icon: CalendarCheck },
+                { title: 'Persetujuan Cuti', href: '/admin/leaves', icon: CalendarCheck },
             ],
         },
         {
             title: 'Master Data',
             items: [
-                { title: 'Data Master & Toko', href: '/admin/master-data', icon: Database },
-                { title: 'Mapping Talenta', href: '/admin/talenta-mapping', icon: FileCheck },
+                { title: 'Data Master', href: '/admin/master-data', icon: Database },
+                { title: 'Mapping Kode', href: '/admin/export-mapping', icon: FileCheck },
             ],
         },
         {
@@ -55,54 +47,136 @@
             ],
         },
     ];
+
+    function handleLogout() {
+        router.post('/logout');
+    }
 </script>
 
-<Sidebar collapsible="icon" variant="inset">
-    <SidebarHeader class="text-white">
-        <SidebarMenu>
-            <SidebarMenuItem>
-                <SidebarMenuButton size="lg" asChild class="text-white hover:bg-white/10 hover:text-white">
-                    {#snippet children(props)}
-                        <Link {...props} href={toUrl(dashboard())} class={props.class}>
-                            <AppLogo />
-                        </Link>
-                    {/snippet}
-                </SidebarMenuButton>
-            </SidebarMenuItem>
-        </SidebarMenu>
-    </SidebarHeader>
+<Sidebar
+    collapsible="icon"
+    variant="sidebar"
+    class="bg-transparent [&_[data-sidebar=sidebar]]:overflow-visible [&_[data-sidebar=sidebar]]:rounded-r-[28px] [&_[data-sidebar=sidebar]]:bg-[#8B5A2B]"
+>
+    <div class="flex h-full w-full text-white">
+        <!-- Left lighter cassava icon rail -->
+        <div
+            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] py-5 {isCollapsed
+                ? 'w-full rounded-r-[24px]'
+                : 'w-14 rounded-r-[24px]'}"
+        >
+            <Link
+                href={toUrl(dashboard())}
+                class="flex size-10 items-center justify-center rounded-2xl bg-white p-1.5"
+                title="Ladang Lima"
+                onclick={() => setOpenMobile(false)}
+            >
+                <AppLogoIcon class="h-7 w-auto" />
+            </Link>
 
-    <SidebarContent class="space-y-1 p-2">
-        {#each sections as section (section.title)}
-            <SidebarGroup class="px-2 py-0">
-                <SidebarGroupLabel class="text-[11px] font-medium text-white/60">
-                    {section.title}
-                </SidebarGroupLabel>
-                <SidebarMenu>
-                    {#each section.items as item (toUrl(item.href))}
-                        <SidebarMenuItem>
-                            <SidebarMenuButton
-                                asChild
-                                isActive={url.isCurrentUrl(item.href, url.currentUrl)}
-                                tooltip={item.title}
-                                class="rounded-2xl text-white hover:bg-white/10 hover:text-white data-[active=true]:bg-[#FFFFFF] data-[active=true]:text-[#4E2E17] data-[active=true]:font-semibold"
+            <nav
+                class="mt-5 flex w-full flex-1 flex-col"
+                aria-label="Navigasi ikon HR"
+            >
+                {#each sections as section, idx (section.title)}
+                    <div class="flex w-full flex-col gap-1 {idx > 0 ? 'mt-4' : ''}">
+                        <div class="flex h-6 items-center justify-center" aria-hidden="true">
+                            {#if idx > 0}
+                                <span class="h-px w-5 bg-white/20"></span>
+                            {/if}
+                        </div>
+                        {#each section.items as item (item.href)}
+                            {@const active = url.isCurrentUrl(item.href, url.currentUrl)}
+                            <Link
+                                href={toUrl(item.href)}
+                                title={item.title}
+                                aria-current={active ? 'page' : undefined}
+                                onclick={() => setOpenMobile(false)}
+                                class="relative flex h-10 w-full items-center justify-center transition-colors {active
+                                    ? 'text-white'
+                                    : 'text-white/70 hover:text-white'}"
                             >
-                                {#snippet children(props)}
-                                    <Link {...props} href={toUrl(item.href)} class={props.class}>
-                                        <item.icon class="size-4 shrink-0" />
-                                        <span>{item.title}</span>
-                                    </Link>
-                                {/snippet}
-                            </SidebarMenuButton>
-                        </SidebarMenuItem>
-                    {/each}
-                </SidebarMenu>
-            </SidebarGroup>
-        {/each}
-    </SidebarContent>
+                                {#if active}
+                                    <span
+                                        class="absolute left-0 h-5 w-1 rounded-r-full bg-white"
+                                        aria-hidden="true"
+                                    ></span>
+                                {/if}
+                                <item.icon class="size-[18px]" strokeWidth={active ? 2 : 1.5} />
+                            </Link>
+                        {/each}
+                    </div>
+                {/each}
+            </nav>
 
-    <SidebarFooter>
-        <NavUser />
-    </SidebarFooter>
+            {#if isCollapsed}
+                <button
+                    type="button"
+                    title="Keluar"
+                    class="mt-auto flex size-10 cursor-pointer items-center justify-center rounded-xl text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                    onclick={handleLogout}
+                >
+                    <LogOut class="size-[18px]" strokeWidth={1.5} />
+                </button>
+            {/if}
+        </div>
+
+        <!-- Right deeper cassava label column with merged concave active tab -->
+        {#if !isCollapsed}
+            <div class="flex min-w-0 flex-1 flex-col py-5">
+                <Link
+                    href={toUrl(dashboard())}
+                    class="flex h-10 items-center px-4"
+                    onclick={() => setOpenMobile(false)}
+                >
+                    <div class="min-w-0 leading-tight">
+                        <p class="truncate text-sm font-semibold text-white">
+                            Ladang Lima
+                        </p>
+                        <p class="truncate text-[11px] text-white/70">
+                            HR Attendance
+                        </p>
+                    </div>
+                </Link>
+
+                <nav
+                    class="mt-5 flex flex-1 flex-col pl-2"
+                    aria-label="Navigasi utama HR"
+                >
+                    {#each sections as section, idx (section.title)}
+                        <div class="flex flex-col gap-1 {idx > 0 ? 'mt-4' : ''}">
+                            <p class="flex h-6 items-center px-4 text-[11px] font-medium text-white/55">
+                                {section.title}
+                            </p>
+                            {#each section.items as item (item.href)}
+                                {@const active = url.isCurrentUrl(item.href, url.currentUrl)}
+                                <Link
+                                    href={toUrl(item.href)}
+                                    aria-current={active ? 'page' : undefined}
+                                    onclick={() => setOpenMobile(false)}
+                                    class="flex h-10 items-center px-4 text-[13px] transition-colors {active
+                                        ? 'lsi-sidebar-active font-semibold'
+                                        : 'rounded-l-full font-medium text-white/85 hover:bg-white/10 hover:text-white'}"
+                                >
+                                    <span class="truncate">{item.title}</span>
+                                </Link>
+                            {/each}
+                        </div>
+                    {/each}
+                </nav>
+
+                <div class="mt-auto px-4 pt-3">
+                    <button
+                        type="button"
+                        class="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                        onclick={handleLogout}
+                    >
+                        <LogOut class="size-4 shrink-0" strokeWidth={1.5} />
+                        <span>Keluar</span>
+                    </button>
+                </div>
+            </div>
+        {/if}
+    </div>
 </Sidebar>
 {@render children?.()}

@@ -93,13 +93,13 @@
     }: LeavePageProps = $props();
 
     const badgeBase =
-        'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-green-300 bg-green-50 text-green-700';
-    const toneWarning = 'border-yellow-300 bg-yellow-50 text-yellow-800';
-    const toneError = 'border-red-300 bg-red-50 text-red-700';
-    const toneInfo = 'border-blue-300 bg-blue-50 text-blue-700';
-    const toneBrand = 'border-primary/30 bg-accent text-accent-foreground';
-    const toneNeutral = 'border-stone-300 bg-stone-100 text-stone-700';
+        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
+    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
+    const toneError = 'border-red-200 bg-red-50 text-red-700';
+    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneBrand = 'border-[#8B5A2B]/30 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     function typeMeta(type: LeaveType): { label: string; className: string } {
         switch (type) {
@@ -533,20 +533,9 @@
 
 <div
     class={desktop
-        ? 'mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 lg:p-5'
-        : 'flex flex-col gap-3'}
+        ? 'mx-auto flex w-full max-w-6xl flex-col gap-5 p-6'
+        : 'flex flex-col gap-4'}
 >
-    <div>
-        <h1 class="text-lg font-semibold tracking-tight text-stone-900">
-            {canSubmitDinasLuar ? 'Pengajuan' : 'Cuti & Izin'}
-        </h1>
-        <p class="mt-0.5 text-[11px] text-stone-500">
-            {canSubmitDinasLuar
-                ? 'Cuti tahunan, izin, sakit, dan dinas luar.'
-                : 'Cuti tahunan, izin, dan sakit.'}
-        </p>
-    </div>
-
     {#if pageFeedback}
         <StatusNotificationCard
             status={pageFeedback.type}
@@ -561,13 +550,13 @@
 
     {#if serverWarnings.length > 0}
         <div
-            class="animate-pop-in rounded-xl border border-yellow-300 bg-yellow-50 p-3 text-[12px] leading-snug text-yellow-900"
+            class="animate-pop-in rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900"
         >
-            <p class="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle class="size-4 shrink-0" />
+            <p class="flex items-center gap-2 text-sm font-medium">
+                <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
                 Perhatian
             </p>
-            <ul class="mt-1 list-disc space-y-0.5 pl-4">
+            <ul class="mt-1.5 list-disc space-y-0.5 pl-4">
                 {#each serverWarnings as warning (warning)}
                     <li>{warning}</li>
                 {/each}
@@ -575,33 +564,26 @@
         </div>
     {/if}
 
-    <section
-        class="relative overflow-hidden rounded-2xl border border-[#4E2E17]/80 bg-gradient-to-br from-[#8B5A2B] via-[#74481F] to-[#4E2E17] p-4 text-white shadow-sm"
-    >
-        <div
-            class="pointer-events-none absolute -top-12 -right-10 size-36 rounded-full bg-[#C79367]/15 blur-2xl"
-            aria-hidden="true"
-        ></div>
-
-        <div class="relative flex items-start justify-between gap-2">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+        <div class="flex items-start justify-between gap-3">
             <div>
-                <p class="text-xs font-medium text-[#F0EFEC]/85">
-                    Saldo Cuti Tahunan {balance.year}
+                <p class="text-xs text-white/80">
+                    Saldo cuti tahunan {balance.year}
                 </p>
                 <p
-                    class="mt-1 font-mono text-3xl leading-none font-bold tabular-nums {balance.available_balance <
+                    class="mt-1.5 text-[36px] leading-10 font-medium tracking-tight tabular-nums {balance.available_balance <
                     0
                         ? 'text-red-200'
                         : 'text-white'}"
                 >
                     {formatDays(balance.available_balance)}
-                    <span class="text-sm font-medium text-[#F0EFEC]/80">hari</span>
+                    <span class="text-sm font-normal text-white/80">hari</span>
                 </p>
             </div>
             <span
-                class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap {balance.eligible_for_annual_leave
+                class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap {balance.eligible_for_annual_leave
                     ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
-                    : 'border-white/20 bg-white/10 text-[#F0EFEC]'}"
+                    : 'border-white/20 bg-white/10 text-white/90'}"
             >
                 {balance.eligible_for_annual_leave
                     ? 'Cuti aktif'
@@ -610,17 +592,17 @@
         </div>
 
         <div
-            class="relative mt-3.5 grid grid-cols-4 gap-1.5 rounded-xl border border-white/12 bg-black/15 p-2 text-center"
+            class="mt-4 grid grid-cols-4 gap-2 rounded-2xl bg-black/15 p-3 text-center"
         >
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Jatah</p>
-                <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
+                <p class="text-[11px] text-white/70">Jatah</p>
+                <p class="mt-1 text-base leading-none font-medium tabular-nums text-white">
                     {formatDays(balance.base_quota)}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Terpakai</p>
-                <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
+                <p class="text-[11px] text-white/70">Terpakai</p>
+                <p class="mt-1 text-base leading-none font-medium tabular-nums text-white">
                     {formatDays(
                         balance.used_days +
                             balance.collective_leave_deduction,
@@ -628,15 +610,15 @@
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Menunggu</p>
-                <p class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
+                <p class="text-[11px] text-white/70">Menunggu</p>
+                <p class="mt-1 text-base leading-none font-medium tabular-nums text-white">
                     {formatDays(balance.pending_days)}
                 </p>
             </div>
             <div>
-                <p class="text-[10px] text-[#F0EFEC]/70">Sisa</p>
+                <p class="text-[11px] text-white/70">Sisa</p>
                 <p
-                    class="mt-0.5 font-mono text-sm font-semibold tabular-nums {balance.available_balance <
+                    class="mt-1 text-base leading-none font-medium tabular-nums {balance.available_balance <
                     0
                         ? 'text-red-200'
                         : 'text-white'}"
@@ -646,7 +628,7 @@
             </div>
         </div>
 
-        <p class="relative mt-2.5 text-[11px] leading-snug text-[#F0EFEC]/80">
+        <p class="mt-3 text-xs leading-5 text-white/80">
             Prorata -{formatDays(balance.prorated_deduction)}, Cuti bersama
             -{formatDays(balance.collective_leave_deduction)}{#if balance.adjustment_days !== 0},
                 Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
@@ -655,13 +637,13 @@
         </p>
 
         {#if !balance.eligible_for_annual_leave}
-            <p class="relative mt-1 text-[11px] leading-snug text-[#F0EFEC]/90">
+            <p class="mt-1 text-xs leading-5 text-white/90">
                 {canSubmitDinasLuar
                     ? 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin, Sakit, dan Dinas Luar.'
                     : 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.'}
             </p>
         {:else if calendar.min_start_dates.CUTI === null}
-            <p class="relative mt-1 text-[11px] leading-snug text-amber-200">
+            <p class="mt-1 text-xs leading-5 text-amber-200">
                 Jadwal 3 bulan ke depan belum terbit, jadi Cuti Tahunan belum
                 bisa diajukan.
             </p>
@@ -670,14 +652,14 @@
         {#if !desktop}
             <button
                 type="button"
-                class="relative mt-3.5 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#FFFDF9] px-3 text-sm font-semibold text-[#4E2E17] shadow-xs transition hover:bg-[#F0EFEC] active:scale-[0.98]"
+                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-[#4E2E17] transition-[background-color,transform] hover:bg-background active:scale-[0.98]"
                 onclick={openForm}
             >
-                <Plus class="size-4" />
+                <Plus class="size-4" strokeWidth={1.5} />
                 <span>
                     {canSubmitDinasLuar
-                        ? 'Buat Pengajuan Baru'
-                        : 'Ajukan Cuti / Izin / Sakit'}
+                        ? 'Buat pengajuan baru'
+                        : 'Ajukan cuti / izin / sakit'}
                 </span>
             </button>
         {/if}
@@ -685,159 +667,164 @@
 
     <div
         class={desktop
-            ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-start'
+            ? 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-start'
             : ''}
     >
-        <section class="space-y-2">
-        <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-stone-900">
-                Riwayat Pengajuan
-            </h2>
-            <span class="text-[11px] text-stone-500">
-                {requests.length} pengajuan
-            </span>
-        </div>
-
-        {#if requests.length === 0}
-            <div
-                class="rounded-xl border border-dashed border-stone-300 bg-white p-6 text-center"
-            >
-                <CalendarDays class="mx-auto size-6 text-stone-400" />
-                <p class="mt-2 text-sm font-medium text-stone-700">
-                    Belum ada pengajuan
-                </p>
-                <p class="mt-0.5 text-[11px] text-stone-500">
-                    Pengajuan
-                    {canSubmitDinasLuar
-                        ? 'cuti, izin, sakit, dan dinas luar'
-                        : 'cuti, izin, dan sakit'}
-                    akan tampil di sini.
-                </p>
+        <section class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-base font-medium text-foreground">
+                    Riwayat pengajuan
+                </h2>
+                <span class="text-xs tabular-nums text-muted-foreground">
+                    {requests.length} pengajuan
+                </span>
             </div>
-        {:else}
-            {#each requests as item (item.id)}
-                {@const typeInfo = typeMeta(item.type)}
-                {@const statusInfo = statusMeta(item.status)}
-                {@const cancelledDays = item.days.filter(
-                    (day) => day.status === 'CANCELLED',
-                )}
-                <article
-                    class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
+
+            {#if requests.length === 0}
+                <div
+                    class="rounded-2xl border border-dashed border-border bg-white p-6 text-center"
                 >
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                                <span class={typeInfo.className}>
-                                    {typeInfo.label}
-                                </span>
-                                <span class="font-mono text-[11px] tabular-nums text-stone-500">
-                                    {formatDate(item.start_date)}
-                                    {#if item.start_date.slice(0, 10) !== item.end_date.slice(0, 10)}
-                                        Ã¢â‚¬â€œ {formatDate(item.end_date)}
-                                    {/if}
-                                </span>
-                            </div>
-                            <p class="mt-1 text-sm font-semibold text-stone-900">
-                                {formatDays(item.total_days)} hari kerja efektif
-                            </p>
-                        </div>
-                        <span class={statusInfo.className}>
-                            {statusInfo.label}
-                        </span>
-                    </div>
-
-                    <p class="mt-1.5 text-[12px] leading-snug text-stone-600">
-                        {item.reason}
+                    <CalendarDays
+                        class="mx-auto size-6 text-muted-foreground"
+                        strokeWidth={1.5}
+                    />
+                    <p class="mt-2 text-sm font-medium text-foreground">
+                        Belum ada pengajuan
                     </p>
-
-                    {#if item.type === 'DINAS_LUAR'}
-                        <p class="mt-1 text-[11px] leading-snug text-blue-700">
-                            {item.destination_location ?? '-'} Ã‚Â· mulai
-                            {item.scheduled_start_time?.slice(0, 5) ?? '-'}
-                        </p>
-                    {/if}
-
-                    {#if item.reject_reason}
-                        <p
-                            class="mt-1.5 rounded-md bg-red-50 p-1.5 text-[11px] leading-snug text-red-700"
-                        >
-                            Alasan ditolak: {item.reject_reason}
-                        </p>
-                    {/if}
-
-                    {#if cancelledDays.length > 0}
-                        <details class="mt-1.5 text-[11px] text-stone-600">
-                            <summary class="cursor-pointer font-medium">
-                                {cancelledDays.length} tanggal dibatalkan
-                            </summary>
-                            <ul class="mt-1 space-y-0.5 pl-3">
-                                {#each cancelledDays as day (day.id)}
-                                    <li>
-                                        <span class="font-mono tabular-nums">{formatDate(day.leave_date)}</span>
-                                        {#if day.cancel_reason}
-                                            : {day.cancel_reason}
-                                        {/if}
-                                    </li>
-                                {/each}
-                            </ul>
-                        </details>
-                    {/if}
-
-                    {#if item.attachment_url}
-                        <a
-                            href={item.attachment_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            class="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary underline-offset-2 hover:underline"
-                        >
-                            <Paperclip class="size-3.5" />
-                            {item.type === 'SAKIT'
-                                ? 'Lihat lampiran SKD'
-                                : 'Lihat lampiran'}
-                        </a>
-                    {:else if item.type === 'SAKIT'}
-                        <p class="mt-1.5 text-[11px] text-stone-500">
-                            Berkas melewati retensi 12 bulan
-                        </p>
-                    {/if}
-
-                    <div
-                        class="mt-2 flex items-center justify-between gap-2 border-t border-stone-100 pt-2"
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        Pengajuan
+                        {canSubmitDinasLuar
+                            ? 'cuti, izin, sakit, dan dinas luar'
+                            : 'cuti, izin, dan sakit'}
+                        akan tampil di sini.
+                    </p>
+                </div>
+            {:else}
+                {#each requests as item (item.id)}
+                    {@const typeInfo = typeMeta(item.type)}
+                    {@const statusInfo = statusMeta(item.status)}
+                    {@const cancelledDays = item.days.filter(
+                        (day) => day.status === 'CANCELLED',
+                    )}
+                    <article
+                        class="rounded-2xl border border-border bg-white p-4"
                     >
-                        <span class="text-[10px] text-stone-500">
-                            {#if item.reviewer}
-                                Ditinjau oleh {item.reviewer.name}
-                            {:else}
-                                Menunggu cek HR
-                            {/if}
-                        </span>
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class={typeInfo.className}>
+                                        {typeInfo.label}
+                                    </span>
+                                    <span class="text-xs tabular-nums text-muted-foreground">
+                                        {formatDate(item.start_date)}
+                                        {#if item.start_date.slice(0, 10) !== item.end_date.slice(0, 10)}
+                                            – {formatDate(item.end_date)}
+                                        {/if}
+                                    </span>
+                                </div>
+                                <p class="mt-1.5 text-sm font-medium text-foreground">
+                                    {formatDays(item.total_days)} hari kerja efektif
+                                </p>
+                            </div>
+                            <span class={statusInfo.className}>
+                                {statusInfo.label}
+                            </span>
+                        </div>
 
-                        {#if item.status === 'PENDING'}
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                class={desktop ? 'h-8 px-2.5 text-xs' : 'min-h-11'}
-                                disabled={cancellingId !== null}
-                                onclick={() => {
-                                    cancelTarget = item;
-                                }}
-                            >
-                                {cancellingId === item.id
-                                    ? 'MembatalkanÃ¢â‚¬Â¦'
-                                    : 'Batalkan'}
-                            </Button>
+                        <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                            {item.reason}
+                        </p>
+
+                        {#if item.type === 'DINAS_LUAR'}
+                            <p class="mt-1.5 text-xs leading-5 font-medium text-[#4E2E17]">
+                                {item.destination_location ?? '-'}, mulai
+                                <span class="tabular-nums">
+                                    {item.scheduled_start_time?.slice(0, 5) ?? '-'}
+                                </span>
+                            </p>
                         {/if}
-                    </div>
-                </article>
-            {/each}
-        {/if}
+
+                        {#if item.reject_reason}
+                            <p
+                                class="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700"
+                            >
+                                Alasan ditolak: {item.reject_reason}
+                            </p>
+                        {/if}
+
+                        {#if cancelledDays.length > 0}
+                            <details class="mt-2 text-xs text-muted-foreground">
+                                <summary class="cursor-pointer font-medium text-foreground">
+                                    {cancelledDays.length} tanggal dibatalkan
+                                </summary>
+                                <ul class="mt-1.5 space-y-1 pl-3">
+                                    {#each cancelledDays as day (day.id)}
+                                        <li>
+                                            <span class="tabular-nums">{formatDate(day.leave_date)}</span>
+                                            {#if day.cancel_reason}
+                                                : {day.cancel_reason}
+                                            {/if}
+                                        </li>
+                                    {/each}
+                                </ul>
+                            </details>
+                        {/if}
+
+                        {#if item.attachment_url}
+                            <a
+                                href={item.attachment_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                            >
+                                <Paperclip class="size-3.5" strokeWidth={1.5} />
+                                {item.type === 'SAKIT'
+                                    ? 'Lihat lampiran SKD'
+                                    : 'Lihat lampiran'}
+                            </a>
+                        {:else if item.type === 'SAKIT'}
+                            <p class="mt-2 text-xs text-muted-foreground">
+                                Berkas melewati retensi 12 bulan
+                            </p>
+                        {/if}
+
+                        <div
+                            class="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3"
+                        >
+                            <span class="text-xs text-muted-foreground">
+                                {#if item.reviewer}
+                                    Ditinjau oleh {item.reviewer.name}
+                                {:else}
+                                    Menunggu cek HR
+                                {/if}
+                            </span>
+
+                            {#if item.status === 'PENDING'}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    class={desktop
+                                        ? 'h-9 cursor-pointer rounded-[10px] px-3 text-xs'
+                                        : 'h-11 cursor-pointer rounded-[10px] px-4'}
+                                    disabled={cancellingId !== null}
+                                    onclick={() => {
+                                        cancelTarget = item;
+                                    }}
+                                >
+                                    {cancellingId === item.id
+                                        ? 'Membatalkan…'
+                                        : 'Batalkan'}
+                                </Button>
+                            {/if}
+                        </div>
+                    </article>
+                {/each}
+            {/if}
         </section>
 
         {#if desktop}
-            <section
-                class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs"
-            >
+            <section class="rounded-2xl border border-border bg-white p-5">
                 {@render leaveForm()}
             </section>
         {/if}
@@ -845,26 +832,27 @@
 </div>
 
 {#snippet leaveForm()}
+    <div class="flex flex-col gap-4">
         <div class="pr-8">
-            <h2 class="text-base font-semibold text-stone-900">
+            <h2 class="text-base font-medium text-foreground">
                 {canSubmitDinasLuar
-                    ? 'Ajukan Cuti / Izin / Sakit / Dinas'
-                    : 'Ajukan Cuti / Izin / Sakit'}
+                    ? 'Ajukan cuti, izin, sakit, atau dinas'
+                    : 'Ajukan cuti, izin, atau sakit'}
             </h2>
-            <p class="mt-0.5 text-[11px] leading-snug text-stone-500">
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
                 Satu pengajuan untuk minimal 1 hari kerja penuh. Izin setengah
                 hari cukup lewat catatan Clock-In/Clock-Out.
             </p>
         </div>
 
-        <div class="mt-3 grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 gap-2">
             {#each typeOptions as option (option.value)}
                 <button
                     type="button"
-                    class="min-h-11 cursor-pointer rounded-md border px-2 text-xs font-medium transition-colors {type ===
+                    class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {type ===
                     option.value
-                        ? 'border-primary bg-accent text-accent-foreground'
-                        : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'}"
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-background text-foreground hover:bg-muted'}"
                     onclick={() => chooseType(option.value)}
                 >
                     {option.label}
@@ -873,20 +861,20 @@
         </div>
 
         {#if selectedTypeHint}
-            <p class="mt-1.5 text-[11px] leading-snug text-stone-500">
+            <p class="-mt-2 text-xs leading-5 text-muted-foreground">
                 {selectedTypeHint}
             </p>
         {/if}
 
-        <div class="mt-3 grid grid-cols-2 gap-2">
-            <label class="block text-[11px] font-medium text-stone-700">
+        <div class="grid grid-cols-2 gap-3">
+            <label class="block text-xs font-medium text-foreground">
                 Tanggal mulai
                 <Input
                     type="date"
                     bind:value={startDate}
                     min={minStartDate}
                     max={calendar.max_date}
-                    class="mt-1 h-11"
+                    class="mt-1.5 h-12 rounded-[10px] bg-background"
                     onchange={() => {
                         if (endDate < startDate) {
                             endDate = startDate;
@@ -894,66 +882,64 @@
                     }}
                 />
             </label>
-            <label class="block text-[11px] font-medium text-stone-700">
+            <label class="block text-xs font-medium text-foreground">
                 Tanggal selesai
                 <Input
                     type="date"
                     bind:value={endDate}
                     min={startDate || minStartDate}
                     max={calendar.max_date}
-                    class="mt-1 h-11"
+                    class="mt-1.5 h-12 rounded-[10px] bg-background"
                 />
             </label>
         </div>
 
-        <div class="mt-3 rounded-md border border-stone-200 bg-stone-50 p-2.5">
+        <div class="rounded-2xl border border-border bg-background p-3.5">
             <div class="flex items-baseline justify-between gap-2">
-                <p class="text-[11px] text-stone-600">Hari kerja efektif</p>
-                <p
-                    class="font-mono text-base font-semibold tabular-nums text-stone-900"
-                >
+                <p class="text-xs text-muted-foreground">Hari kerja efektif</p>
+                <p class="text-base font-medium tabular-nums text-foreground">
                     {previewTotalDays}
-                    <span class="text-[10px] font-normal text-stone-500">
+                    <span class="text-xs font-normal text-muted-foreground">
                         dari {previewCalendarDays} hari kalender
                     </span>
                 </p>
             </div>
 
             {#if invalidRange}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Tanggal selesai tidak boleh sebelum tanggal mulai.
                 </p>
             {/if}
 
             {#if outsideAllowedWindow}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Tanggal harus berada antara {formatDate(minStartDate)} dan
                     {formatDate(calendar.max_date)}.
                 </p>
             {/if}
 
             {#if noEffectiveDays}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Rentang tanggal tidak memuat hari kerja efektif. Pilih
                     tanggal lain.
                 </p>
             {/if}
 
             {#if dinasIncomplete}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Lengkapi lokasi tujuan dan jam mulai agenda dinas.
                 </p>
             {/if}
 
             {#if type === 'DINAS_LUAR' && previewTotalDays === 0}
-                <p class="mt-1 text-[11px] text-blue-700">
+                <p class="mt-1.5 text-xs text-[#4E2E17]">
                     Dinas pada hari libur/akhir pekan tetap dapat diajukan dengan
                     0 hari kerja efektif.
                 </p>
             {/if}
 
             {#if hasUnpublishedDates}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Jadwal kerja belum terbit untuk {unpublishedDates
                         .slice(0, 3)
                         .map(formatDate)
@@ -964,20 +950,20 @@
             {/if}
 
             {#if exceedsBalance}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Saldo cuti tidak mencukupi (tersedia
                     {formatDays(balance.available_balance)} hari).
                 </p>
             {/if}
 
             {#if izinTooLong}
-                <p class="mt-1 text-[11px] font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700">
                     Izin maksimal 2 hari kerja efektif.
                 </p>
             {/if}
 
             {#if monthlyWarningMonths.length > 0}
-                <p class="mt-1 text-[11px] leading-snug text-yellow-800">
+                <p class="mt-1.5 text-xs leading-5 text-amber-800">
                     Cuti bulan
                     {monthlyWarningMonths.map(formatMonth).join(', ')} melewati
                     batas normal 2 hari/bulan. HR akan meminta konfirmasi.
@@ -986,71 +972,73 @@
         </div>
 
         {#if type === 'DINAS_LUAR'}
-            <div class="mt-3 space-y-2">
-                <label class="block text-[11px] font-medium text-stone-700">
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="block text-xs font-medium text-foreground">
                     Lokasi / kota tujuan
                     <Input
                         bind:value={destinationLocation}
                         placeholder="Contoh: Bandung"
-                        class="mt-1 h-11"
+                        class="mt-1.5 h-12 rounded-[10px] bg-background"
                     />
                 </label>
-                <label class="block text-[11px] font-medium text-stone-700">
+                <label class="block text-xs font-medium text-foreground">
                     Jam mulai agenda
                     <Input
                         type="time"
                         bind:value={scheduledStartTime}
-                        class="mt-1 h-11"
+                        class="mt-1.5 h-12 rounded-[10px] bg-background"
                     />
                 </label>
             </div>
         {/if}
 
-        <label class="mt-3 block text-[11px] font-medium text-stone-700">
-            Alasan pengajuan
-            <textarea
-                bind:value={reason}
-                rows="3"
-                maxlength="1000"
-                placeholder="Jelaskan keperluan pengajuanÃ¢â‚¬Â¦"
-                class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm leading-snug text-stone-900 placeholder:text-stone-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            ></textarea>
-        </label>
-        {#if reasonInvalid}
-            <p class="mt-1 text-[11px] text-stone-500">
-                Alasan minimal 3 karakter.
-            </p>
-        {/if}
+        <div>
+            <label class="block text-xs font-medium text-foreground">
+                Alasan pengajuan
+                <textarea
+                    bind:value={reason}
+                    rows="3"
+                    maxlength="1000"
+                    placeholder="Jelaskan keperluan pengajuan…"
+                    class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                ></textarea>
+            </label>
+            {#if reasonInvalid}
+                <p class="mt-1 text-xs text-muted-foreground">
+                    Alasan minimal 3 karakter.
+                </p>
+            {/if}
+        </div>
 
         {#if type === 'SAKIT' || type === 'IZIN' || type === 'DINAS_LUAR'}
             <div
-                class="mt-3 rounded-md border p-2.5 {type === 'SAKIT'
+                class="rounded-2xl border p-3.5 {type === 'SAKIT'
                     ? hasAttachment
-                        ? 'border-green-300 bg-green-50/60'
-                        : 'border-red-200 bg-red-50/60'
-                    : 'border-stone-200 bg-stone-50'}"
+                        ? 'border-emerald-200 bg-emerald-50/70'
+                        : 'border-red-200 bg-red-50/70'
+                    : 'border-border bg-background'}"
             >
                 <p
-                    class="flex items-center gap-1.5 text-[11px] font-semibold {type ===
+                    class="flex items-center gap-1.5 text-xs font-medium {type ===
                     'SAKIT'
                         ? hasAttachment
-                            ? 'text-green-800'
+                            ? 'text-emerald-800'
                             : 'text-red-800'
-                        : 'text-stone-700'}"
+                        : 'text-foreground'}"
                 >
                     {#if type === 'SAKIT'}
                         {#if hasAttachment}
-                            <CircleCheck class="size-3.5" />
+                            <CircleCheck class="size-4" strokeWidth={1.5} />
                             Surat Keterangan Dokter (terlampir)
                         {:else}
-                            <FileText class="size-3.5" />
+                            <FileText class="size-4" strokeWidth={1.5} />
                             Surat Keterangan Dokter (wajib)
                         {/if}
                     {:else if type === 'DINAS_LUAR'}
-                        <Paperclip class="size-3.5" />
+                        <Paperclip class="size-4" strokeWidth={1.5} />
                         Surat tugas (opsional)
                     {:else}
-                        <Paperclip class="size-3.5" />
+                        <Paperclip class="size-4" strokeWidth={1.5} />
                         Lampiran (opsional)
                     {/if}
                 </p>
@@ -1059,28 +1047,28 @@
                     type="file"
                     accept=".jpg,.jpeg,.png,.pdf"
                     onchange={handleFileChange}
-                    class="mt-1.5 block w-full text-[11px] text-stone-700 file:mr-2 file:rounded-md file:border-0 file:bg-white file:px-2 file:py-1 file:text-[11px] file:font-medium file:text-stone-700"
+                    class="mt-2 block w-full text-xs text-foreground file:mr-2.5 file:rounded-[10px] file:border file:border-border file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-foreground"
                 />
                 <p
-                    class="mt-1 text-[10px] {type === 'SAKIT'
+                    class="mt-1.5 text-[11px] {type === 'SAKIT'
                         ? hasAttachment
-                            ? 'text-green-700'
+                            ? 'text-emerald-700'
                             : 'text-red-700'
-                        : 'text-stone-500'}"
+                        : 'text-muted-foreground'}"
                 >
                     Format JPG/PNG/PDF, maksimal 2 MB.
                 </p>
                 {#if attachment}
-                    <div
-                        class="mt-1 flex items-center justify-between gap-2"
-                    >
-                        <p class="text-[11px] font-medium text-stone-700">
-                            {attachment.name} Ã‚Â·
-                            {Math.round(attachment.size / 1024)} KB
+                    <div class="mt-2 flex items-center justify-between gap-2">
+                        <p class="text-xs font-medium text-foreground">
+                            {attachment.name},
+                            <span class="tabular-nums">
+                                {Math.round(attachment.size / 1024)} KB
+                            </span>
                         </p>
                         <button
                             type="button"
-                            class="cursor-pointer text-[11px] font-medium text-red-700 hover:underline"
+                            class="cursor-pointer text-xs font-medium text-red-700 hover:underline"
                             onclick={clearAttachment}
                         >
                             Hapus
@@ -1088,7 +1076,7 @@
                     </div>
                 {/if}
                 {#if attachmentError}
-                    <p class="mt-1 text-[11px] font-medium text-red-700">
+                    <p class="mt-1.5 text-xs font-medium text-red-700">
                         {attachmentError}
                     </p>
                 {/if}
@@ -1098,13 +1086,13 @@
         {#if formError}
             <p
                 role="alert"
-                class="animate-nudge-x mt-3 rounded-xl border border-red-300 bg-red-50 p-2.5 text-[12px] leading-snug text-red-800"
+                class="animate-nudge-x rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800"
             >
                 {formError}
             </p>
         {/if}
 
-        <p class="mt-3 rounded-xl bg-stone-100 p-2.5 text-[10px] leading-snug text-stone-600">
+        <p class="rounded-xl bg-muted p-3 text-[11px] leading-4 text-muted-foreground">
             {#if calendar.requires_published_schedule}
                 Pilih tanggal sesuai jadwal 3 bulan yang sudah terbit. Hari
                 libur tidak dihitung.
@@ -1115,19 +1103,20 @@
 
         <Button
             type="button"
-            class="mt-3 min-h-12 w-full cursor-pointer rounded-xl active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
             disabled={!canSubmit}
             onclick={submitLeave}
         >
-            {submitting ? 'MengirimÃ¢â‚¬Â¦' : 'Kirim Pengajuan'}
+            {submitting ? 'Mengirim…' : 'Kirim pengajuan'}
         </Button>
+    </div>
 {/snippet}
 
 {#if !desktop}
     <Sheet bind:open={formOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
             {@render leaveForm()}
         </SheetContent>
@@ -1142,38 +1131,36 @@
         }
     }}
 >
-    <DialogContent class="max-w-sm border-stone-200 bg-white p-4 shadow-lg">
+    <DialogContent class="max-w-sm rounded-2xl border-border bg-white p-5 shadow-lg">
         {#if cancelTarget}
             {@const targetType = typeMeta(cancelTarget.type)}
-            <h2 class="text-sm font-semibold text-stone-900">
+            <h2 class="text-base font-medium text-foreground">
                 Batalkan pengajuan ini?
             </h2>
-            <p class="mt-1 text-xs leading-snug text-stone-600">
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
                 Pengajuan yang dibatalkan tidak dapat dikembalikan.
             </p>
-            <div
-                class="mt-3 rounded-md border border-stone-200 bg-stone-50 p-2.5 text-xs text-stone-700"
-            >
-                <div class="flex flex-wrap items-center gap-1.5">
+            <div class="mt-3 rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-2">
                     <span class={targetType.className}>{targetType.label}</span>
-                    <span class="font-mono text-[11px] tabular-nums text-stone-600">
+                    <span class="tabular-nums text-muted-foreground">
                         {formatDate(cancelTarget.start_date)}
                         {#if cancelTarget.start_date.slice(0, 10) !== cancelTarget.end_date.slice(0, 10)}
-                            Ã¢â‚¬â€œ {formatDate(cancelTarget.end_date)}
+                            – {formatDate(cancelTarget.end_date)}
                         {/if}
                     </span>
                 </div>
-                <p class="mt-1 font-mono text-[11px] font-medium tabular-nums text-stone-900">
+                <p class="mt-1.5 font-medium tabular-nums text-foreground">
                     {formatDays(cancelTarget.total_days)} hari kerja efektif
                 </p>
             </div>
-            <div class="mt-4 flex gap-2">
+            <div class="mt-4 flex gap-2.5">
                 <Button
                     type="button"
                     variant="outline"
                     class={desktop
-                        ? 'h-9 flex-1 border-stone-300 text-xs'
-                        : 'min-h-11 flex-1 border-stone-300'}
+                        ? 'h-10 flex-1 cursor-pointer rounded-[10px] text-xs'
+                        : 'h-12 flex-1 cursor-pointer rounded-[10px]'}
                     disabled={cancellingId !== null}
                     onclick={() => {
                         cancelTarget = null;
@@ -1184,11 +1171,13 @@
                 <Button
                     type="button"
                     variant="destructive"
-                    class={desktop ? 'h-9 flex-1 text-xs' : 'min-h-12 flex-1'}
+                    class={desktop
+                        ? 'h-10 flex-1 cursor-pointer rounded-[10px] text-xs'
+                        : 'h-12 flex-1 cursor-pointer rounded-[10px]'}
                     disabled={cancellingId !== null}
                     onclick={confirmCancelRequest}
                 >
-                    {cancellingId !== null ? 'MembatalkanÃ¢â‚¬Â¦' : 'Ya, Batalkan'}
+                    {cancellingId !== null ? 'Membatalkan…' : 'Ya, batalkan'}
                 </Button>
             </div>
         {/if}

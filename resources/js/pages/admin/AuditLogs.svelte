@@ -112,7 +112,7 @@
         user_shift_schedules: 'Jadwal Harian',
         holidays: 'Hari Libur',
         activity_categories: 'Kategori Aktivitas',
-        talenta_mappings: 'Kode Talenta',
+        export_mappings: 'Kode Ekspor',
     };
 
     const actionLabels: Record<string, string> = {

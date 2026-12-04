@@ -93,7 +93,7 @@ Teks pada tombol coklat putih (kontras di atas 4.5:1). Badge status memakai lata
 | Profil dan keamanan | Info akun (read-only), ganti password | |
 | Dashboard HR | Satu grafik utama kehadiran, peringkat keterlambatan per cabang, antrean approval | Filter cabang dan tanggal |
 | Approval HR | Foto masuk vs referensi, peta dan jarak, badge | Setujui/Tolak dengan alasan, tidak bisa memproses milik sendiri |
-| Master data, Talenta, Audit | Tabel dan form dalam kartu | Ekspor, jejak audit read-only |
+| Master data, Ekspor, Audit | Tabel dan form dalam kartu | Ekspor, jejak audit read-only |
 
 ## 7. Catatan teknis
 - Token ada di `resources/css/app.css` (`:root` dan `@theme inline`). Komponen `ui/*` ikut berubah otomatis.

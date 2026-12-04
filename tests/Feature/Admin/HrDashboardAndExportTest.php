@@ -15,6 +15,7 @@ use App\Mail\AttendanceRejectedMail;
 use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
+use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -23,7 +24,6 @@ use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
-use App\Models\TalentaMapping;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
@@ -186,7 +186,7 @@ test('exports enforce 93 day max, warn on pending leaves, and write EXPORT_ATTEN
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
-    $this->actingAs($hr)->getJson('/admin/exports/talenta-office?start_date=2026-01-01&end_date=2026-06-01')
+    $this->actingAs($hr)->getJson('/admin/exports/office-attendance?start_date=2026-01-01&end_date=2026-06-01')
         ->assertUnprocessable();
 
     LeaveRequest::query()->create([
@@ -210,12 +210,12 @@ test('exports enforce 93 day max, warn on pending leaves, and write EXPORT_ATTEN
         'clock_in_status' => VerificationStatus::PENDING_REVIEW,
     ]);
 
-    $this->actingAs($hr)->getJson('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23')
+    $this->actingAs($hr)->getJson('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23')
         ->assertStatus(409)
         ->assertJsonPath('requires_pending_confirmation', true)
         ->assertJsonPath('pending_attendance_count', 1);
 
-    $this->actingAs($hr)->get('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
+    $this->actingAs($hr)->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
         ->assertOk();
 
     $this->actingAs($hr)->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23')
@@ -227,7 +227,7 @@ test('exports enforce 93 day max, warn on pending leaves, and write EXPORT_ATTEN
     expect(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(3);
 });
 
-test('talenta office export writes tenure-based time off codes for collective leave days', function () {
+test('office attendance export writes tenure-based time off codes for collective leave days', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-20 09:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -258,7 +258,7 @@ test('talenta office export writes tenure-based time off codes for collective le
     ]);
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-03-20&end_date=2026-03-20&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-03-20&end_date=2026-03-20&confirm_pending=1')
         ->assertOk();
 
     $lines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($response->streamedContent())) ?: []));
@@ -333,7 +333,7 @@ test('dashboard recap does not create missing schedules', function () {
     CarbonImmutable::setTestNow();
 });
 
-test('talenta export does not create missing schedules', function () {
+test('office attendance export does not create missing schedules', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create([
@@ -348,7 +348,7 @@ test('talenta export does not create missing schedules', function () {
     $employee = makePatternUserWithoutSchedules($office, '2023-01-01');
 
     $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
         ->assertOk();
 
     expect(UserShiftSchedule::query()
@@ -390,7 +390,7 @@ function makePatternUserWithoutSchedules(Location $office, string $joinDate): Us
     ]);
 }
 
-test('talenta file 1 writes off-day overtime only when enabled and origin not swapped', function () {
+test('file 1 export writes off-day overtime only when enabled and origin not swapped', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -427,14 +427,14 @@ test('talenta file 1 writes off-day overtime only when enabled and origin not sw
         'clock_in_anomaly_flags' => ['OFF_DAY_ATTENDANCE'],
     ]);
 
-    TalentaMapping::query()->create([
-        'mapping_key' => 'export_offday_overtime_to_talenta',
+    ExportMapping::query()->create([
+        'mapping_key' => 'export_offday_overtime_to_export',
         'mapping_value' => 'true',
         'description' => 'Test',
     ]);
 
     $res = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-22&end_date=2026-11-22&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-22&end_date=2026-11-22&confirm_pending=1')
         ->assertOk();
     $row = collect(exportRows($res->streamedContent()))->first(fn (array $row): bool => $row[0] === 'OVT01');
 
@@ -456,7 +456,7 @@ test('talenta file 1 writes off-day overtime only when enabled and origin not sw
     ]);
 
     $swapped = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-22&end_date=2026-11-22&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-22&end_date=2026-11-22&confirm_pending=1')
         ->assertOk();
     $swappedRow = collect(exportRows($swapped->streamedContent()))->first(fn (array $row): bool => $row[0] === 'OVT01');
 
@@ -466,7 +466,7 @@ test('talenta file 1 writes off-day overtime only when enabled and origin not sw
     CarbonImmutable::setTestNow();
 });
 
-test('talenta file 1 uses dinas times for schedule when mapping enabled', function () {
+test('file 1 export uses dinas times for schedule when mapping enabled', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -503,7 +503,7 @@ test('talenta file 1 uses dinas times for schedule when mapping enabled', functi
     ]);
 
     $res = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
         ->assertOk();
     $row = collect(exportRows($res->streamedContent()))->first(fn (array $row): bool => $row[0] === 'DNS01');
 
@@ -829,7 +829,7 @@ test('approval queue flags HR leave that leaves fewer than two HR working', func
     CarbonImmutable::setTestNow();
 });
 
-test('talenta export warns when only attendance is pending review', function () {
+test('office attendance export warns when only attendance is pending review', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
@@ -845,13 +845,13 @@ test('talenta export warns when only attendance is pending review', function () 
     ]);
 
     $this->actingAs($hr)
-        ->getJson('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23')
+        ->getJson('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23')
         ->assertStatus(409)
         ->assertJsonPath('pending_count', 0)
         ->assertJsonPath('pending_attendance_count', 1);
 });
 
-test('talenta office export supports xlsx with the Sheet1 tab and string NIK', function () {
+test('office attendance export supports xlsx with the Sheet1 tab and string NIK', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-20 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -864,7 +864,7 @@ test('talenta office export supports xlsx with the Sheet1 tab and string NIK', f
     ]);
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-20&end_date=2026-11-20&format=xlsx&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-20&format=xlsx&confirm_pending=1')
         ->assertOk();
 
     expect($response->headers->get('content-disposition'))->toContain('.xlsx');
@@ -1078,7 +1078,7 @@ test('correcting a rejected clock-in cancels same-day pending leave and releases
     CarbonImmutable::setTestNow();
 });
 
-test('talenta export keeps employees active before their deactivation date and stops after', function () {
+test('office attendance export keeps employees active before their deactivation date and stops after', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -1093,7 +1093,7 @@ test('talenta export keeps employees active before their deactivation date and s
     ]);
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-18&end_date=2026-11-22&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-18&end_date=2026-11-22&confirm_pending=1')
         ->assertOk();
 
     $dates = collect(exportRows($response->streamedContent()))
@@ -1604,7 +1604,7 @@ test('CsvSanitizer preserves negative coordinates and dash while neutralizing fo
         ->and($sanitizer->sanitizeCell("\r-1"))->toBe("'-1");
 });
 
-test('talentaOffice export falls back to defaultShiftPattern when UserShiftSchedule row is missing', function () {
+test('officeAttendance export falls back to defaultShiftPattern when UserShiftSchedule row is missing', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -1635,7 +1635,7 @@ test('talentaOffice export falls back to defaultShiftPattern when UserShiftSched
         'join_date' => '2026-01-01',
     ]);
 
-    $response = $this->actingAs($hr)->get('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23&format=csv');
+    $response = $this->actingAs($hr)->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&format=csv');
     $response->assertOk();
     $csv = $response->streamedContent();
 
@@ -1749,7 +1749,7 @@ test('dashboard recap labels collective leave and unapproved collective-leave at
     CarbonImmutable::setTestNow();
 });
 
-test('talenta file 1 uses the clock-in schedule snapshot and CB fallback for unapproved attendance', function () {
+test('file 1 export uses the clock-in schedule snapshot and CB fallback for unapproved attendance', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-02 09:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -1798,7 +1798,7 @@ test('talenta file 1 uses the clock-in schedule snapshot and CB fallback for una
     ]);
 
     $csv = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-03-02&end_date=2026-03-02&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-03-02&end_date=2026-03-02&confirm_pending=1')
         ->assertOk()
         ->streamedContent();
 
@@ -1828,7 +1828,7 @@ test('talenta file 1 uses the clock-in schedule snapshot and CB fallback for una
     ]);
 
     $cbCsv = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-03-20&end_date=2026-03-20&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-03-20&end_date=2026-03-20&confirm_pending=1')
         ->assertOk()
         ->streamedContent();
 
@@ -1904,7 +1904,7 @@ test('dashboard renders when only sales visits await review', function () {
     CarbonImmutable::setTestNow();
 });
 
-test('talenta file 1 never exports PENDING_REVIEW as H and marks a closed today as A', function () {
+test('file 1 export never exports PENDING_REVIEW as H and marks a closed today as A', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 17:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -1949,7 +1949,7 @@ test('talenta file 1 never exports PENDING_REVIEW as H and marks a closed today 
     ]);
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-20&end_date=2026-11-23&format=csv&confirm_pending=1')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-23&format=csv&confirm_pending=1')
         ->assertOk();
 
     $rows = collect(explode("\n", trim($response->streamedContent())))
@@ -2177,7 +2177,7 @@ test('dashboard pending queue extends today cutoff using DINAS_LUAR leave type',
     CarbonImmutable::setTestNow();
 });
 
-test('talenta file 1 today-window warning ignores users outside employment window', function () {
+test('file 1 export today-window warning ignores users outside employment window', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
@@ -2206,7 +2206,7 @@ test('talenta file 1 today-window warning ignores users outside employment windo
     ]);
 
     $this->actingAs($hr)
-        ->get('/admin/exports/talenta-office?start_date=2026-11-23&end_date=2026-11-23')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23')
         ->assertOk();
 
     CarbonImmutable::setTestNow();

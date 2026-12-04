@@ -7,7 +7,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
 2. **Profil Read-Only**: Nonaktifkan edit `name`/`email` mandiri di `/settings/profile` (hanya ganti password mandiri di `/settings/security` sesuai US-002; perubahan data karyawan hanya melalui HR Master Data).
 3. **Hardening Docker & MySQL 8.4**: Hardening penuh pada `docker-compose.yml`, pisahkan dev-only services (`mailpit`, port host publik) ke `docker-compose.override.yml`, wajibkan `REDIS_PASSWORD`, batasi mount Nginx ke `./public`, dan perbaiki `docker/mysql/init.sql` agar hak akses `audit_logs` benar-benar `SELECT, INSERT` saja di MySQL 8.4.
 4. **Canonical Audit Hash**: Belum ada data produksi *live* — langsung terapkan canonical recursive `ksort` pada `AuditLogger::hashFor()` serta filter blacklist case-insensitive di level model `AuditLog::creating`.
-5. **Ketegasan File 1 Talenta**: Tegakkan penuh PRD v10 US-008 (hanya `AUTO_APPROVED`/`APPROVED` diekspor sebagai `H`; `PENDING_REVIEW` tidak jadi `H`; hari ini setelah `effective_end_time` jadi `A`; tampilkan warning modal bila rentang mencakup hari berjalan).
+5. **Ketegasan File 1 Ekspor**: Tegakkan penuh PRD v10 US-008 (hanya `AUTO_APPROVED`/`APPROVED` diekspor sebagai `H`; `PENDING_REVIEW` tidak jadi `H`; hari ini setelah `effective_end_time` jadi `A`; tampilkan warning modal bila rentang mencakup hari berjalan).
 6. **Enkripsi Cookie `lsi_device_id`**: Aktifkan enkripsi/HMAC Laravel pada `lsi_device_id` (hapus dari `encryptCookies(except: ...)`) dan paksa flag `Secure` aktif di environment produksi.
 
 ---
@@ -52,7 +52,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
 - [ ] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**
   - Bungkus pembacaan `user_shift_schedules` + `upsert` dalam `DB::transaction` dengan `lockForUpdate()` (lock baris user / jadwal tanggal target) agar tidak pernah menimpa baris `MANUAL_OVERRIDE` / Ganti Hari yang dibuat bersamaan.
   - Set `created_by => null` untuk baris `source = PATTERN` sesuai PRD US-001.
-- [ ] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Talenta (`app/Http/Controllers/Admin/ExportController.php`)**
+- [ ] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Ekspor (`app/Http/Controllers/Admin/ExportController.php`)**
   - Prioritas 5: Hanya ekspor sebagai Hadir (`H`) jika `in_array($log->clock_in_status, [AUTO_APPROVED, APPROVED], true)` — jangan ekspor `PENDING_REVIEW` sebagai `H`.
   - Prioritas 2 (`COLLECTIVE_LEAVE` dengan kehadiran sah utuh): Restorasi `Shift`, `Schedule In`, dan `Schedule Out` dari snapshot `attendance_logs` (`shift_id`, `schedule_start_time`, `schedule_end_time`), bukan `'dayoff'` / `'00:00'`.
   - Hari berjalan (`$dateStr === $todayLocal`): Jika waktu cabang sudah `>= effective_end_time` tanpa absensi sah, ekspor sebagai Alpa (`A`); jika rentang ekspor menyertakan `$todayLocal` yang jendelanya masih terbuka, sertakan peringatan pada response 409 warning modal.

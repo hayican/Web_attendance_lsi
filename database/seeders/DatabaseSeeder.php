@@ -6,11 +6,11 @@ use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use App\Enums\UserRole;
 use App\Models\ActivityCategory;
+use App\Models\ExportMapping;
 use App\Models\LeaveBalance;
 use App\Models\Location;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
-use App\Models\TalentaMapping;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
@@ -191,7 +191,7 @@ class DatabaseSeeder extends Seeder
             );
         }
 
-        TalentaMapping::ensureDefaults();
+        ExportMapping::ensureDefaults();
 
         $defaultPassword = Hash::make('password');
 

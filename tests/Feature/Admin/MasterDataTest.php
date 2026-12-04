@@ -12,6 +12,7 @@ use App\Enums\UserRole;
 use App\Http\Middleware\EnsureSingleSession;
 use App\Models\ActivityCategory;
 use App\Models\AuditLog;
+use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -19,7 +20,6 @@ use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
-use App\Models\TalentaMapping;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Services\LoginThrottleService;
@@ -450,7 +450,7 @@ test('manual balance adjustment and atomic CSV import preserve used/pending days
     // Official header format (nik,year,adjustment_days,notes) preserves used/pending, allows <= 0 for < 1 yr, logs notes to audit reason
     $this->actingAs($hr)->postJson('/admin/users/leave-balances/import', [
         'rows' => [
-            ['nik' => 'EMP888', 'year' => 2026, 'adjustment_days' => -1.5, 'notes' => 'Migrasi saldo Talenta Q1'],
+            ['nik' => 'EMP888', 'year' => 2026, 'adjustment_days' => -1.5, 'notes' => 'Migrasi saldo Q1'],
             ['nik' => 'EMP889', 'year' => 2026, 'adjustment_days' => 0.0, 'notes' => 'Inisialisasi karyawan baru'],
         ],
     ])->assertOk()->assertJsonPath('updated_count', 2);
@@ -467,7 +467,7 @@ test('manual balance adjustment and atomic CSV import preserve used/pending days
         ->where('entity', 'leave_balances')
         ->where('record_id', $empBal->id)
         ->where('action', AuditAction::BULK_IMPORT)
-        ->where('reason', 'Migrasi saldo Talenta Q1')
+        ->where('reason', 'Migrasi saldo Q1')
         ->exists())->toBeTrue();
 
     // Scheduler owns base_quota/prorated_deduction: CSV values are ignored, adjustment_days remains the only lever
@@ -482,38 +482,38 @@ test('manual balance adjustment and atomic CSV import preserve used/pending days
     CarbonImmutable::setTestNow();
 });
 
-test('HR can view all 9 Talenta mappings, update code and boolean options with validation and audit logging', function () {
+test('HR can view all 9 export mappings, update code and boolean options with validation and audit logging', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
-    // Visiting /admin/talenta-mapping auto-seeds all 9 canonical PRD keys
-    $this->actingAs($hr)->get('/admin/talenta-mapping')->assertOk();
-    expect(TalentaMapping::query()->count())->toBe(9);
+    // Visiting /admin/export-mapping auto-seeds all 9 canonical PRD keys
+    $this->actingAs($hr)->get('/admin/export-mapping')->assertOk();
+    expect(ExportMapping::query()->count())->toBe(9);
 
-    $present = TalentaMapping::query()->where('mapping_key', 'attendance_present')->firstOrFail();
-    $overtimeOpt = TalentaMapping::query()->where('mapping_key', 'export_offday_overtime_to_talenta')->firstOrFail();
+    $present = ExportMapping::query()->where('mapping_key', 'attendance_present')->firstOrFail();
+    $overtimeOpt = ExportMapping::query()->where('mapping_key', 'export_offday_overtime_to_export')->firstOrFail();
 
     // Formula prefix blocked on text mapping
-    $this->actingAs($hr)->patchJson("/admin/talenta-mapping/{$present->id}", [
+    $this->actingAs($hr)->patchJson("/admin/export-mapping/{$present->id}", [
         'mapping_value' => '=CMD()',
     ])->assertUnprocessable();
 
     // Invalid boolean value blocked on option key
-    $this->actingAs($hr)->patchJson("/admin/talenta-mapping/{$overtimeOpt->id}", [
+    $this->actingAs($hr)->patchJson("/admin/export-mapping/{$overtimeOpt->id}", [
         'mapping_value' => 'yes',
     ])->assertUnprocessable();
 
-    $this->actingAs($hr)->patchJson("/admin/talenta-mapping/{$present->id}", [
+    $this->actingAs($hr)->patchJson("/admin/export-mapping/{$present->id}", [
         'mapping_value' => 'PRS',
         'description' => 'Hadir Kantor',
     ])->assertOk()->assertJsonPath('mapping.mapping_value', 'PRS');
 
-    $this->actingAs($hr)->patchJson("/admin/talenta-mapping/{$overtimeOpt->id}", [
+    $this->actingAs($hr)->patchJson("/admin/export-mapping/{$overtimeOpt->id}", [
         'mapping_value' => 'true',
     ])->assertOk()->assertJsonPath('mapping.mapping_value', 'true');
 
-    expect(AuditLog::query()->where('entity', 'talenta_mappings')->where('record_id', $present->id)->exists())->toBeTrue();
-    expect(AuditLog::query()->where('entity', 'talenta_mappings')->where('record_id', $overtimeOpt->id)->exists())->toBeTrue();
+    expect(AuditLog::query()->where('entity', 'export_mappings')->where('record_id', $present->id)->exists())->toBeTrue();
+    expect(AuditLog::query()->where('entity', 'export_mappings')->where('record_id', $overtimeOpt->id)->exists())->toBeTrue();
 });
 
 test('HR-created user has non-null email_verified_at, can access security settings, and password reset revokes active session', function () {

@@ -74,7 +74,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('reviews/bulk-approve', [HrDashboardController::class, 'bulkApprove'])->middleware('throttle:20,1')->name('reviews.bulk-approve');
         Route::post('attendance/manual', [HrDashboardController::class, 'storeManualAttendance'])->name('attendance.manual');
 
-        Route::get('exports/talenta-office', [ExportController::class, 'talentaOffice'])->middleware('throttle:10,1')->name('exports.talenta-office');
+        Route::get('exports/office-attendance', [ExportController::class, 'officeAttendance'])->middleware('throttle:10,1')->name('exports.office-attendance');
         Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:10,1')->name('exports.sales-visits');
         Route::get('exports/audit', [ExportController::class, 'auditInternal'])->middleware('throttle:10,1')->name('exports.audit');
 
@@ -115,8 +115,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::patch('activity-categories/{activityCategory}', [MasterDataController::class, 'updateActivityCategory'])->name('activity-categories.update');
         Route::post('activity-categories/{activityCategory}/deactivate', [MasterDataController::class, 'deactivateActivityCategory'])->name('activity-categories.deactivate');
 
-        Route::get('talenta-mapping', [MasterDataController::class, 'talentaMappingIndex'])->name('talenta-mapping.index');
-        Route::patch('talenta-mapping/{talentaMapping}', [MasterDataController::class, 'updateTalentaMapping'])->name('talenta-mapping.update');
+        Route::get('export-mapping', [MasterDataController::class, 'exportMappingIndex'])->name('export-mapping.index');
+        Route::patch('export-mapping/{exportMapping}', [MasterDataController::class, 'updateExportMapping'])->name('export-mapping.update');
     });
 
     Route::get('admin/audit-logs', [MasterDataController::class, 'auditLogsIndex'])->name('admin.audit-logs.index');

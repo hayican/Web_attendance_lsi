@@ -233,7 +233,7 @@
     );
 
     const badgeBase =
-        'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border whitespace-nowrap';
+        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap';
 
     const holidayYears = $derived(
         Array.from(new Set(holidays.map((h) => h.holiday_date.slice(0, 4)))).sort((a, b) =>
@@ -253,16 +253,16 @@
 
     function activeBadge(active: boolean): string {
         return active
-            ? `${badgeBase} border-green-300 bg-green-50 text-green-700`
-            : `${badgeBase} border-stone-300 bg-stone-100 text-stone-700`;
+            ? `${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-800`
+            : `${badgeBase} border-border bg-muted text-muted-foreground`;
     }
 
     function locStatusBadge(status: string): string {
         if (status === 'ACTIVE')
-            return `${badgeBase} border-green-300 bg-green-50 text-green-700`;
+            return `${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-800`;
         if (status === 'PENDING_VERIFICATION')
-            return `${badgeBase} border-yellow-300 bg-yellow-50 text-yellow-800`;
-        return `${badgeBase} border-red-300 bg-red-50 text-red-700`;
+            return `${badgeBase} border-amber-200 bg-amber-50 text-amber-800`;
+        return `${badgeBase} border-red-200 bg-red-50 text-red-700`;
     }
 
     function roleLabel(role: UserItem['role']): string {
@@ -279,10 +279,10 @@
 
     function holidayTypeBadge(type: HolidayItem['holiday_type']): string {
         if (type === 'COLLECTIVE_LEAVE')
-            return `${badgeBase} border-violet-300 bg-violet-50 text-violet-700`;
+            return `${badgeBase} border-[#8B5A2B]/30 bg-[#F0EFEC] text-[#4E2E17]`;
         if (type === 'LOCAL')
-            return `${badgeBase} border-amber-300 bg-amber-50 text-amber-800`;
-        return `${badgeBase} border-sky-300 bg-sky-50 text-sky-700`;
+            return `${badgeBase} border-amber-200 bg-amber-50 text-amber-800`;
+        return `${badgeBase} border-border bg-muted text-foreground`;
     }
 
     function holidayTypeLabel(type: HolidayItem['holiday_type']): string {
@@ -749,6 +749,19 @@
     let lTimezone = $state('Asia/Jakarta');
     let lWorkDays = $state<number[]>([1, 2, 3, 4, 5]);
 
+    function timezoneLabel(tz: string): string {
+        if (tz === 'Asia/Makassar') {
+            return 'WITA';
+        }
+        if (tz === 'Asia/Jayapura') {
+            return 'WIT';
+        }
+        if (tz === 'Asia/Jakarta') {
+            return 'WIB';
+        }
+        return tz;
+    }
+
     function openLocationModal(
         type: 'OFFICE' | 'OUTLET',
         loc: LocationItem | null,
@@ -979,28 +992,26 @@
 
 <AppHead title="Master Data HR" />
 
-<div class="space-y-4 p-4 text-stone-900 lg:p-5">
-    <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm"
-    >
+<div class="space-y-5 p-6 text-foreground">
+    <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
-                Master Data HR &amp; Operasional
+            <h1 class="text-2xl leading-8 font-medium text-foreground">
+                Master data HR &amp; operasional
             </h1>
-            <p class="text-xs text-stone-200">
-                Kelola karyawan, pola jadwal &amp; jam shift, kantor cabang, outlet NOO, kategori aktivitas, dan hari libur
+            <p class="mt-1 text-xs text-muted-foreground">
+                Kelola karyawan, pola jadwal &amp; jam shift, kantor cabang, outlet NOO, kategori aktivitas, dan hari libur.
             </p>
         </div>
-        <div class="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs">
-            HR Admin Aktif: <span class="font-mono font-semibold tabular-nums">{activeHrCount}</span>
+        <div class="rounded-full border border-border bg-white px-3.5 py-1.5 text-xs text-muted-foreground">
+            HR Admin aktif: <span class="font-medium tabular-nums text-foreground">{activeHrCount}</span>
         </div>
     </div>
 
     {#if activeHrCount < 2}
         <div
-            class="flex items-center gap-2 rounded-md border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs text-yellow-800"
+            class="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
         >
-            <AlertTriangle class="size-4 shrink-0" />
+            <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
             <span>
                 Perhatian: Baru terdapat {activeHrCount} HR Admin aktif. Minimal wajib 2 HR Admin aktif agar proses saling verifikasi berjalan.
             </span>
@@ -1008,35 +1019,35 @@
     {/if}
 
     {#if errorMsg}
-        <div class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
             {errorMsg}
         </div>
     {/if}
     {#if successMsg}
-        <div class="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
             {successMsg}
         </div>
     {/if}
 
     <!-- Tabs -->
-    <div class="flex flex-wrap gap-1.5 rounded-lg border border-stone-200 bg-white p-1.5 shadow-xs">
+    <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-white p-2">
         {#each [
             { key: 'users', label: `Karyawan (${users.length})` },
             { key: 'shifts', label: `Pola & Jam Shift (${patterns.length}/${shifts.length})` },
             { key: 'offices', label: `Kantor (${offices.length})` },
             {
                 key: 'outlets',
-                label: `Outlet & NOO (${outlets.length})${pendingNooCount ? ` Ã¢â‚¬Â¢ ${pendingNooCount} NOO` : ''}`,
+                label: `Outlet & NOO (${outlets.length})${pendingNooCount ? `, ${pendingNooCount} NOO` : ''}`,
             },
             { key: 'categories', label: `Kategori Aktivitas (${categories.length})` },
             { key: 'holidays', label: `Hari Libur (${holidays.length})` },
         ] as tab (tab.key)}
             <button
                 type="button"
-                class={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                class={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     activeTab === tab.key
-                        ? 'bg-[#8B5A2B] text-white'
-                        : 'text-stone-700 hover:bg-[#F0EFEC] hover:text-[#8B5A2B]'
+                        ? 'bg-primary text-white'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
                 onclick={() => {
                     activeTab = tab.key as TabKey;
@@ -1049,7 +1060,7 @@
 
     <!-- TAB 1: KARYAWAN -->
     {#if activeTab === 'users'}
-        <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+        <section class="rounded-2xl border border-border bg-white">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 p-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <Input
@@ -1100,7 +1111,7 @@
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-[13px]">
-                    <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                    <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                         <tr>
                             <th class="px-2.5">NIK / Nama</th>
                             <th class="px-2.5">Role</th>
@@ -1128,9 +1139,9 @@
                                         {/if}
                                         <div>
                                             <p class="font-medium text-stone-900">
-                                                <span class="font-mono tabular-nums">{u.nik}</span> Ã¢â‚¬Â¢ {u.name}
+                                                <span class="tabular-nums text-muted-foreground">{u.nik}</span> — {u.name}
                                                 {#if isSelf}
-                                                    <span class={`${badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700`}>
+                                                    <span class={`${badgeBase} ml-1.5 border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]`}>
                                                         Akun Anda
                                                     </span>
                                                 {/if}
@@ -1147,7 +1158,7 @@
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{availableLeave(u)} hr</td>
                                 <td class="px-2.5 py-2">
                                     <span class={activeBadge(u.is_active)}>
-                                        {u.is_active ? 'AKTIF' : 'NONAKTIF'}
+                                        {u.is_active ? 'Aktif' : 'Nonaktif'}
                                     </span>
                                 </td>
                                 <td class="px-2.5 py-2">
@@ -1230,7 +1241,7 @@
     <!-- TAB 2: POLA JADWAL & MASTER JAM SHIFT -->
     {#if activeTab === 'shifts'}
         <div class="space-y-4">
-            <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+            <section class="rounded-2xl border border-border bg-white">
                 <div class="flex items-center justify-between border-b border-stone-200 p-3">
                     <div>
                         <h2 class="text-sm font-semibold">Pola Jadwal Mingguan</h2>
@@ -1248,7 +1259,7 @@
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-[13px]">
-                        <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                        <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                             <tr>
                                 <th class="px-2.5">Nama Pola</th>
                                 <th class="px-2.5">Sen</th>
@@ -1314,7 +1325,7 @@
                 </div>
             </section>
 
-            <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+            <section class="rounded-2xl border border-border bg-white">
                 <div class="flex items-center justify-between border-b border-stone-200 p-3">
                     <h2 class="text-sm font-semibold">Master Jam Shift</h2>
                     <Button
@@ -1327,7 +1338,7 @@
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-[13px]">
-                        <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                        <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                             <tr>
                                 <th class="px-2.5">Kode</th>
                                 <th class="px-2.5">Nama Shift</th>
@@ -1344,7 +1355,7 @@
                                     <td class="px-2.5 py-2 font-mono font-semibold tabular-nums">{s.code}</td>
                                     <td class="px-2.5 py-2">{s.name}</td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
-                                        {s.start_time.slice(0, 5)} Ã¢â‚¬â€œ {s.end_time.slice(0, 5)}
+                                        {s.start_time.slice(0, 5)} – {s.end_time.slice(0, 5)}
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{s.grace_period_minutes} mnt</td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{s.auto_close_hours} jam</td>
@@ -1393,7 +1404,7 @@
 
     <!-- TAB 4: KANTOR -->
     {#if activeTab === 'offices'}
-        <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+        <section class="rounded-2xl border border-border bg-white">
             <div class="flex items-center justify-between border-b border-stone-200 p-3">
                 <h2 class="text-sm font-semibold">Lokasi Kantor Cabang</h2>
                 <Button
@@ -1406,7 +1417,7 @@
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-[13px]">
-                    <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                    <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                         <tr>
                             <th class="px-2.5">Kode</th>
                             <th class="px-2.5">Nama &amp; Alamat</th>
@@ -1426,7 +1437,7 @@
                                     <p class="text-[11px] text-stone-500">{loc.address}</p>
                                 </td>
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
-                                    {loc.latitude}, {loc.longitude} Ã¢â‚¬Â¢ R: {loc.radius_m}m
+                                    {loc.latitude}, {loc.longitude} (radius {loc.radius_m} m)
                                 </td>
                                 <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{loc.work_days?.join(',')}</td>
@@ -1472,7 +1483,7 @@
 
     <!-- TAB 5: OUTLET & VERIFIKASI NOO -->
     {#if activeTab === 'outlets'}
-        <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+        <section class="rounded-2xl border border-border bg-white">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 p-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <Input
@@ -1513,7 +1524,7 @@
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-[13px]">
-                    <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                    <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                         <tr>
                             <th class="px-2.5">Kode</th>
                             <th class="px-2.5">Nama &amp; Alamat Toko</th>
@@ -1544,9 +1555,9 @@
                                         {/if}
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
-                                        {loc.latitude}, {loc.longitude} Ã¢â‚¬Â¢ R: {loc.radius_m}m
+                                        {loc.latitude}, {loc.longitude} (radius {loc.radius_m} m)
                                     </td>
-                                    <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
+                                    <td class="px-2.5 py-2 font-mono text-xs">{timezoneLabel(loc.timezone)}</td>
                                     <td class="px-2.5 py-2">
                                         <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
                                     </td>
@@ -1599,7 +1610,7 @@
 
     <!-- TAB 6: KATEGORI AKTIVITAS -->
     {#if activeTab === 'categories'}
-        <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+        <section class="rounded-2xl border border-border bg-white">
             <div class="flex items-center justify-between border-b border-stone-200 p-3">
                 <h2 class="text-sm font-semibold">Kategori Aktivitas Sales</h2>
                 <Button
@@ -1612,7 +1623,7 @@
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-[13px]">
-                    <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                    <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                         <tr>
                             <th class="px-2.5">Nama Kategori</th>
                             <th class="px-2.5">Bebas Short Duration</th>
@@ -1671,7 +1682,7 @@
 
     <!-- TAB 7: HARI LIBUR & CUTI BERSAMA -->
     {#if activeTab === 'holidays'}
-        <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
+        <section class="rounded-2xl border border-border bg-white">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 p-3">
                 <div>
                     <h2 class="text-sm font-semibold">Kalender Hari Libur &amp; Cuti Bersama</h2>
@@ -1701,7 +1712,7 @@
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-[13px]">
-                    <thead class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase">
+                    <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                         <tr>
                             <th class="px-2.5">Tanggal</th>
                             <th class="px-2.5">Tipe</th>
@@ -1762,7 +1773,7 @@
 {#if userModalOpen}
     {@const isSelfEdit = editingUser !== null && editingUser.id === currentUserId}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
             <div class="mb-3 flex items-center justify-between border-b border-stone-200 pb-2">
                 <h3 class="text-sm font-semibold">
                     {editingUser ? `Edit Karyawan (${editingUser.nik})` : 'Tambah Karyawan Baru'}
@@ -1891,7 +1902,7 @@
 <!-- MODAL: RESET PASSWORD -->
 {#if resetTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Reset Password: {resetTarget.nik}</h3>
             <p class="mt-1 text-xs text-stone-600">Karyawan wajib mengganti password saat login berikutnya.</p>
             <Input
@@ -1928,7 +1939,7 @@
 {#if balanceTarget}
     {@const curBal = balanceTarget.leave_balances?.[0]}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Penyesuaian Saldo Cuti: {balanceTarget.nik}</h3>
             {#if curBal}
                 <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-stone-200 bg-stone-50 p-2 font-mono text-[11px] tabular-nums text-stone-700">
@@ -1991,7 +2002,7 @@
 <!-- MODAL: OVERRIDE JADWAL HARIAN -->
 {#if overrideTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Atur Jadwal Khusus: {overrideTarget.nik}</h3>
             <div class="mt-3 space-y-2 text-xs">
                 <label class="block">
@@ -2027,7 +2038,7 @@
                                             }`}
                                             onclick={() => (ovReplacementDate = origin.source_date)}
                                         >
-                                            {origin.source_date} (Ã¢â€°Â¤ {origin.deadline_date})
+                                            {origin.source_date} (≤ {origin.deadline_date})
                                         </button>
                                     {/each}
                                 </div>
@@ -2060,7 +2071,7 @@
                                     <p class="font-mono text-[11px] font-medium text-stone-900 tabular-nums">
                                         {item.work_date}
                                         <span class="font-normal text-stone-500">
-                                            Ã¢â€ Â {item.compensation_source_date}
+                                            ← {item.compensation_source_date}
                                         </span>
                                     </p>
                                     {#if item.notes}
@@ -2122,7 +2133,7 @@
 <!-- MODAL: CSV IMPORT SALDO CUTI -->
 {#if csvBalanceOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Impor CSV Saldo Awal Cuti</h3>
             <p class="mt-1 text-xs text-stone-600">
                 Format: `nik,year,adjustment_days,notes` (kelipatan 0.5; 2 kolom `nik,adjustment_days` juga didukung). Jika ada satu baris salah, impor batal semua. NIK duplikat ditolak. Cuti terpakai dan cuti menunggu tetap aman.
@@ -2224,7 +2235,7 @@
 <!-- MODAL: SHIFT -->
 {#if shiftModalOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-md rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">{editingShift ? `Edit Shift ${editingShift.code}` : 'Tambah Shift Baru'}</h3>
             <div class="mt-3 grid gap-2.5 text-xs md:grid-cols-2">
                 <label class="block">
@@ -2265,7 +2276,7 @@
 <!-- MODAL: SHIFT PATTERN -->
 {#if patternModalOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-md rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">{editingPattern ? 'Edit Pola Jadwal' : 'Tambah Pola Jadwal'}</h3>
             <div class="mt-3 space-y-2 text-xs">
                 <label class="block">
@@ -2299,7 +2310,7 @@
 <!-- MODAL: LOCATION (OFFICE / OUTLET) -->
 {#if locModalOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">
                 {editingLoc ? `Edit ${lType === 'OFFICE' ? 'Kantor' : 'Outlet'}` : `Tambah ${lType === 'OFFICE' ? 'Kantor' : 'Outlet'}`}
             </h3>
@@ -2345,8 +2356,8 @@
                 <label class="block">
                     <span class="mb-1 block font-medium">Timezone</span>
                     <select bind:value={lTimezone} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
-                        <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
-                        <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
+                        <option value="Asia/Jakarta">WIB</option>
+                        <option value="Asia/Makassar">WITA</option>
                     </select>
                 </label>
                 <div class="md:col-span-2">
@@ -2374,7 +2385,7 @@
 <!-- MODAL: VERIFY NOO -->
 {#if nooTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-md rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Verifikasi Toko Baru (NOO): {nooTarget.name}</h3>
             <p class="mt-1 text-xs text-stone-600">{nooTarget.address} ({nooTarget.latitude}, {nooTarget.longitude})</p>
             <div class="mt-3 space-y-2 text-xs">
@@ -2391,8 +2402,8 @@
                 <label class="block">
                     <span class="mb-1 block font-medium">Timezone</span>
                     <select bind:value={nooTimezone} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
-                        <option value="Asia/Jakarta">WIB (Asia/Jakarta)</option>
-                        <option value="Asia/Makassar">WITA (Asia/Makassar)</option>
+                        <option value="Asia/Jakarta">WIB</option>
+                        <option value="Asia/Makassar">WITA</option>
                     </select>
                 </label>
                 <label class="block">
@@ -2416,7 +2427,7 @@
 <!-- MODAL: CSV IMPORT OUTLET -->
 {#if csvOutletOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Impor CSV Daftar Outlet</h3>
             <p class="mt-1 text-xs text-stone-600">
                 Format: `code,name,address,latitude,longitude,radius_m,timezone` per baris. Jika ada satu baris salah, impor batal semua.
@@ -2474,7 +2485,7 @@
 <!-- MODAL: ACTIVITY CATEGORY -->
 {#if catModalOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">{editingCat ? 'Edit Kategori Aktivitas' : 'Tambah Kategori Aktivitas'}</h3>
             <div class="mt-3 space-y-2.5 text-xs">
                 <label class="block">
@@ -2499,7 +2510,7 @@
 <!-- MODAL: HOLIDAY -->
 {#if holidayModalOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">
                 {editingHoliday ? 'Edit Hari Libur / Cuti Bersama' : 'Tambah Hari Libur / Cuti Bersama'}
             </h3>
@@ -2544,7 +2555,7 @@
 <!-- MODAL: DELETE HOLIDAY CONFIRM -->
 {#if deleteHolidayTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Hapus Hari Libur?</h3>
             <p class="mt-1 text-xs text-stone-600">
                 Tanggal <span class="font-mono font-semibold tabular-nums">{deleteHolidayTarget.holiday_date.slice(0, 10)}</span>

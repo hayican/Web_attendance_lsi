@@ -2,8 +2,8 @@
     export const layout = {
         breadcrumbs: [
             {
-                title: 'Mapping Talenta',
-                href: '/admin/talenta-mapping',
+                title: 'Mapping Kode',
+                href: '/admin/export-mapping',
             },
         ],
     };
@@ -46,36 +46,36 @@
     });
 
     const booleanKeys = new Set([
-        'use_offsite_schedule_for_talenta',
-        'export_offday_overtime_to_talenta',
+        'use_offsite_schedule_for_export',
+        'export_offday_overtime_to_export',
     ]);
 
     const keyLabels: Record<string, string> = {
         attendance_present: 'Kode Hadir',
         attendance_absent: 'Kode Alpa',
         timeoff_annual: 'Cuti Tahunan',
-        timeoff_collective: 'Cuti Bersama (masa kerja >= 1 tahun)',
+        timeoff_collective: 'Cuti Bersama (masa kerja ≥ 1 tahun)',
         timeoff_collective_unpaid: 'Cuti Bersama Tanpa Gaji (< 1 tahun)',
         timeoff_izin: 'Izin',
         timeoff_sakit: 'Sakit',
-        use_offsite_schedule_for_talenta: 'Pakai Jam Dinas Luar untuk Jadwal Masuk/Pulang',
-        export_offday_overtime_to_talenta: 'Ekspor Lembur Hari Libur ke Kolom Lembur',
+        use_offsite_schedule_for_export: 'Pakai jam dinas luar untuk jadwal masuk/pulang',
+        export_offday_overtime_to_export: 'Ekspor lembur hari libur ke kolom lembur',
     };
 
     const groups = $derived([
         {
-            title: 'Kode Kehadiran (File 1 Talenta)',
-            subtitle: 'Kode status hadir harian staf kantor dan HR pada kolom Attendance Code.',
+            title: 'Kode kehadiran',
+            subtitle: 'Kode untuk menandai status hadir harian staf kantor dan HR di laporan.',
             items: mappings.filter((m) => m.mapping_key.startsWith('attendance_')),
         },
         {
-            title: 'Kode Ketidakhadiran (File 1 Talenta)',
-            subtitle: 'Kode cuti, izin, dan sakit disetujui pada kolom Time Off Code.',
+            title: 'Kode ketidakhadiran',
+            subtitle: 'Kode untuk cuti, izin, dan sakit yang sudah disetujui di laporan.',
             items: mappings.filter((m) => m.mapping_key.startsWith('timeoff_')),
         },
         {
-            title: 'Opsi Ekspor File 1 Talenta',
-            subtitle: 'Atur ekspor dinas luar dan lembur hari libur mingguan.',
+            title: 'Opsi laporan kehadiran',
+            subtitle: 'Atur pencatatan dinas luar dan lembur di hari libur pada laporan.',
             items: mappings.filter((m) => booleanKeys.has(m.mapping_key)),
         },
     ]);
@@ -92,7 +92,7 @@
         errorMsg = null;
         successMsg = null;
         try {
-            const res = await fetch(`/admin/talenta-mapping/${m.id}`, {
+            const res = await fetch(`/admin/export-mapping/${m.id}`, {
                 method: 'PATCH',
                 credentials: 'same-origin',
                 headers: {
@@ -113,7 +113,7 @@
 
             if (!res.ok) {
                 const firstErr = data.errors ? Object.values(data.errors).flat()[0] : null;
-                errorMsg = firstErr || data.message || 'Gagal menyimpan mapping Talenta.';
+                errorMsg = firstErr || data.message || 'Gagal menyimpan mapping kode ekspor.';
                 return;
             }
 
@@ -126,78 +126,79 @@
     }
 </script>
 
-<AppHead title="Pengaturan Kode Ekspor Talenta" />
+<AppHead title="Mapping Kode" />
 
-<div class="space-y-4 p-4 text-stone-900 lg:p-5">
-    <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm"
-    >
+<div class="space-y-5 p-6 text-foreground">
+    <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
-                Pengaturan Kode Ekspor Talenta
+            <h1 class="text-2xl leading-8 font-medium text-foreground">
+                Mapping kode
             </h1>
-            <p class="text-xs text-stone-200">
-                Atur kode kehadiran, cuti/izin, dan opsi ekspor ke Mekari Talenta. Semua perubahan tercatat di riwayat audit.
+            <p class="mt-1 text-xs text-muted-foreground">
+                Atur kode kehadiran, cuti/izin, dan opsi pencatatan laporan absensi. Semua perubahan tercatat di riwayat audit.
             </p>
         </div>
         <Link
             href="/admin/master-data"
-            class="rounded-md border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20"
+            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-white px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted"
         >
-            Profil Talenta Karyawan
+            Profil karyawan
         </Link>
     </div>
 
     {#if errorMsg}
-        <div class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
             {errorMsg}
         </div>
     {/if}
     {#if successMsg}
-        <div class="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-700">
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
             {successMsg}
         </div>
     {/if}
 
     <div class="space-y-4">
         {#each groups as group (group.title)}
-            <section class="rounded-lg border border-stone-200 bg-white shadow-xs">
-                <div class="border-b border-stone-200 px-3 py-2.5">
-                    <h2 class="text-sm font-semibold text-stone-900">{group.title}</h2>
-                    <p class="text-[11px] text-stone-500">{group.subtitle}</p>
+            <section class="rounded-2xl border border-border bg-white">
+                <div class="border-b border-border px-5 py-4">
+                    <h2 class="text-base font-medium text-foreground">{group.title}</h2>
+                    <p class="mt-0.5 text-xs text-muted-foreground">{group.subtitle}</p>
                 </div>
 
-                <div class="divide-y divide-stone-200">
+                <div class="divide-y divide-border">
                     {#each group.items as m (m.id)}
                         {@const isBool = booleanKeys.has(m.mapping_key)}
-                        <div class="flex flex-wrap items-center justify-between gap-3 p-3 text-[13px]">
-                            <div class="min-w-64 flex-1 space-y-1">
+                        {@const dirty = isDirty(m)}
+                        <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-sm">
+                            <div class="min-w-64 flex-1 space-y-2">
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <span class="font-medium text-stone-900">
+                                    <span class="font-medium text-foreground">
                                         {keyLabels[m.mapping_key] ?? m.mapping_key}
                                     </span>
-                                    <span class="rounded border border-stone-200 bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] text-stone-600">
-                                        {m.mapping_key}
-                                    </span>
+                                    {#if dirty}
+                                        <span class="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                            Belum disimpan
+                                        </span>
+                                    {/if}
                                 </div>
                                 <Input
                                     bind:value={draftDescriptions[m.id]}
                                     placeholder="Catatan singkat (opsional)"
-                                    class="h-7 max-w-md border-stone-200 text-xs text-stone-600"
+                                    class="h-9 max-w-md rounded-[10px] bg-background text-xs text-foreground"
                                 />
                                 {#if m.updater}
-                                    <p class="text-[11px] text-stone-500">
-                                        Diubah oleh <span class="font-mono">{m.updater.nik}</span> ({m.updater.name})
+                                    <p class="text-[11px] text-muted-foreground">
+                                        Diubah oleh <span class="tabular-nums">{m.updater.nik}</span> ({m.updater.name})
                                     </p>
                                 {/if}
                             </div>
 
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2.5">
                                 {#if isBool}
                                     <select
                                         aria-label={m.mapping_key}
                                         bind:value={draftValues[m.id]}
-                                        class="h-8 w-28 rounded-md border border-stone-300 bg-white px-2 font-mono text-xs text-stone-900"
+                                        class="h-9 w-32 rounded-[10px] border border-input bg-background px-3 text-xs font-medium text-foreground"
                                     >
                                         <option value="true">Aktif</option>
                                         <option value="false">Nonaktif</option>
@@ -206,18 +207,18 @@
                                     <Input
                                         aria-label={m.mapping_key}
                                         bind:value={draftValues[m.id]}
-                                        class="h-8 w-28 border-stone-300 text-center font-mono text-xs font-semibold"
+                                        class="h-9 w-32 rounded-[10px] bg-background text-center text-xs font-medium tabular-nums"
                                     />
                                 {/if}
 
                                 <Button
                                     size="sm"
-                                    disabled={savingId !== null || !isDirty(m)}
-                                    class="h-8 cursor-pointer bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
+                                    disabled={savingId !== null || !dirty}
+                                    class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs font-medium text-white hover:bg-[#4E2E17]"
                                     onclick={() => saveMapping(m)}
                                 >
-                                    <Save class="mr-1 size-3.5" />
-                                    {savingId === m.id ? 'Menyimpan...' : 'Simpan'}
+                                    <Save class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                                    {savingId === m.id ? 'Menyimpan…' : 'Simpan'}
                                 </Button>
                             </div>
                         </div>

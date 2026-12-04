@@ -3,9 +3,14 @@
     import { SvelteURLSearchParams } from 'svelte/reactivity';
     import { Link, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+    import ChevronRight from '@lucide/svelte/icons/chevron-right';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
+    import LogIn from '@lucide/svelte/icons/log-in';
+    import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
+    import Plus from '@lucide/svelte/icons/plus';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+    import Store from '@lucide/svelte/icons/store';
     import AppHead from '@/components/AppHead.svelte';
     import LiveCameraCapture from '@/components/LiveCameraCapture.svelte';
     import { Button } from '@/components/ui/button';
@@ -111,12 +116,12 @@
     }: SalesProps = $props();
 
     const badgeBase =
-        'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-green-300 bg-green-50 text-green-700';
-    const toneWarning = 'border-yellow-300 bg-yellow-50 text-yellow-800';
-    const toneError = 'border-red-300 bg-red-50 text-red-700';
-    const toneInfo = 'border-blue-300 bg-blue-50 text-blue-700';
-    const toneNeutral = 'border-stone-300 bg-stone-100 text-stone-700';
+        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
+    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
+    const toneError = 'border-red-200 bg-red-50 text-red-700';
+    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     let inAppWarning = $state(false);
     let gps = $state<FreshGpsResult | null>(null);
@@ -366,7 +371,13 @@
     }
 
     function timezoneLabel(tz: string): string {
-        return tz === 'Asia/Makassar' ? 'WITA' : 'WIB';
+        if (tz === 'Asia/Makassar') {
+            return 'WITA';
+        }
+        if (tz === 'Asia/Jayapura') {
+            return 'WIT';
+        }
+        return 'WIB';
     }
 
     function outletStatusLabel(status: string): string {
@@ -473,6 +484,8 @@
         return first ?? data.message ?? fallback;
     }
 
+    let lastGpsFetchedMs = $state<number | null>(null);
+
     async function refreshGps() {
         refreshingGps = true;
 
@@ -480,6 +493,7 @@
             gps = await requestFreshGps(
                 selectedOutlet?.radius_m ?? activeVisit?.outlet_radius_m ?? 100,
             );
+            lastGpsFetchedMs = Date.now();
         } finally {
             refreshingGps = false;
         }
@@ -541,10 +555,18 @@
     }
 
     function openVisitInSheet() {
+        if (selectedOutlet === null) {
+            return;
+        }
         feedback = null;
         visitInSheetOpen = true;
-        if (searchResults.length === 0 && !outletsLoading) {
-            void loadOutlets();
+        const isGpsStale =
+            gps === null ||
+            gps.status !== 'OK' ||
+            lastGpsFetchedMs === null ||
+            Date.now() - lastGpsFetchedMs > 30_000;
+        if (isGpsStale && !refreshingGps) {
+            void refreshGpsAndOutlets();
         }
     }
 
@@ -965,253 +987,454 @@
 
 {#snippet gpsBox(radius: number | null, distance: number | null, meta: { label: string; className: string })}
     {@const accuracy = gps?.accuracyM ?? null}
-    <div class="rounded-md border border-stone-200 bg-stone-50 p-2.5">
+    <div class="rounded-2xl border border-border bg-background p-3.5">
         <div class="flex items-center justify-between gap-2">
-            <p class="flex items-center gap-1 text-xs font-semibold text-stone-800">
-                <MapPin class="size-3.5" />
-                GPS
+            <p class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <MapPin class="size-4 text-primary" strokeWidth={1.5} />
+                Lokasi GPS
             </p>
             <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                class="h-11"
+                class="h-11 cursor-pointer rounded-[10px] bg-white active:scale-95"
                 disabled={refreshingGps || outletsLoading || submitting}
                 onclick={refreshGpsAndOutlets}
             >
-                <RefreshCw class="size-3.5 {refreshingGps ? 'animate-spin' : ''}" />
-                Muat Ulang
+                <RefreshCw
+                    class="size-3.5 {refreshingGps ? 'animate-spin' : ''}"
+                    strokeWidth={1.5}
+                />
+                Muat ulang
             </Button>
         </div>
-        <p class="mt-1.5 font-mono text-[11px] tabular-nums text-stone-600">
-            Jarak {distance !== null ? `${Math.round(distance)} m` : '-'} · Akurasi {accuracy !== null ? `${Math.round(accuracy)} m` : '-'} · Batas {radius !== null ? `${radius} m` : '-'}
-        </p>
-        <div class="mt-2 grid grid-cols-3 gap-1.5 text-center">
+        <div class="mt-3 grid grid-cols-3 gap-2 text-center">
             {#each [['Jarak', distance], ['Akurasi', accuracy], ['Radius', radius]] as [label, value] (label)}
-                <div class="rounded border border-stone-200 bg-white p-1.5">
-                    <p class="text-[10px] text-stone-500">{label}</p>
-                    <p class="font-mono text-xs font-semibold tabular-nums text-stone-900">
+                <div class="rounded-xl bg-white p-2.5">
+                    <p class="text-[11px] text-muted-foreground">{label}</p>
+                    <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                         {value !== null ? `${Math.round(Number(value))} m` : '-'}
                     </p>
                 </div>
             {/each}
         </div>
-        <p class="mt-2 text-[11px] leading-snug {meta.className}">{meta.label}</p>
+        <p class="mt-2.5 text-xs leading-5 {meta.className}">{meta.label}</p>
         {#if gps?.message && gps.status === 'POOR_ACCURACY'}
-            <p class="mt-1 text-[11px] leading-snug text-yellow-800">{gps.message}</p>
+            <p class="mt-1 text-xs leading-5 text-amber-800">{gps.message}</p>
         {/if}
     </div>
 {/snippet}
 
-<div class="flex flex-col gap-3">
+<div class="flex flex-col gap-4">
     {#if inAppWarning}
         <div
             role="alert"
-            class="rounded-lg border border-red-300 bg-red-50 p-3 text-[13px] text-red-800"
+            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
         >
-            <p class="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle class="size-4 shrink-0" />
+            <p class="flex items-center gap-2 font-medium">
+                <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
                 Buka di browser utama
             </p>
-            <p class="mt-1 leading-snug">{recommendedExternalBrowserInstruction()}</p>
+            <p class="mt-1 text-xs leading-5">
+                {recommendedExternalBrowserInstruction()}
+            </p>
         </div>
     {/if}
 
-    <div class="grid grid-cols-2 gap-2">
-        <Button
-            type="button"
-            class="min-h-12"
-            variant={canVisitIn ? 'default' : 'outline'}
-            disabled={!canVisitIn}
-            onclick={openVisitInSheet}
-        >
-            Visit In
-        </Button>
-        <Button
-            type="button"
-            class="min-h-12"
-            variant={canVisitOut ? 'default' : 'outline'}
-            disabled={!canVisitOut}
-            onclick={openVisitOutSheet}
-        >
-            Visit Out
-        </Button>
-    </div>
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <p class="text-xs text-white/80">{dateLabel}</p>
+                <h1 class="mt-1 text-xl leading-7 font-medium text-white">
+                    {activeVisit ? 'Sedang berkunjung' : 'Kunjungan toko'}
+                </h1>
+            </div>
+            <span class={summaryMeta.className}>{summaryMeta.label}</span>
+        </div>
 
-    {#if feedback && !visitInSheetOpen && !visitOutSheetOpen && !cancelSheetOpen}
+        {#if activeVisit}
+            <div class="mt-4 rounded-2xl bg-black/15 p-3.5">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-sm font-medium text-white">
+                            {activeVisit.outlet_name}
+                        </p>
+                        <p class="mt-0.5 text-xs text-white/75">
+                            {activeVisit.outlet_code ?? 'Toko baru'}, {activeVisit.outlet_address}
+                        </p>
+                    </div>
+                    {#if activeVerification}
+                        <span class={activeVerification.className}>
+                            {activeVerification.label}
+                        </span>
+                    {/if}
+                </div>
+
+                <div class="mt-3 grid grid-cols-2 gap-2.5">
+                    <div class="rounded-xl bg-white/10 px-3.5 py-2.5">
+                        <p class="text-[11px] text-white/70">Visit In</p>
+                        <p class="mt-1 text-base leading-none font-medium tabular-nums text-white">
+                            {activeVisit.visit_in_time ?? '-'}
+                            <span class="text-xs font-normal text-white/75">
+                                {timezoneLabel(activeVisit.outlet_timezone)}
+                            </span>
+                        </p>
+                    </div>
+                    <div class="rounded-xl bg-white/10 px-3.5 py-2.5">
+                        <p class="text-[11px] text-white/70">Durasi</p>
+                        <p class="mt-1 text-base leading-none font-medium tabular-nums text-white">
+                            {elapsedLabel}
+                        </p>
+                    </div>
+                </div>
+
+                {#if activeVisit.reject_reason}
+                    <p class="mt-2.5 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800">
+                        Ditolak HR: {activeVisit.reject_reason}
+                    </p>
+                {/if}
+
+                <div class="mt-3 border-t border-white/15 pt-2.5">
+                    {#if canCancelNow}
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-[11px] text-white/75">
+                                Sisa kuota batal hari ini:
+                                <span class="font-medium tabular-nums text-white">
+                                    {activeVisit.cancel_remaining_today}/3
+                                </span>
+                            </p>
+                            <button
+                                type="button"
+                                class="cursor-pointer rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20 disabled:opacity-60"
+                                disabled={submitting}
+                                onclick={openCancelSheet}
+                            >
+                                Batalkan Visit In
+                            </button>
+                        </div>
+                    {:else if activeVisit.cancel_remaining_today === 0}
+                        <p class="text-[11px] text-white/70">
+                            Kuota pembatalan Visit In hari ini sudah habis.
+                        </p>
+                    {:else}
+                        <p class="text-[11px] text-white/70">
+                            Batas pembatalan Visit In (5 menit) sudah terlewati.
+                        </p>
+                    {/if}
+                </div>
+            </div>
+        {:else if selectedOutlet}
+            <div class="mt-4 rounded-2xl bg-black/15 p-3.5">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-[11px] text-white/70">Toko dipilih</p>
+                        <p class="mt-0.5 text-sm font-medium text-white">
+                            {selectedOutlet.name}
+                        </p>
+                        <p class="mt-0.5 text-xs text-white/75">
+                            {selectedOutlet.code ?? 'Toko baru'}, {selectedOutlet.address}
+                        </p>
+                    </div>
+                    {#if selectedOutlet.distance_m !== null}
+                        <span class="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium tabular-nums text-white">
+                            ±{Math.round(selectedOutlet.distance_m)} m
+                        </span>
+                    {/if}
+                </div>
+            </div>
+        {:else}
+            <div class="mt-4 flex items-center gap-3 rounded-2xl bg-black/15 px-3.5 py-3 text-xs text-white/80">
+                <Store class="size-4 shrink-0 text-white/75" strokeWidth={1.5} />
+                <span>Pilih toko tujuan di bawah untuk mulai Visit In.</span>
+            </div>
+        {/if}
+
+        <div class="mt-4 grid grid-cols-2 gap-3">
+            <button
+                type="button"
+                class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canVisitIn && selectedOutlet !== null
+                    ? 'bg-white text-[#4E2E17] hover:bg-background'
+                    : 'border border-white/15 bg-white/10 text-white/50'}"
+                disabled={!canVisitIn || selectedOutlet === null}
+                onclick={openVisitInSheet}
+            >
+                <LogIn class="size-4 shrink-0" strokeWidth={1.5} />
+                <span>Visit In</span>
+            </button>
+            <button
+                type="button"
+                class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canVisitOut
+                    ? 'bg-white text-[#4E2E17] hover:bg-background'
+                    : 'border border-white/15 bg-white/10 text-white/50'}"
+                disabled={!canVisitOut}
+                onclick={openVisitOutSheet}
+            >
+                <LogOut class="size-4 shrink-0" strokeWidth={1.5} />
+                <span>Visit Out</span>
+            </button>
+        </div>
+    </section>
+
+    {#if feedback && !visitInSheetOpen && !visitOutSheetOpen && !cancelSheetOpen && !nooOpen}
         <div
             role={feedback.type === 'error' ? 'alert' : 'status'}
-            class="rounded-lg border p-3 text-[13px] {feedback.type === 'error'
-                ? 'border-red-300 bg-red-50 text-red-800'
-                : 'border-green-300 bg-green-50 text-green-800'}"
+            class="rounded-2xl border p-4 text-xs leading-5 {feedback.type === 'error'
+                ? 'border-red-200 bg-red-50 text-red-800'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900'}"
         >
-            <p class="flex items-start gap-1.5">
+            <p class="flex items-start gap-2">
                 {#if feedback.type === 'error'}
-                    <AlertTriangle class="mt-0.5 size-4 shrink-0" />
+                    <AlertTriangle class="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
                 {:else}
-                    <CircleCheck class="mt-0.5 size-4 shrink-0" />
+                    <CircleCheck class="mt-0.5 size-4 shrink-0 text-success" strokeWidth={1.5} />
                 {/if}
                 <span>{feedback.message}</span>
             </p>
         </div>
     {/if}
 
-    <section class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs">
-        <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-                <p class="text-[11px] font-medium uppercase tracking-wide text-stone-500">
-                    Status Kunjungan
-                </p>
-                <p class="mt-0.5 text-sm font-semibold text-stone-900">{dateLabel}</p>
-            </div>
-            <span class={summaryMeta.className}>{summaryMeta.label}</span>
+    {#if isDayOff}
+        <div class="rounded-2xl border border-border bg-white p-4 text-xs leading-5 text-muted-foreground">
+            Hari ini jadwal libur Anda. Anda tetap bisa Visit In dan akan dicek HR.
         </div>
-
-        {#if isDayOff}
-            <div class="mt-2 rounded-md border border-stone-300 bg-stone-100 p-2 text-[11px] leading-snug text-stone-700">
-                Hari ini jadwal libur Anda. Anda tetap bisa Visit In dan akan dicek HR.
-            </div>
-        {/if}
-
-        {#if activeVisit}
-            <div class="mt-3 space-y-2 border-t border-stone-200 pt-2.5">
-                <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <p class="text-sm font-semibold text-stone-900">{activeVisit.outlet_name}</p>
-                        <p class="text-[11px] text-stone-500">
-                            {activeVisit.outlet_code ?? 'Toko baru'} · {activeVisit.outlet_address}
-                        </p>
-                    </div>
-                    {#if activeVerification}
-                        <span class={activeVerification.className}>{activeVerification.label}</span>
-                    {/if}
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                        <p class="text-[11px] text-stone-500">Visit In</p>
-                        <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
-                            {activeVisit.visit_in_time ?? '-'} {timezoneLabel(activeVisit.outlet_timezone)}
-                        </p>
-                    </div>
-                    <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                        <p class="text-[11px] text-stone-500">Durasi</p>
-                        <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">{elapsedLabel}</p>
-                    </div>
-                </div>
-                {#if activeVisit.reject_reason}
-                    <p class="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-800">
-                        Ditolak HR: {activeVisit.reject_reason}
-                    </p>
-                {/if}
-                {#if canCancelNow}
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        class="min-h-11 w-full"
-                        disabled={submitting}
-                        onclick={openCancelSheet}
-                    >
-                        Batalkan Visit In
-                    </Button>
-                    <p class="text-[11px] text-stone-500">
-                        Sisa kuota batal hari ini:
-                        <span class="font-mono tabular-nums">{activeVisit.cancel_remaining_today}/3</span>
-                    </p>
-                {:else if activeVisit.cancel_remaining_today === 0}
-                    <p class="text-[11px] text-stone-500">Kuota pembatalan Visit In hari ini sudah habis.</p>
-                {:else}
-                    <p class="text-[11px] text-stone-500">Batas pembatalan Visit In (5 menit) sudah terlewati.</p>
-                {/if}
-            </div>
-        {/if}
-    </section>
+    {/if}
 
     {#if hasApprovedTimeOff}
-        <section class="rounded-lg border border-stone-300 bg-stone-100 p-4 text-sm text-stone-700">
-            <p class="font-semibold text-stone-900">Kunjungan dikunci</p>
-            <p class="mt-1 leading-snug">
+        <section class="rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">
+            <p class="font-medium text-foreground">Kunjungan dikunci</p>
+            <p class="mt-1 text-xs leading-5">
                 Anda sedang Cuti, Izin, atau Sakit hari ini, jadi kunjungan tidak diperlukan.
                 {#if activeVisit}Anda tetap bisa Visit Out.{/if}
             </p>
         </section>
     {/if}
 
+    {#if !activeVisit && !hasApprovedTimeOff}
+        <section class="rounded-2xl border border-border bg-white p-4">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-base font-medium text-foreground">Pilih toko</h2>
+                <button
+                    type="button"
+                    class="inline-flex h-9 cursor-pointer items-center gap-1 rounded-[10px] border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                    onclick={() => {
+                        nooOpen = true;
+                        nooNearby = null;
+                        feedback = null;
+                    }}
+                >
+                    <Plus class="size-3.5" strokeWidth={1.5} />
+                    Toko baru
+                </button>
+            </div>
+
+            <div class="mt-3 flex gap-2">
+                <Input
+                    class="h-11 rounded-[10px] bg-background"
+                    bind:value={searchQuery}
+                    maxlength={100}
+                    placeholder="Cari nama, kode, atau alamat toko"
+                    onkeydown={(event) => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            void loadOutlets();
+                        }
+                    }}
+                />
+                <Button
+                    type="button"
+                    variant="outline"
+                    class="h-11 shrink-0 cursor-pointer rounded-[10px]"
+                    disabled={outletsLoading}
+                    onclick={loadOutlets}
+                >
+                    {outletsLoading ? 'Memuat…' : 'Cari'}
+                </Button>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    class="size-11 shrink-0 cursor-pointer rounded-[10px]"
+                    aria-label="Muat ulang GPS dan jarak toko"
+                    disabled={refreshingGps || outletsLoading}
+                    onclick={refreshGpsAndOutlets}
+                >
+                    <RefreshCw
+                        class="size-4 {refreshingGps ? 'animate-spin' : ''}"
+                        strokeWidth={1.5}
+                    />
+                </Button>
+            </div>
+
+            {#if recentOutlets.length > 0}
+                <div class="mt-3">
+                    <p class="mb-2 text-xs text-muted-foreground">
+                        Toko terakhir dikunjungi
+                    </p>
+                    <div class="flex gap-2 overflow-x-auto pb-1">
+                        {#each recentOutlets.slice(0, 5) as outlet (outlet.id)}
+                            {@const isSelected = selectedOutlet?.id === outlet.id}
+                            <button
+                                type="button"
+                                class="shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors {isSelected
+                                    ? 'border-primary bg-primary text-white'
+                                    : 'border-border bg-background text-foreground hover:bg-muted'}"
+                                onclick={() => {
+                                    selectedOutlet =
+                                        searchResults.find((o) => o.id === outlet.id) ?? outlet;
+                                    pendingVisitInKey = null;
+                                }}
+                            >
+                                {outlet.name}
+                            </button>
+                        {/each}
+                    </div>
+                </div>
+            {/if}
+
+            <div class="mt-3">
+                {#if outletsLoading && searchResults.length === 0}
+                    <p class="py-4 text-center text-xs text-muted-foreground">
+                        Memuat daftar toko terdekat…
+                    </p>
+                {:else if searchResults.length === 0}
+                    <p class="py-4 text-center text-xs text-muted-foreground">
+                        Toko tidak ditemukan. Cek kata kunci atau ajukan toko baru.
+                    </p>
+                {:else}
+                    <div class="max-h-64 space-y-2 overflow-y-auto">
+                        {#each searchResults as outlet (outlet.id)}
+                            {@const isSelected = selectedOutlet?.id === outlet.id}
+                            <button
+                                type="button"
+                                class="w-full cursor-pointer rounded-xl border p-3 text-left transition-colors {isSelected
+                                    ? 'border-primary bg-primary/5'
+                                    : 'border-border bg-white hover:bg-background'}"
+                                onclick={() => {
+                                    selectedOutlet = outlet;
+                                    pendingVisitInKey = null;
+                                }}
+                            >
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-sm font-medium text-foreground">
+                                        {outlet.name}
+                                    </p>
+                                    {#if outlet.distance_m !== null}
+                                        <span class="shrink-0 text-xs font-medium tabular-nums {isSelected ? 'text-primary' : 'text-muted-foreground'}">
+                                            ±{Math.round(outlet.distance_m)} m
+                                        </span>
+                                    {/if}
+                                </div>
+                                <p class="mt-0.5 text-xs text-muted-foreground">
+                                    {outlet.code ?? 'Toko baru'}, radius
+                                    <span class="tabular-nums">{outlet.radius_m} m</span>,
+                                    {outletStatusLabel(outlet.status)}
+                                </p>
+                                <p class="mt-0.5 text-xs text-muted-foreground">
+                                    {outlet.address}
+                                </p>
+                            </button>
+                        {/each}
+                    </div>
+                {/if}
+            </div>
+        </section>
+    {/if}
+
     {#if rejectedTodayVisits.length > 0}
-        <section class="rounded-xl border border-red-300 bg-red-50 p-3 text-red-800">
-            <p class="flex items-center gap-1.5 text-sm font-semibold">
-                <AlertTriangle class="size-4 shrink-0" />
-                Kunjungan Hari Ini Ditolak HR
+        <section class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800">
+            <p class="flex items-center gap-2 text-sm font-medium">
+                <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
+                Kunjungan hari ini ditolak HR
             </p>
             {#each rejectedTodayVisits as rejected (rejected.id)}
-                <div class="mt-1.5 border-t border-red-200 pt-1.5 first:border-t-0 first:pt-0">
+                <div class="mt-2 border-t border-red-200 pt-2 first:border-t-0 first:pt-0">
                     <p class="text-sm font-medium">{rejected.outlet_name}</p>
                     {#if rejected.reject_reason}
-                        <p class="text-xs">Alasan: {rejected.reject_reason}</p>
+                        <p class="text-xs leading-5">Alasan: {rejected.reject_reason}</p>
                     {/if}
                 </div>
             {/each}
-            <p class="mt-1.5 text-[11px] text-red-700">
+            <p class="mt-2 text-xs text-red-700">
                 Anda tetap bisa lanjut ke toko lain, atau hubungi HR untuk koreksi.
             </p>
         </section>
     {/if}
 
     {#if rejectedOutlets.length > 0}
-        <section class="rounded-xl border border-red-300 bg-red-50 p-3 text-red-800">
-            <p class="flex items-center gap-1.5 text-sm font-semibold">
-                <AlertTriangle class="size-4 shrink-0" />
-                Pengajuan Toko Ditolak HR
+        <section class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800">
+            <p class="flex items-center gap-2 text-sm font-medium">
+                <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
+                Pengajuan toko ditolak HR
             </p>
             {#each rejectedOutlets as rejected (rejected.id)}
-                <div class="mt-1.5 border-t border-red-200 pt-1.5 first:border-t-0 first:pt-0">
+                <div class="mt-2 border-t border-red-200 pt-2 first:border-t-0 first:pt-0">
                     <p class="text-sm font-medium">{rejected.name}</p>
-                    <p class="text-xs">{rejected.address}</p>
+                    <p class="text-xs leading-5">{rejected.address}</p>
                     {#if rejected.reject_reason}
-                        <p class="text-xs">Alasan: {rejected.reject_reason}</p>
+                        <p class="text-xs leading-5">Alasan: {rejected.reject_reason}</p>
                     {/if}
                 </div>
             {/each}
         </section>
     {/if}
 
-    <section class="rounded-xl border border-stone-200 bg-white p-3 shadow-xs">
+    <section class="rounded-2xl border border-border bg-white p-4">
         <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-stone-900">Aktivitas Hari Ini</h2>
-            <span class="text-[11px] text-stone-500">{todayVisits.length} catatan</span>
+            <h2 class="text-base font-medium text-foreground">Aktivitas hari ini</h2>
+            <span class="text-xs tabular-nums text-muted-foreground">
+                {todayVisits.length} catatan
+            </span>
         </div>
         {#if todayVisits.length === 0}
-            <p class="mt-2 text-[11px] text-stone-500">Belum ada kunjungan hari ini.</p>
+            <p class="mt-3 text-xs text-muted-foreground">
+                Belum ada kunjungan hari ini.
+            </p>
         {:else}
-            <div class="mt-2 divide-y divide-stone-100">
+            <div class="mt-3 divide-y divide-border">
                 {#each todayVisits as visit (visit.id)}
                     {@const statusMeta = visitStatusMeta(visit.visit_status)}
                     {@const verifMeta = verificationMeta(visit.verification_status)}
-                    <div class="py-2 first:pt-0 last:pb-0">
-                        <div class="flex flex-wrap items-center gap-1">
+                    <div class="py-3 first:pt-0 last:pb-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
                             <span class={statusMeta.className}>{statusMeta.label}</span>
                             <span class={verifMeta.className}>{verifMeta.label}</span>
                             {#if visit.source === 'MANUAL_HR'}
-                                <span class="{badgeBase} {toneInfo}">Input Manual HR</span>
+                                <span class="{badgeBase} {toneInfo}">Input manual HR</span>
                             {/if}
                         </div>
-                        <p class="mt-1 text-xs font-medium text-stone-800">{visit.outlet_name}</p>
-                        <p class="text-[11px] text-stone-500">
-                            {visit.outlet_code ?? 'Toko baru'} · {visit.outlet_address}
+                        <p class="mt-1.5 text-sm font-medium text-foreground">
+                            {visit.outlet_name}
                         </p>
-                        <p class="mt-0.5 font-mono text-[11px] tabular-nums text-stone-600">
-                            In {visit.visit_in_time ?? '-'} {timezoneLabel(visit.outlet_timezone)} · Out {visit.visit_out_time ?? '-'} · {durationLabel(visit)}
+                        <p class="mt-0.5 text-xs text-muted-foreground">
+                            {visit.outlet_code ?? 'Toko baru'}, {visit.outlet_address}
+                        </p>
+                        <p class="mt-1 text-xs font-medium tabular-nums text-foreground">
+                            In {visit.visit_in_time ?? '-'} {timezoneLabel(visit.outlet_timezone)}
+                            <span class="mx-1 text-muted-foreground">&rarr;</span>
+                            Out {visit.visit_out_time ?? '-'}
+                            <span class="ml-1.5 font-normal text-muted-foreground">
+                                ({durationLabel(visit)})
+                            </span>
                         </p>
                         {#if visit.activity_category_name}
-                            <p class="text-[11px] text-stone-500">Kategori: {visit.activity_category_name}</p>
+                            <p class="mt-1 text-xs text-muted-foreground">
+                                Kategori: {visit.activity_category_name}
+                            </p>
                         {/if}
                         {#if visit.visit_notes ?? visit.visit_in_notes}
-                            <p class="text-[11px] text-stone-500">{visit.visit_notes ?? visit.visit_in_notes}</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                {visit.visit_notes ?? visit.visit_in_notes}
+                            </p>
                         {/if}
                         {#if visit.cancel_reason}
-                            <p class="text-[11px] text-stone-500">Alasan batal: {visit.cancel_reason}</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Alasan batal: {visit.cancel_reason}
+                            </p>
                         {/if}
                         {#if visit.reject_reason}
-                            <p class="text-[11px] text-red-700">Ditolak HR: {visit.reject_reason}</p>
+                            <p class="mt-0.5 text-xs text-red-700">
+                                Ditolak HR: {visit.reject_reason}
+                            </p>
                         {/if}
                     </div>
                 {/each}
@@ -1219,199 +1442,30 @@
         {/if}
         <Link
             href="/attendance/history"
-            class="mt-2 flex min-h-11 items-center justify-center rounded-md border border-stone-300 text-[12px] font-medium text-stone-700 hover:bg-stone-50"
+            class="mt-4 flex h-12 items-center justify-center gap-1.5 rounded-[10px] border border-border bg-muted/60 text-sm font-medium text-foreground transition-colors hover:bg-muted active:scale-[0.99]"
         >
-            Lihat Riwayat Lainnya
+            <span>Lihat semua riwayat</span>
+            <ChevronRight class="size-4 text-muted-foreground" strokeWidth={1.5} />
         </Link>
     </section>
 
     <Sheet bind:open={visitInSheetOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
-            <h2 class="pr-8 text-sm font-semibold text-stone-900">Visit In</h2>
-
-            <div class="mt-3 flex flex-col gap-3">
-                <div class="flex gap-2">
-                    <Input
-                        class="h-11"
-                        bind:value={searchQuery}
-                        maxlength={100}
-                        placeholder="Cari nama, kode, atau alamat toko..."
-                        onkeydown={(event) => {
-                            if (event.key === 'Enter') {
-                                event.preventDefault();
-                                void loadOutlets();
-                            }
-                        }}
-                    />
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        class="h-11"
-                        disabled={outletsLoading}
-                        onclick={loadOutlets}
-                    >
-                        {outletsLoading ? 'Memuat…' : 'Cari'}
-                    </Button>
-                </div>
-
-                {#if recentOutlets.length > 0}
-                    <div>
-                        <p class="mb-1 text-xs font-medium text-stone-500">Toko terakhir dikunjungi</p>
-                        <div class="flex gap-1.5 overflow-x-auto">
-                            {#each recentOutlets.slice(0, 5) as outlet (outlet.id)}
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant={selectedOutlet?.id === outlet.id ? 'default' : 'outline'}
-                                    class="shrink-0"
-                                    onclick={() => {
-                                        selectedOutlet =
-                                            searchResults.find((o) => o.id === outlet.id) ?? outlet;
-                                        pendingVisitInKey = null;
-                                    }}
-                                >
-                                    {outlet.name}
-                                </Button>
-                            {/each}
-                        </div>
-                    </div>
-                {/if}
-
-                {#if outletsLoading && searchResults.length === 0}
-                    <p class="text-sm text-stone-500">Memuat daftar toko…</p>
-                {:else if searchResults.length === 0}
-                    <p class="text-sm text-stone-500">
-                        Toko tidak ditemukan. Cek kata kunci atau ajukan toko baru di bawah.
-                    </p>
-                {:else}
-                    <div class="max-h-56 space-y-1.5 overflow-y-auto">
-                        {#each searchResults as outlet (outlet.id)}
-                            <button
-                                type="button"
-                                class="w-full rounded-md border p-2 text-left text-sm {selectedOutlet?.id === outlet.id
-                                    ? 'border-primary bg-primary/5'
-                                    : 'border-stone-200'}"
-                                onclick={() => {
-                                    selectedOutlet = outlet;
-                                    pendingVisitInKey = null;
-                                }}
-                            >
-                                <div class="flex justify-between gap-2 font-medium">
-                                    <span>{outlet.name}</span>
-                                    {#if outlet.distance_m !== null}
-                                        <span class="shrink-0 font-mono text-xs tabular-nums text-stone-500">
-                                            ±{Math.round(outlet.distance_m)} m
-                                        </span>
-                                    {/if}
-                                </div>
-                                <p class="text-xs text-stone-500">
-                                    {outlet.code ?? 'Toko baru'} · Radius
-                                    <span class="font-mono tabular-nums">{outlet.radius_m} m</span>
-                                    · {outletStatusLabel(outlet.status)}
-                                </p>
-                                <p class="text-xs text-stone-500">{outlet.address}</p>
-                            </button>
-                        {/each}
-                    </div>
-                {/if}
-
-                <Button
-                    type="button"
-                    variant="outline"
-                    class="min-h-11 w-full"
-                    onclick={() => {
-                        nooOpen = !nooOpen;
-                        nooNearby = null;
-                        feedback = null;
-                    }}
-                >
-                    {nooOpen ? 'Tutup Form Toko Baru' : 'Ajukan Toko Baru'}
-                </Button>
-
-                {#if nooOpen}
-                    <div class="flex flex-col gap-2 rounded-md border border-stone-200 p-3">
-                        <Input bind:value={nooName} maxlength={150} placeholder="Nama toko" />
-                        <textarea
-                            bind:value={nooAddress}
-                            rows="2"
-                            maxlength="500"
-                            placeholder="Alamat toko"
-                            class="w-full rounded-md border border-stone-300 bg-white p-2 text-sm"
-                        ></textarea>
-                        <select
-                            bind:value={nooTimezone}
-                            class="min-h-11 rounded-md border border-stone-300 bg-white px-3 text-sm"
-                        >
-                            <option value="Asia/Jakarta">WIB</option>
-                            <option value="Asia/Makassar">WITA</option>
-                        </select>
-                        <p class="text-xs text-stone-500">
-                            Lokasi toko dikunci dari GPS saat kirim (akurasi wajib 50 m atau lebih baik).
+            <div class="flex flex-col gap-4">
+                <div class="pr-8">
+                    <h2 class="text-base font-medium text-foreground">Visit In</h2>
+                    {#if selectedOutlet}
+                        <p class="mt-0.5 text-sm font-medium text-primary">
+                            {selectedOutlet.name}
                         </p>
-                        {#if gps !== null && gps.accuracyM !== null && gps.accuracyM <= 50}
-                            <p class="rounded-md border border-green-300 bg-green-50 p-2 text-xs text-green-700">
-                                Akurasi GPS
-                                <span class="font-mono font-semibold tabular-nums">±{Math.round(gps.accuracyM)} m</span>,
-                                siap kunci lokasi.
-                            </p>
-                        {:else}
-                            <div class="flex flex-col gap-2 rounded-md border border-yellow-300 bg-yellow-50 p-2 text-xs text-yellow-800">
-                                <p>
-                                    {#if gps?.accuracyM != null}
-                                        Akurasi GPS saat ini
-                                        <span class="font-mono font-semibold tabular-nums">±{Math.round(gps.accuracyM)} m</span>
-                                        (lebih dari 50 m). Pindah ke area terbuka lalu muat ulang GPS.
-                                    {:else}
-                                        Lokasi GPS belum siap. Aktifkan GPS lalu muat ulang.
-                                    {/if}
-                                </p>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    class="min-h-11 w-full bg-white"
-                                    disabled={refreshingGps || submitting}
-                                    onclick={refreshGps}
-                                >
-                                    {refreshingGps ? 'Memuat…' : 'Muat Ulang GPS'}
-                                </Button>
-                            </div>
-                        {/if}
-
-                        {#if nooNearby !== null && nooNearby.length > 0}
-                            <div class="rounded-md border border-yellow-300 bg-yellow-50 p-2.5 text-xs text-yellow-900">
-                                <p class="font-semibold">Ada toko lain dalam radius 100 m:</p>
-                                <ul class="mt-1 list-disc space-y-0.5 pl-4">
-                                    {#each nooNearby as near (near.id)}
-                                        <li><span class="font-medium">{near.name}</span>: {near.address}</li>
-                                    {/each}
-                                </ul>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    class="mt-2 min-h-11 w-full bg-white"
-                                    disabled={submitting || inAppWarning}
-                                    onclick={() => submitNoo(true)}
-                                >
-                                    Tetap Ajukan Toko Baru
-                                </Button>
-                            </div>
-                        {/if}
-
-                        <Button
-                            type="button"
-                            class="min-h-12 w-full"
-                            disabled={submitting || inAppWarning}
-                            onclick={() => submitNoo(false)}
-                        >
-                            Kirim Pengajuan Toko Baru
-                        </Button>
-                    </div>
-                {/if}
+                        <p class="text-xs text-muted-foreground">
+                            {selectedOutlet.code ?? 'Toko baru'}, {selectedOutlet.address}
+                        </p>
+                    {/if}
+                </div>
 
                 {@render gpsBox(
                     selectedOutlet?.radius_m ?? null,
@@ -1420,14 +1474,15 @@
                 )}
 
                 <div>
-                    <div class="mb-1.5 flex items-center justify-between gap-2">
-                        <p class="text-xs font-semibold text-stone-800">
-                            Foto Selfie
-                            <span class="font-normal text-stone-500">(kamera langsung)</span>
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                        <p class="text-xs font-medium text-foreground">
+                            Foto selfie
+                            <span class="font-normal text-muted-foreground">(kamera langsung)</span>
                         </p>
                         {#if capturedPhoto !== null}
-                            <span class="font-mono text-[11px] font-medium tabular-nums text-green-700">
-                                Siap · {Math.round(capturedPhoto.blob.size / 1024)} KB
+                            <span class="animate-pop-in inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-800">
+                                <CircleCheck class="animate-check-pop size-3" strokeWidth={1.5} />
+                                {Math.round(capturedPhoto.blob.size / 1024)} KB
                             </span>
                         {/if}
                     </div>
@@ -1447,19 +1502,19 @@
 
                 <div>
                     <div class="flex items-center justify-between gap-2">
-                        <label for="visit-in-notes" class="text-xs font-semibold text-stone-800">
-                            Catatan / Alasan
+                        <label for="visit-in-notes" class="text-xs font-medium text-foreground">
+                            Catatan / alasan
                         </label>
                         {#if visitInNotesRequired}
                             <span
-                                class="font-mono text-[11px] font-medium tabular-nums {notes.trim().length >= 10
-                                    ? 'text-green-700'
+                                class="text-xs font-medium tabular-nums {notes.trim().length >= 10
+                                    ? 'text-emerald-700'
                                     : 'text-red-600'}"
                             >
                                 Wajib ({notes.trim().length}/10 karakter)
                             </span>
                         {:else}
-                            <span class="text-[11px] text-stone-500">Opsional</span>
+                            <span class="text-xs text-muted-foreground">Opsional</span>
                         {/if}
                     </div>
                     <textarea
@@ -1468,31 +1523,148 @@
                         rows="2"
                         maxlength="500"
                         placeholder={visitInNotesRequired
-                            ? 'Tulis alasan Visit In (min. 10 karakter)...'
-                            : 'Tulis catatan tambahan (opsional)...'}
-                        class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm leading-snug text-stone-900 placeholder:text-stone-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                            ? 'Tulis alasan Visit In (min. 10 karakter)'
+                            : 'Tulis catatan tambahan (opsional)'}
+                        class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                     ></textarea>
                 </div>
 
                 {#if feedback?.type === 'error'}
-                    <p role="alert" class="rounded-md bg-destructive/10 p-2 text-sm text-destructive">
+                    <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
                         {feedback.message}
                     </p>
                 {/if}
 
                 <Button
                     type="button"
-                    class="min-h-12 w-full"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
                     disabled={selectedOutlet === null || submitting || visitActionBlocked || isOutletHardBlocked}
                     onclick={submitVisitIn}
                 >
                     {#if submitting}
                         Memproses…
                     {:else if selectedOutlet !== null}
-                        Visit In ke {selectedOutlet.name}
+                        Kirim Visit In
                     {:else}
                         Pilih toko dulu
                     {/if}
+                </Button>
+            </div>
+        </SheetContent>
+    </Sheet>
+
+    <Sheet bind:open={nooOpen}>
+        <SheetContent
+            side="bottom"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+        >
+            <div class="flex flex-col gap-4">
+                <div class="pr-8">
+                    <h2 class="text-base font-medium text-foreground">Ajukan toko baru</h2>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                        Lokasi toko dikunci dari GPS saat kirim (akurasi wajib 50 m atau lebih baik).
+                    </p>
+                </div>
+
+                <div class="flex flex-col gap-3">
+                    <div class="grid gap-1.5">
+                        <label for="noo-name" class="text-xs font-medium text-foreground">Nama toko</label>
+                        <Input
+                            id="noo-name"
+                            class="h-12 rounded-[10px] bg-background"
+                            bind:value={nooName}
+                            maxlength={150}
+                            placeholder="Contoh: Toko Sumber Makmur"
+                        />
+                    </div>
+                    <div class="grid gap-1.5">
+                        <label for="noo-address" class="text-xs font-medium text-foreground">Alamat toko</label>
+                        <textarea
+                            id="noo-address"
+                            bind:value={nooAddress}
+                            rows="2"
+                            maxlength="500"
+                            placeholder="Tulis alamat lengkap toko"
+                            class="w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                        ></textarea>
+                    </div>
+                    <div class="grid gap-1.5">
+                        <label for="noo-timezone" class="text-xs font-medium text-foreground">Zona waktu</label>
+                        <select
+                            id="noo-timezone"
+                            bind:value={nooTimezone}
+                            class="h-12 rounded-[10px] border border-input bg-background px-3 text-sm text-foreground"
+                        >
+                            <option value="Asia/Jakarta">WIB</option>
+                            <option value="Asia/Makassar">WITA</option>
+                        </select>
+                    </div>
+                </div>
+
+                {#if gps !== null && gps.accuracyM !== null && gps.accuracyM <= 50}
+                    <p class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                        Akurasi GPS
+                        <span class="font-medium tabular-nums">±{Math.round(gps.accuracyM)} m</span>,
+                        siap kunci lokasi.
+                    </p>
+                {:else}
+                    <div class="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                        <p>
+                            {#if gps?.accuracyM != null}
+                                Akurasi GPS saat ini
+                                <span class="font-medium tabular-nums">±{Math.round(gps.accuracyM)} m</span>
+                                (lebih dari 50 m). Pindah ke area terbuka lalu muat ulang GPS.
+                            {:else}
+                                Lokasi GPS belum siap. Aktifkan GPS lalu muat ulang.
+                            {/if}
+                        </p>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            class="h-11 w-full cursor-pointer rounded-[10px] bg-white"
+                            disabled={refreshingGps || submitting}
+                            onclick={refreshGps}
+                        >
+                            {refreshingGps ? 'Memuat…' : 'Muat ulang GPS'}
+                        </Button>
+                    </div>
+                {/if}
+
+                {#if nooNearby !== null && nooNearby.length > 0}
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                        <p class="font-medium">Ada toko lain dalam radius 100 m:</p>
+                        <ul class="mt-1.5 list-disc space-y-1 pl-4">
+                            {#each nooNearby as near (near.id)}
+                                <li><span class="font-medium">{near.name}</span>: {near.address}</li>
+                            {/each}
+                        </ul>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            class="mt-3 h-11 w-full cursor-pointer rounded-[10px] bg-white"
+                            disabled={submitting || inAppWarning}
+                            onclick={() => submitNoo(true)}
+                        >
+                            Tetap ajukan toko baru
+                        </Button>
+                    </div>
+                {/if}
+
+                {#if feedback?.type === 'error'}
+                    <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                        {feedback.message}
+                    </p>
+                {/if}
+
+                <Button
+                    type="button"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                    disabled={submitting || inAppWarning}
+                    onclick={() => submitNoo(false)}
+                >
+                    {submitting ? 'Memproses…' : 'Kirim pengajuan toko baru'}
                 </Button>
             </div>
         </SheetContent>
@@ -1502,26 +1674,31 @@
         <Sheet bind:open={visitOutSheetOpen}>
             <SheetContent
                 side="bottom"
-                class="max-h-[92dvh] overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
+                class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
             >
-                <h2 class="pr-8 text-sm font-semibold text-stone-900">Visit Out</h2>
-                <div class="mt-3 flex flex-col gap-3">
-                    <div>
-                        <p class="text-sm font-semibold text-stone-900">{activeVisit.outlet_name}</p>
-                        <p class="text-[11px] text-stone-500">
-                            {activeVisit.outlet_code ?? 'Toko baru'} · {activeVisit.outlet_address}
+                <div class="flex flex-col gap-4">
+                    <div class="pr-8">
+                        <h2 class="text-base font-medium text-foreground">Visit Out</h2>
+                        <p class="mt-0.5 text-sm font-medium text-primary">
+                            {activeVisit.outlet_name}
+                        </p>
+                        <p class="text-xs text-muted-foreground">
+                            {activeVisit.outlet_code ?? 'Toko baru'}, {activeVisit.outlet_address}
                         </p>
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                            <p class="text-[11px] text-stone-500">Visit In</p>
-                            <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div class="rounded-xl border border-border bg-background p-3">
+                            <p class="text-[11px] text-muted-foreground">Visit In</p>
+                            <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                                 {activeVisit.visit_in_time ?? '-'} {timezoneLabel(activeVisit.outlet_timezone)}
                             </p>
                         </div>
-                        <div class="rounded-md border border-stone-200 bg-stone-50 p-2">
-                            <p class="text-[11px] text-stone-500">Durasi</p>
-                            <p class="font-mono text-sm font-semibold tabular-nums text-stone-900">{elapsedLabel}</p>
+                        <div class="rounded-xl border border-border bg-background p-3">
+                            <p class="text-[11px] text-muted-foreground">Durasi</p>
+                            <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                                {elapsedLabel}
+                            </p>
                         </div>
                     </div>
 
@@ -1529,22 +1706,22 @@
                         activeVisit.outlet_radius_m,
                         null,
                         visitOutPoorAccuracy
-                            ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-yellow-800' }
+                            ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800' }
                             : gpsUnavailable
                               ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700' }
-                              : { label: 'Lokasi siap dikirim.', className: 'font-medium text-green-700' },
+                              : { label: 'Lokasi siap dikirim.', className: 'font-medium text-emerald-700' },
                     )}
 
                     <div>
-                        <label for="visit-out-category" class="text-xs font-semibold text-stone-800">
-                            Kategori Aktivitas
+                        <label for="visit-out-category" class="text-xs font-medium text-foreground">
+                            Kategori aktivitas
                         </label>
                         <select
                             id="visit-out-category"
                             bind:value={selectedCategoryId}
-                            class="mt-1 min-h-11 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
+                            class="mt-1.5 h-12 w-full rounded-[10px] border border-input bg-background px-3 text-sm text-foreground"
                         >
-                            <option value="">Pilih Kategori Aktivitas...</option>
+                            <option value="">Pilih kategori aktivitas</option>
                             {#each categories as cat (cat.id)}
                                 <option value={cat.id}>{cat.name}</option>
                             {/each}
@@ -1552,9 +1729,20 @@
                     </div>
 
                     <div>
-                        <label for="visit-out-notes" class="text-xs font-semibold text-stone-800">
-                            Ringkasan hasil kunjungan
-                        </label>
+                        <div class="flex items-center justify-between gap-2">
+                            <label for="visit-out-notes" class="text-xs font-medium text-foreground">
+                                Ringkasan hasil kunjungan
+                            </label>
+                            {#if visitOutPoorAccuracy}
+                                <span
+                                    class="text-xs font-medium tabular-nums {notes.trim().length >= 10
+                                        ? 'text-emerald-700'
+                                        : 'text-amber-800'}"
+                                >
+                                    Wajib ({notes.trim().length}/10 karakter)
+                                </span>
+                            {/if}
+                        </div>
                         <textarea
                             id="visit-out-notes"
                             bind:value={notes}
@@ -1563,41 +1751,38 @@
                             placeholder={visitOutPoorAccuracy
                                 ? 'Ringkasan hasil kunjungan dan alasan sinyal GPS lemah (min. 10 karakter)'
                                 : 'Ringkasan hasil kunjungan (min. 3 karakter)'}
-                            class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm leading-snug text-stone-900 placeholder:text-stone-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                            class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                         ></textarea>
-                        {#if visitOutPoorAccuracy}
-                            <p class="mt-1 font-mono text-[11px] tabular-nums text-yellow-800">
-                                ({notes.trim().length}/10 karakter)
-                            </p>
-                        {/if}
                     </div>
 
                     {#if feedback?.type === 'error'}
-                        <p role="alert" class="rounded-md bg-destructive/10 p-2 text-sm text-destructive">
+                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
                             {feedback.message}
                         </p>
                     {/if}
 
-                    <Button
-                        type="button"
-                        class="min-h-12 w-full"
-                        disabled={submitting || visitActionBlocked}
-                        onclick={submitVisitOut}
-                    >
-                        {submitting ? 'Memproses…' : 'Simpan Visit Out'}
-                    </Button>
-
-                    {#if canCancelNow}
+                    <div class="flex flex-col gap-2.5">
                         <Button
                             type="button"
-                            variant="outline"
-                            class="min-h-12 w-full"
-                            disabled={submitting}
-                            onclick={openCancelSheet}
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                            disabled={submitting || visitActionBlocked}
+                            onclick={submitVisitOut}
                         >
-                            Batalkan Visit In
+                            {submitting ? 'Memproses…' : 'Simpan Visit Out'}
                         </Button>
-                    {/if}
+
+                        {#if canCancelNow}
+                            <Button
+                                type="button"
+                                variant="outline"
+                                class="h-12 w-full cursor-pointer rounded-[10px]"
+                                disabled={submitting}
+                                onclick={openCancelSheet}
+                            >
+                                Batalkan Visit In
+                            </Button>
+                        {/if}
+                    </div>
                 </div>
             </SheetContent>
         </Sheet>
@@ -1605,35 +1790,46 @@
         <Sheet bind:open={cancelSheetOpen}>
             <SheetContent
                 side="bottom"
-                class="max-h-[92dvh] overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
+                class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
             >
-                <h2 class="text-base font-semibold">Batalkan Visit In</h2>
-                <p class="text-sm text-muted-foreground">{activeVisit.outlet_name}</p>
-                <p class="text-xs text-muted-foreground">
-                    Sisa kuota batal hari ini:
-                    <span class="font-mono tabular-nums">{activeVisit.cancel_remaining_today ?? 0}/3</span>
-                </p>
-                <textarea
-                    bind:value={cancelReason}
-                    rows="3"
-                    maxlength="255"
-                    placeholder="Alasan pembatalan (min. 10 karakter)"
-                    class="mt-2 w-full rounded-md border bg-background p-2 text-sm"
-                ></textarea>
-                {#if feedback?.type === 'error'}
-                    <p role="alert" class="mt-2 rounded-md bg-destructive/10 p-2 text-sm text-destructive">
-                        {feedback.message}
-                    </p>
-                {/if}
-                <Button
-                    type="button"
-                    variant="destructive"
-                    class="mt-2 min-h-12 w-full"
-                    disabled={submitting}
-                    onclick={cancelActiveVisit}
-                >
-                    Konfirmasi Pembatalan
-                </Button>
+                <div class="flex flex-col gap-4">
+                    <div class="pr-8">
+                        <h2 class="text-base font-medium text-foreground">Batalkan Visit In</h2>
+                        <p class="mt-0.5 text-sm font-medium text-primary">
+                            {activeVisit.outlet_name}
+                        </p>
+                        <p class="mt-0.5 text-xs text-muted-foreground">
+                            Sisa kuota batal hari ini:
+                            <span class="font-medium tabular-nums text-foreground">
+                                {activeVisit.cancel_remaining_today ?? 0}/3
+                            </span>
+                        </p>
+                    </div>
+
+                    <textarea
+                        bind:value={cancelReason}
+                        rows="3"
+                        maxlength="255"
+                        placeholder="Alasan pembatalan (min. 10 karakter)"
+                        class="w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                    ></textarea>
+
+                    {#if feedback?.type === 'error'}
+                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                            {feedback.message}
+                        </p>
+                    {/if}
+
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        class="h-14 w-full cursor-pointer rounded-[10px] text-base font-medium"
+                        disabled={submitting}
+                        onclick={cancelActiveVisit}
+                    >
+                        {submitting ? 'Memproses…' : 'Konfirmasi pembatalan'}
+                    </Button>
+                </div>
             </SheetContent>
         </Sheet>
     {/if}
