@@ -217,11 +217,11 @@
     const GROUP_META: Record<SearchGroupKey, { label: string; icon: typeof Compass }> = {
         menus: { label: 'Menu HR', icon: Compass },
         users: { label: 'Karyawan', icon: Users },
-        locations: { label: 'Kantor & Toko', icon: MapPin },
-        shifts: { label: 'Shift & Pola', icon: Clock },
-        holidays: { label: 'Hari Libur', icon: CalendarDays },
-        categories: { label: 'Kategori Aktivitas', icon: Tag },
-        leaves: { label: 'Pengajuan Cuti/Izin', icon: CalendarCheck },
+        locations: { label: 'Kantor & toko', icon: MapPin },
+        shifts: { label: 'Shift & pola', icon: Clock },
+        holidays: { label: 'Hari libur', icon: CalendarDays },
+        categories: { label: 'Kategori aktivitas', icon: Tag },
+        leaves: { label: 'Pengajuan cuti/izin', icon: CalendarCheck },
     };
 
     const GROUP_ORDER: readonly SearchGroupKey[] = [
@@ -258,9 +258,9 @@
             case 'HR_ADMIN':
                 return { label: 'HR Admin', tone: 'primary' };
             case 'EMPLOYEE_SALES':
-                return { label: 'Sales', tone: 'warning' };
+                return { label: 'Tim Sales', tone: 'primary' };
             case 'EMPLOYEE_OFFICE':
-                return { label: 'Office', tone: 'neutral' };
+                return { label: 'Staf Kantor', tone: 'primary' };
             default:
                 return { label: role, tone: 'neutral' };
         }
@@ -745,24 +745,35 @@
         }
     }
 
-    function badgeClasses(tone: BadgeTone = 'neutral', mono = false): string {
+    function badgeClasses(badge: ResultBadge, active: boolean): string {
+        if (badge.mono) {
+            return active
+                ? 'shrink-0 text-xs font-normal tabular-nums text-white/80'
+                : 'shrink-0 text-xs font-normal tabular-nums text-muted-foreground';
+        }
+
         const base =
-            'inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-none';
+            'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none';
+
+        if (active) {
+            return `${base} border-white/25 bg-white/15 text-white`;
+        }
+
         const toneMap: Record<BadgeTone, string> = {
-            neutral: 'border-border bg-muted/80 text-muted-foreground',
-            primary: 'border-primary/25 bg-primary/10 text-primary',
-            success: 'border-success/30 bg-success/10 text-success',
-            warning: 'border-warning/35 bg-warning/15 text-[#8a5d00]',
-            danger: 'border-danger/30 bg-danger/10 text-danger',
+            neutral: 'border-border bg-muted text-muted-foreground',
+            primary: 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]',
+            success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+            warning: 'border-amber-200 bg-amber-50 text-amber-800',
+            danger: 'border-red-200 bg-red-50 text-red-700',
         };
-        return `${base} ${toneMap[tone]}${mono ? ' tabular-nums' : ''}`;
+        return `${base} ${toneMap[badge.tone ?? 'neutral']}`;
     }
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
 
 <header
-    class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-sidebar-border/70 px-6 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-4"
+    class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background px-6 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-6"
 >
     <div class="flex min-w-0 items-center gap-2">
         <SidebarTrigger class="-ml-1 shrink-0" />
@@ -775,12 +786,12 @@
 
     <div bind:this={containerEl} class="relative ml-auto w-full max-w-md min-w-0">
         <div
-            class="flex h-9 items-center gap-2 rounded-xl border border-border bg-muted/55 px-3 transition-colors focus-within:border-primary/60 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15"
+            class="flex h-9 items-center gap-2 rounded-full border border-border bg-white px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
         >
             {#if isLoading}
-                <LoaderCircle class="size-4 shrink-0 animate-spin text-primary" />
+                <LoaderCircle class="size-4 shrink-0 animate-spin text-primary" strokeWidth={1.5} />
             {:else}
-                <Search class="size-4 shrink-0 text-muted-foreground" />
+                <Search class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
             {/if}
 
             <input
@@ -794,7 +805,7 @@
                 aria-autocomplete="list"
                 aria-label="Pencarian global HR"
                 autocomplete="off"
-                placeholder="Cari menu, karyawan (NIK/nama), toko, shift, libur..."
+                placeholder="Cari menu, karyawan, toko, shift, libur…"
                 onfocus={() => {
                     isOpen = true;
                 }}
@@ -803,7 +814,7 @@
                     activeIndex = 0;
                 }}
                 onkeydown={handleInputKeydown}
-                class="h-full w-full min-w-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/85 focus:outline-none"
+                class="h-full w-full min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-sm"
             />
 
             {#if searchQuery.length > 0}
@@ -815,13 +826,13 @@
                         activeIndex = 0;
                         inputEl?.focus();
                     }}
-                    class="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    class="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                    <X class="size-3.5" />
+                    <X class="size-3.5" strokeWidth={1.5} />
                 </button>
             {:else}
                 <kbd
-                    class="hidden shrink-0 rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-block"
+                    class="hidden shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-block"
                 >
                     Ctrl K
                 </kbd>
@@ -833,103 +844,127 @@
                 id={LISTBOX_ID}
                 role="listbox"
                 aria-label="Hasil pencarian HR"
-                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,31rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10"
+                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-white text-foreground shadow-xl shadow-black/10"
             >
                 <div
                     bind:this={listboxEl}
-                    class="max-h-[min(70vh,28rem)] overflow-y-auto overscroll-contain p-1.5"
+                    class="max-h-[min(70vh,28rem)] overflow-y-auto overscroll-contain p-2"
                 >
                     {#if groupedResults.length > 0}
-                        {#each groupedResults as group, groupIdx (group.key)}
-                            {@const GroupIcon = group.icon}
-                            <div class={groupIdx > 0 ? 'mt-1.5 border-t border-border/70 pt-1.5' : ''}>
-                                <div
-                                    class="flex items-center justify-between px-2.5 py-1 text-xs font-semibold text-muted-foreground"
-                                >
-                                    <span class="inline-flex items-center gap-1.5">
-                                        <GroupIcon class="size-3.5 text-primary/80" />
+                        <div class={isLoading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+                            {#each groupedResults as group, groupIdx (group.key)}
+                                {@const GroupIcon = group.icon}
+                                <div class={groupIdx > 0 ? 'mt-2 border-t border-border/70 pt-2' : ''}>
+                                    <div
+                                        class="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-muted-foreground"
+                                    >
                                         <span>{group.label}</span>
-                                    </span>
-                                    <span class="tabular-nums text-[11px] font-normal text-muted-foreground/80">
-                                        {group.items.length}
-                                    </span>
-                                </div>
+                                        <span class="tabular-nums text-[11px] text-muted-foreground/80">
+                                            {group.items.length}
+                                        </span>
+                                    </div>
 
-                                <div class="space-y-0.5">
-                                    {#each group.items as entry (entry.item.id)}
-                                        {@const isActive = entry.flatIndex === activeIndex}
-                                        <button
-                                            id={`hr-search-opt-${entry.item.id}`}
-                                            type="button"
-                                            role="option"
-                                            aria-selected={isActive}
-                                            data-flat-index={entry.flatIndex}
-                                            onmousedown={(e) => e.preventDefault()}
-                                            onmouseenter={() => {
-                                                activeIndex = entry.flatIndex;
-                                            }}
-                                            onclick={() => navigateTo(entry.item.href)}
-                                            class="relative flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors {isActive
-                                                ? 'bg-primary/10 text-foreground'
-                                                : 'text-foreground hover:bg-muted/70'}"
-                                        >
-                                            {#if isActive}
-                                                <span
-                                                    aria-hidden="true"
-                                                    class="absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-primary"
-                                                ></span>
-                                            {/if}
-
-                                            <div class="min-w-0 flex-1">
-                                                <div class="flex flex-wrap items-center gap-1.5">
-                                                    <span class="truncate text-sm font-medium text-foreground">
-                                                        {entry.item.title}
+                                    <div class="mt-0.5 space-y-0.5">
+                                        {#each group.items as entry (entry.item.id)}
+                                            {@const isActive = entry.flatIndex === activeIndex}
+                                            <button
+                                                id={`hr-search-opt-${entry.item.id}`}
+                                                type="button"
+                                                role="option"
+                                                aria-selected={isActive}
+                                                data-flat-index={entry.flatIndex}
+                                                onmousedown={(e) => e.preventDefault()}
+                                                onmouseenter={() => {
+                                                    activeIndex = entry.flatIndex;
+                                                }}
+                                                onclick={() => navigateTo(entry.item.href)}
+                                                class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors {isActive
+                                                    ? 'bg-[#8B5A2B] text-white'
+                                                    : 'text-foreground hover:bg-background'}"
+                                            >
+                                                <div class="flex min-w-0 flex-1 items-center gap-3">
+                                                    <span
+                                                        class="flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors {isActive
+                                                            ? 'bg-white/15 text-white'
+                                                            : 'bg-muted text-muted-foreground'}"
+                                                    >
+                                                        <GroupIcon class="size-4" strokeWidth={1.5} />
                                                     </span>
-                                                    {#each entry.item.badges as badge, bIdx (`${entry.item.id}-b-${bIdx}`)}
-                                                        <span class={badgeClasses(badge.tone, badge.mono)}>
-                                                            {badge.label}
-                                                        </span>
-                                                    {/each}
-                                                </div>
-                                                {#if entry.item.subtitle}
-                                                    <p class="mt-0.5 truncate text-xs text-muted-foreground">
-                                                        {entry.item.subtitle}
-                                                    </p>
-                                                {/if}
-                                            </div>
 
-                                            {#if isActive}
-                                                <CornerDownLeft class="size-3.5 shrink-0 text-primary" />
-                                            {/if}
-                                        </button>
-                                    {/each}
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="flex flex-wrap items-center gap-1.5">
+                                                            <span
+                                                                class="truncate text-sm font-medium {isActive
+                                                                    ? 'text-white'
+                                                                    : 'text-foreground'}"
+                                                            >
+                                                                {entry.item.title}
+                                                            </span>
+                                                            {#each entry.item.badges as badge, bIdx (`${entry.item.id}-b-${bIdx}`)}
+                                                                <span class={badgeClasses(badge, isActive)}>
+                                                                    {badge.label}
+                                                                </span>
+                                                            {/each}
+                                                        </div>
+                                                        {#if entry.item.subtitle}
+                                                            <p
+                                                                class="mt-0.5 truncate text-xs {isActive
+                                                                    ? 'text-white/80'
+                                                                    : 'text-muted-foreground'}"
+                                                            >
+                                                                {entry.item.subtitle}
+                                                            </p>
+                                                        {/if}
+                                                    </div>
+                                                </div>
+
+                                                {#if isActive}
+                                                    <CornerDownLeft
+                                                        class="size-3.5 shrink-0 text-white/85"
+                                                        strokeWidth={1.5}
+                                                    />
+                                                {/if}
+                                            </button>
+                                        {/each}
+                                    </div>
                                 </div>
-                            </div>
-                        {/each}
+                            {/each}
+                        </div>
 
                         {#if isLoading}
                             <div
-                                class="mt-1.5 flex items-center gap-2 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground"
+                                class="mt-2 flex items-center gap-2 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground"
                             >
-                                <LoaderCircle class="size-3.5 animate-spin text-primary" />
-                                <span>Mencari data karyawan, lokasi, shift, dan pengajuan...</span>
+                                <LoaderCircle class="size-3.5 animate-spin text-primary" strokeWidth={1.5} />
+                                <span>Memperbarui hasil pencarian…</span>
                             </div>
                         {/if}
                     {:else if isLoading}
-                        <div class="flex items-center justify-center gap-2 px-4 py-8 text-sm text-muted-foreground">
-                            <LoaderCircle class="size-4 animate-spin text-primary" />
-                            <span>Mencari "{trimmedQuery}"...</span>
+                        <div class="space-y-2 p-2" aria-busy="true" aria-label="Memuat hasil pencarian">
+                            {#each [0, 1, 2] as idx (idx)}
+                                <div class="flex items-center gap-3 rounded-xl px-2 py-2 animate-pulse">
+                                    <div class="size-8 shrink-0 rounded-lg bg-muted"></div>
+                                    <div class="flex-1 space-y-1.5">
+                                        <div class="h-3 w-40 rounded bg-muted"></div>
+                                        <div class="h-2.5 w-24 rounded bg-muted"></div>
+                                    </div>
+                                </div>
+                            {/each}
                         </div>
                     {:else}
-                        <div class="px-4 py-7 text-center">
-                            <p class="text-sm font-medium text-foreground">
+                        <div class="px-4 py-8 text-center">
+                            <Search
+                                class="mx-auto size-5 text-muted-foreground"
+                                strokeWidth={1.5}
+                            />
+                            <p class="mt-2 text-sm font-medium text-foreground">
                                 Tidak ada hasil untuk "{trimmedQuery}"
                             </p>
                             <p class="mt-1 text-xs text-muted-foreground">
                                 {#if trimmedQuery.length < 2}
                                     Ketik minimal 2 karakter untuk mencari karyawan, toko, shift, hari libur, atau pengajuan.
                                 {:else}
-                                    Coba cari dengan NIK, nama karyawan, kode toko, nama shift, atau nama menu HR.
+                                    Coba cari dengan NIK, nama karyawan, nama toko, nama shift, atau nama menu.
                                 {/if}
                             </p>
                         </div>
@@ -937,24 +972,24 @@
                 </div>
 
                 <div
-                    class="flex items-center justify-between border-t border-border/80 bg-muted/35 px-3 py-1.5 text-[11px] text-muted-foreground"
+                    class="flex items-center justify-between border-t border-border bg-background px-3.5 py-2 text-[11px] text-muted-foreground"
                 >
                     <div class="flex items-center gap-3">
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">↑↓</kbd>
+                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">↑↓</kbd>
                             <span>Navigasi</span>
                         </span>
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">Enter</kbd>
+                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">Enter</kbd>
                             <span>Buka</span>
                         </span>
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">Esc</kbd>
+                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">Esc</kbd>
                             <span>Tutup</span>
                         </span>
                     </div>
                     {#if trimmedQuery.length === 1}
-                        <span class="text-[10px] text-muted-foreground/80">Min. 2 karakter untuk live search</span>
+                        <span class="text-[11px] text-muted-foreground">Min. 2 karakter untuk live search</span>
                     {/if}
                 </div>
             </div>
