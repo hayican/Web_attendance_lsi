@@ -2372,3 +2372,111 @@ test('rekap harian page renders recap rows for hr admin', function () {
 
     CarbonImmutable::setTestNow();
 });
+
+test('file 1 export restores shift and schedule snapshot on collective leave with valid attendance', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-20 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2023-01-01']);
+    $employee = User::factory()->create([
+        'nik' => 'COLP01',
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-01-01',
+    ]);
+    $shift = Shift::query()->create([
+        'code' => 'COL',
+        'name' => 'Collective Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+
+    Holiday::query()->create([
+        'holiday_date' => '2026-03-20',
+        'location_id' => null,
+        'description' => 'Cuti Bersama',
+        'holiday_type' => HolidayType::COLLECTIVE_LEAVE,
+    ]);
+
+    UserShiftSchedule::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-03-20',
+        'shift_id' => $shift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => null,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'shift_id' => $shift->id,
+        'schedule_start_time' => '07:45:00',
+        'schedule_end_time' => '15:45:00',
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-03-20',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-03-20 07:45:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_at' => CarbonImmutable::parse('2026-03-20 15:45:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::APPROVED,
+    ]);
+
+    $csv = $this->actingAs($hr)
+        ->get('/admin/exports/office-attendance?start_date=2026-03-20&end_date=2026-03-20&format=csv&confirm_pending=1')
+        ->assertOk()
+        ->streamedContent();
+
+    $row = collect(array_slice(array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($csv)) ?: [])), 1))
+        ->map(fn (string $line): array => array_map('trim', str_getcsv($line)))
+        ->firstWhere(0, 'COLP01');
+
+    expect($row[3])->toBe('COL')
+        ->and($row[4])->toBe('07:45')
+        ->and($row[5])->toBe('15:45')
+        ->and($row[6])->toBe('H')
+        ->and($row[15])->toBe('');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('file 1 export warns when the range includes today with an open attendance window', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-01-01',
+    ]);
+    $shift = Shift::query()->create([
+        'code' => 'WOP',
+        'name' => 'Window Open Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+    UserShiftSchedule::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-11-23',
+        'shift_id' => $shift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => null,
+    ]);
+
+    $this->actingAs($hr)
+        ->getJson('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23')
+        ->assertStatus(409)
+        ->assertJsonPath('today_window_open', true)
+        ->assertJsonPath('requires_pending_confirmation', true);
+
+    CarbonImmutable::setTestNow();
+});

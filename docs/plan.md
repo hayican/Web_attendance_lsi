@@ -52,7 +52,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
 - [ ] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**
   - Bungkus pembacaan `user_shift_schedules` + `upsert` dalam `DB::transaction` dengan `lockForUpdate()` (lock baris user / jadwal tanggal target) agar tidak pernah menimpa baris `MANUAL_OVERRIDE` / Ganti Hari yang dibuat bersamaan.
   - Set `created_by => null` untuk baris `source = PATTERN` sesuai PRD US-001.
-- [ ] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Ekspor (`app/Http/Controllers/Admin/ExportController.php`)**
+- [x] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Ekspor (`app/Http/Controllers/Admin/ExportController.php`)**
   - Prioritas 5: Hanya ekspor sebagai Hadir (`H`) jika `in_array($log->clock_in_status, [AUTO_APPROVED, APPROVED], true)` — jangan ekspor `PENDING_REVIEW` sebagai `H`.
   - Prioritas 2 (`COLLECTIVE_LEAVE` dengan kehadiran sah utuh): Restorasi `Shift`, `Schedule In`, dan `Schedule Out` dari snapshot `attendance_logs` (`shift_id`, `schedule_start_time`, `schedule_end_time`), bukan `'dayoff'` / `'00:00'`.
   - Hari berjalan (`$dateStr === $todayLocal`): Jika waktu cabang sudah `>= effective_end_time` tanpa absensi sah, ekspor sebagai Alpa (`A`); jika rentang ekspor menyertakan `$todayLocal` yang jendelanya masih terbuka, sertakan peringatan pada response 409 warning modal.
