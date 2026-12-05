@@ -39,6 +39,12 @@
         attachment_url?: string | null;
         reject_reason?: string | null;
         hr_conflict_warning?: boolean;
+        monthly_limit_warning?: boolean;
+        is_backdate?: boolean;
+        backdate_label?: string | null;
+        backdate_day_status?: string | null;
+        rejected_attendance_dates?: string[];
+        rejected_attendance_warning?: boolean;
         user: {
             id: number;
             nik: string;
@@ -465,6 +471,36 @@
                                         <div class="text-[11px] text-stone-500">
                                             {req.total_days} hari kerja
                                         </div>
+                                        {#if req.backdate_label}
+                                            <div class="mt-1 flex flex-wrap items-center gap-1">
+                                                <span
+                                                    class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800"
+                                                >
+                                                    {req.backdate_label}
+                                                </span>
+                                                {#if req.backdate_day_status}
+                                                    <span
+                                                        class="{badgeBase} border-rose-300 bg-rose-50 text-rose-700"
+                                                    >
+                                                        Hari itu: {req.backdate_day_status}
+                                                    </span>
+                                                {/if}
+                                            </div>
+                                        {/if}
+                                        {#if req.rejected_attendance_warning}
+                                            <p
+                                                class="mt-1 max-w-56 rounded bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800"
+                                            >
+                                                Ada absen/kunjungan REJECTED pada tanggal ini
+                                            </p>
+                                        {/if}
+                                        {#if req.monthly_limit_warning}
+                                            <p
+                                                class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800"
+                                            >
+                                                CUTI &gt; 2 hari/bulan
+                                            </p>
+                                        {/if}
                                     </td>
                                     <td class="max-w-xs px-2.5 py-2 text-xs">
                                         <p class="text-stone-700">{req.reason}</p>

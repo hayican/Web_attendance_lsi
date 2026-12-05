@@ -799,6 +799,49 @@ test('backdate labels are limited to genuinely late pending sakit and izin reque
     CarbonImmutable::setTestNow();
 });
 
+test('HR leave queue flags CUTI exceeding two days per month', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $makeCuti = function (string $start, string $end) use ($employee): LeaveRequest {
+        $request = LeaveRequest::query()->create([
+            'user_id' => $employee->id,
+            'type' => LeaveType::CUTI,
+            'start_date' => $start,
+            'end_date' => $end,
+            'total_days' => 2.0,
+            'reason' => 'Cuti bulanan',
+            'status' => LeaveStatus::PENDING,
+        ]);
+
+        foreach ([$start, $end] as $date) {
+            LeaveRequestDay::query()->create([
+                'leave_request_id' => $request->id,
+                'user_id' => $employee->id,
+                'leave_date' => $date,
+                'day_value' => 1.0,
+                'status' => LeaveDayStatus::PENDING,
+            ]);
+        }
+
+        return $request;
+    };
+
+    $first = $makeCuti('2026-11-24', '2026-11-25');
+    $second = $makeCuti('2026-11-26', '2026-11-27');
+
+    $response = $this->actingAs($hr)->get('/admin/leaves')->assertOk();
+    $items = collect($response->original->getData()['page']['props']['requests'])->keyBy('id');
+
+    expect($items[$first->id]['monthly_limit_warning'])->toBeTrue()
+        ->and($items[$second->id]['monthly_limit_warning'])->toBeTrue();
+
+    CarbonImmutable::setTestNow();
+});
+
 test('recalculation warns when the full calendar month including month-end exceeds two izin days', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 

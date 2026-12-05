@@ -41,7 +41,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
 - [x] **1.6 Tutup Bypass Horizon 90 Hari di `LeaveController::store()` (`app/Http/Controllers/Leave/LeaveController.php`)**
   - Jangan memanggil `LeaveBalanceService::isEffectiveWorkDay()` (yang menulis ke `user_shift_schedules` via `resolveOrCreateSchedule()`) sebelum cek horizon 90 hari selesai.
   - Pastikan pengecekan H-3 (`isAtLeastThreeEffectiveWorkDaysAhead`) dan backdate H-2 (`findMinBackdateDate`) bersifat **read-only** (tidak menyisipkan baris `user_shift_schedules` ke DB saat validasi).
-- [ ] **1.7 Lengkapi Indikator Wajib Antrean HR `/admin/leaves` (`app/Http/Controllers/Admin/LeaveApprovalController.php`, `resources/js/pages/admin/Leaves.svelte`)**
+- [x] **1.7 Lengkapi Indikator Wajib Antrean HR `/admin/leaves` (`app/Http/Controllers/Admin/LeaveApprovalController.php`, `resources/js/pages/admin/Leaves.svelte`)**
   - Kirim & tampilkan:
     1. Badge peringatan keras `"Ada absen/kunjungan REJECTED pada tanggal ini"` untuk `SAKIT` susulan di tanggal yang memiliki absen/kunjungan `REJECTED`.
     2. Label `"Sakit (Susulan)"` / `"Izin (Susulan)"` beserta status hari itu (`ALPA`) untuk pengajuan backdate.
