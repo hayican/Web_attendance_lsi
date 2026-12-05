@@ -77,6 +77,7 @@
         visit_count: number;
         attendance_status: string;
         verification_status: string;
+        flags: string[];
         source: string;
         rejected_log_id: number | null;
         rejected_phase: 'clock_in' | 'clock_out' | null;
@@ -223,6 +224,7 @@
             if (filterRole && r.role !== filterRole) return false;
             if (filterStatus && !r.attendance_status.includes(filterStatus))
                 return false;
+            if (filterFlag && !r.flags.includes(filterFlag)) return false;
             if (filterSource && r.source !== filterSource) return false;
             return true;
         }),
@@ -235,12 +237,7 @@
         selectedManualUser?.role === 'EMPLOYEE_SALES',
     );
 
-    const filteredQueue = $derived(
-        pendingQueue.filter((q) => {
-            if (filterFlag && !q.flags.includes(filterFlag)) return false;
-            return true;
-        }),
-    );
+    const filteredQueue = $derived(pendingQueue);
 
     const kpi = $derived({
         total: dailyRecap.length,
@@ -919,8 +916,124 @@
         {/if}
     </div>
 
-    <!-- Filter Strip -->
-    <div class="space-y-3 rounded-2xl border border-border bg-white p-4">
+    <!-- Antrean Review & Bulk Approve Bar -->
+    <section class="rounded-2xl border border-border bg-white p-4">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-medium text-foreground">
+                Antrean review ({filteredQueue.length})
+            </h2>
+            {#if selectedKeys.length > 0}
+                <Button
+                    size="sm"
+                    disabled={busy}
+                    class="h-9 cursor-pointer rounded-[10px] bg-success px-3.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    onclick={runBulkApprove}
+                >
+                    Setujui terpilih ({selectedKeys.length})
+                </Button>
+            {/if}
+        </div>
+
+        {#if filteredQueue.length === 0}
+            <p class="py-3 text-xs text-muted-foreground">
+                Tidak ada item menunggu tinjauan.
+            </p>
+        {:else}
+            <div class="space-y-2">
+                {#each filteredQueue as item (itemKey(item))}
+                    {@const isSelf = item.user_id === currentUserId}
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5"
+                    >
+                        <div class="flex items-center gap-2.5">
+                            <input
+                                type="checkbox"
+                                disabled={!item.bulk_eligible || isSelf}
+                                checked={selectedKeys.includes(itemKey(item))}
+                                aria-label="Pilih {item.name}"
+                                onchange={(e) => {
+                                    const checked = (
+                                        e.currentTarget as HTMLInputElement
+                                    ).checked;
+                                    const k = itemKey(item);
+                                    selectedKeys = checked
+                                        ? [...selectedKeys, k]
+                                        : selectedKeys.filter((x) => x !== k);
+                                }}
+                            />
+                            <div>
+                                <p class="text-[13px] font-medium text-foreground">
+                                    <span class="text-xs tabular-nums text-muted-foreground">
+                                        {item.nik}
+                                    </span>
+                                    {item.name}
+                                    <span class="ml-1 text-xs tabular-nums text-muted-foreground">
+                                        ({item.date})
+                                    </span>
+                                </p>
+                                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span class="text-xs text-muted-foreground">
+                                        {item.location_name}
+                                    </span>
+                                    {#each item.flags as fl (fl)}
+                                        <span class={flagBadgeClass(fl)}>
+                                            {flagLabel(fl)}
+                                        </span>
+                                    {/each}
+                                </div>
+                            </div>
+                        </div>
+
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-8 cursor-pointer rounded-[10px] px-3 text-xs"
+                            onclick={() => openReviewModal(item)}
+                        >
+                            Tinjau
+                        </Button>
+                    </div>
+                {/each}
+            </div>
+        {/if}
+
+        {#if queuePage > 1 || queueHasMore}
+            <div class="mt-3 flex items-center justify-end gap-2">
+                {#if queuePage > 1}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        class="h-8 cursor-pointer rounded-[10px] text-xs"
+                        onclick={() =>
+                            router.get('/admin/dashboard', {
+                                date: selectedDate,
+                                queue_page: queuePage - 1,
+                            })}
+                    >
+                        Halaman sebelumnya
+                    </Button>
+                {/if}
+                {#if queueHasMore}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        class="h-8 cursor-pointer rounded-[10px] text-xs"
+                        onclick={() =>
+                            router.get('/admin/dashboard', {
+                                date: selectedDate,
+                                queue_page: queuePage + 1,
+                            })}
+                    >
+                        Halaman berikutnya
+                    </Button>
+                {/if}
+            </div>
+        {/if}
+    </section>
+
+    <!-- Filter + rekap (satu kartu) -->
+    <section class="rounded-2xl border border-border bg-white">
+        <div class="space-y-3 border-b border-border p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
                 <p class="text-xs font-medium text-foreground">Filter rekap harian</p>
@@ -1042,11 +1155,11 @@
                 Tanggal rekap tidak boleh kosong. Pilih tanggal untuk memuat data.
             </p>
         {/if}
-    </div>
+        </div>
 
+        <div class="overflow-x-auto">
             <!-- Compact Daily Recap Table -->
-            <section class="overflow-x-auto rounded-2xl border border-border bg-white">
-                <div class="border-b border-border px-4 py-3">
+            <div class="border-b border-border px-4 py-3">
                     <h2 class="text-base font-medium text-foreground">
                         Rekap kehadiran harian ({filteredRecap.length})
                     </h2>
@@ -1064,7 +1177,7 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border text-[13px] text-foreground">
-                        {#each filteredRecap as row (row.user_id)}
+                        {#each filteredRecap.slice(0, 15) as row (row.user_id)}
                             <tr class="hover:bg-background/60">
                                 <td class="sticky left-0 bg-white px-3 py-2.5 whitespace-nowrap">
                                     <span class="text-xs tabular-nums text-muted-foreground">
@@ -1122,7 +1235,19 @@
                         {/each}
                     </tbody>
                 </table>
-            </section>
+            {#if filteredRecap.length > 15}
+                <div class="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+                    Menampilkan 15 dari {filteredRecap.length} karyawan.
+                    <Link
+                        href={`/admin/rekap-harian?date=${selectedDate}`}
+                        class="ml-1 font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                        Lihat selengkapnya di Rekap Harian
+                    </Link>
+                </div>
+            {/if}
+        </div>
+    </section>
 
             <!-- Rincian Kunjungan Toko Sales -->
             <section class="overflow-x-auto rounded-2xl border border-border bg-white">
@@ -1196,121 +1321,6 @@
                             {/each}
                         </tbody>
                     </table>
-                {/if}
-            </section>
-
-            <!-- Antrean Review & Bulk Approve Bar -->
-            <section class="rounded-2xl border border-border bg-white p-4">
-                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-base font-medium text-foreground">
-                        Antrean review ({filteredQueue.length})
-                    </h2>
-                    {#if selectedKeys.length > 0}
-                        <Button
-                            size="sm"
-                            disabled={busy}
-                            class="h-9 cursor-pointer rounded-[10px] bg-success px-3.5 text-xs font-medium text-white hover:bg-emerald-700"
-                            onclick={runBulkApprove}
-                        >
-                            Setujui terpilih ({selectedKeys.length})
-                        </Button>
-                    {/if}
-                </div>
-
-                {#if filteredQueue.length === 0}
-                    <p class="py-3 text-xs text-muted-foreground">
-                        Tidak ada item menunggu tinjauan.
-                    </p>
-                {:else}
-                    <div class="space-y-2">
-                        {#each filteredQueue as item (itemKey(item))}
-                            {@const isSelf = item.user_id === currentUserId}
-                            <div
-                                class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5"
-                            >
-                                <div class="flex items-center gap-2.5">
-                                    <input
-                                        type="checkbox"
-                                        disabled={!item.bulk_eligible || isSelf}
-                                        checked={selectedKeys.includes(itemKey(item))}
-                                        aria-label="Pilih {item.name}"
-                                        onchange={(e) => {
-                                            const checked = (
-                                                e.currentTarget as HTMLInputElement
-                                            ).checked;
-                                            const k = itemKey(item);
-                                            selectedKeys = checked
-                                                ? [...selectedKeys, k]
-                                                : selectedKeys.filter((x) => x !== k);
-                                        }}
-                                    />
-                                    <div>
-                                        <p class="text-[13px] font-medium text-foreground">
-                                            <span class="text-xs tabular-nums text-muted-foreground">
-                                                {item.nik}
-                                            </span>
-                                            {item.name}
-                                            <span class="ml-1 text-xs tabular-nums text-muted-foreground">
-                                                ({item.date})
-                                            </span>
-                                        </p>
-                                        <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                                            <span class="text-xs text-muted-foreground">
-                                                {item.location_name}
-                                            </span>
-                                            {#each item.flags as fl (fl)}
-                                                <span class={flagBadgeClass(fl)}>
-                                                    {flagLabel(fl)}
-                                                </span>
-                                            {/each}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-8 cursor-pointer rounded-[10px] px-3 text-xs"
-                                    onclick={() => openReviewModal(item)}
-                                >
-                                    Tinjau
-                                </Button>
-                            </div>
-                        {/each}
-                    </div>
-                {/if}
-
-                {#if queuePage > 1 || queueHasMore}
-                    <div class="mt-3 flex items-center justify-end gap-2">
-                        {#if queuePage > 1}
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                class="h-8 cursor-pointer rounded-[10px] text-xs"
-                                onclick={() =>
-                                    router.get('/admin/dashboard', {
-                                        date: selectedDate,
-                                        queue_page: queuePage - 1,
-                                    })}
-                            >
-                                Halaman sebelumnya
-                            </Button>
-                        {/if}
-                        {#if queueHasMore}
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                class="h-8 cursor-pointer rounded-[10px] text-xs"
-                                onclick={() =>
-                                    router.get('/admin/dashboard', {
-                                        date: selectedDate,
-                                        queue_page: queuePage + 1,
-                                    })}
-                            >
-                                Halaman berikutnya
-                            </Button>
-                        {/if}
-                    </div>
                 {/if}
             </section>
 

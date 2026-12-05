@@ -68,6 +68,26 @@ class HrDashboardController extends Controller
 
     public function index(Request $request): Response
     {
+        return Inertia::render('admin/Dashboard', $this->dashboardProps($request));
+    }
+
+    public function recapIndex(Request $request): Response
+    {
+        // shortcut: rekap page builds full dashboard payload, only uses three props. Split when latency matters.
+        $props = $this->dashboardProps($request);
+
+        return Inertia::render('admin/Recap', [
+            'selectedDate' => $props['selectedDate'],
+            'todayDate' => $props['todayDate'],
+            'dailyRecap' => $props['dailyRecap'],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function dashboardProps(Request $request): array
+    {
         $rawDate = $request->query('date');
         $parsedDate = is_string($rawDate) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $rawDate) : false;
         $selectedDate = ($parsedDate !== false && $parsedDate->format('Y-m-d') === $rawDate)
@@ -218,6 +238,7 @@ class HrDashboardController extends Controller
                     'visit_count' => $validVisits->count(),
                     'attendance_status' => $status,
                     'verification_status' => $validVisits->first()?->verification_status->value ?? '-',
+                    'flags' => $validVisits->flatMap(fn (SalesVisit $visit): array => $visit->anomaly_flags ?? [])->unique()->values()->all(),
                     'source' => $validVisits->first()?->source->value ?? '-',
                     'manual_actor' => $manualVisit?->reviewer?->name,
                     'manual_reason' => $manualVisit?->visit_in_notes,
@@ -299,6 +320,11 @@ class HrDashboardController extends Controller
                 'visit_count' => 0,
                 'attendance_status' => $status,
                 'verification_status' => $activeLog?->clock_in_status->value ?? ($lastRejectedLog?->clock_in_status->value ?? '-'),
+                'flags' => array_values(array_unique([
+                    ...($activeLog?->clock_in_anomaly_flags ?? []),
+                    ...($activeLog?->clock_out_anomaly_flags ?? []),
+                    ...($lastRejectedLog?->clock_in_anomaly_flags ?? []),
+                ])),
                 'source' => $activeLog?->source->value ?? '-',
                 'manual_actor' => $activeLog?->source === AttendanceSource::MANUAL_HR
                     ? $activeLog->clockInReviewer?->name
@@ -598,7 +624,7 @@ class HrDashboardController extends Controller
             ];
         })->values();
 
-        return Inertia::render('admin/Dashboard', [
+        return [
             'selectedDate' => $selectedDate,
             'todayDate' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
             'showSingleHrBanner' => $activeHrCount < 2,
@@ -615,7 +641,7 @@ class HrDashboardController extends Controller
             'shifts' => Shift::query()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name']),
             'outlets' => Location::query()->where('type', LocationType::OUTLET)->where('status', LocationStatus::ACTIVE)->orderBy('name')->get(['id', 'code', 'name']),
             'categories' => ActivityCategory::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
-        ]);
+        ];
     }
 
     public function reviewAttendance(Request $request, AttendanceLog $attendanceLog): JsonResponse

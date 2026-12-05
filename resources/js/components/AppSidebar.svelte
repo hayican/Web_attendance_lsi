@@ -9,6 +9,7 @@
     import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
+    import Table2 from '@lucide/svelte/icons/table-2';
     import type { Snippet } from 'svelte';
     import AppLogoIcon from '@/components/AppLogoIcon.svelte';
     import { Sidebar, useSidebar } from '@/components/ui/sidebar';
@@ -27,6 +28,7 @@
             title: 'Monitoring',
             items: [
                 { title: 'Dashboard Rekap', href: '/admin/dashboard', icon: LayoutDashboard },
+                { title: 'Rekap Harian', href: '/admin/rekap-harian', icon: Table2 },
                 { title: 'Persetujuan Cuti', href: '/admin/leaves', icon: CalendarCheck },
             ],
         },

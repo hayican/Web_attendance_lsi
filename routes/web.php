@@ -66,6 +66,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
     Route::middleware('role:HR_ADMIN')->prefix('admin')->name('admin.')->group(function () {
         Route::get('dashboard', [HrDashboardController::class, 'index'])->name('dashboard');
+        Route::get('rekap-harian', [HrDashboardController::class, 'recapIndex'])->name('daily-recap');
         Route::get('search', HrSearchController::class)->middleware('throttle:60,1')->name('search');
         Route::get('absen-saya', [OfficeAttendanceController::class, 'adminIndex'])->name('absen-saya');
         Route::get('pengajuan-saya', [LeaveController::class, 'adminIndex'])->name('pengajuan-saya');

@@ -2353,3 +2353,22 @@ test('audit export fills reviewer and verification time for rejected retry attem
 
     CarbonImmutable::setTestNow();
 });
+
+test('rekap harian page renders recap rows for hr admin', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr)
+        ->get('/admin/rekap-harian?date=2026-11-23')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('admin/Recap')
+            ->where('selectedDate', '2026-11-23')
+            ->has('dailyRecap', 2)
+            ->has('dailyRecap.0.flags'));
+
+    CarbonImmutable::setTestNow();
+});
