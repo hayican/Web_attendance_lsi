@@ -191,6 +191,8 @@
     let correctVisitTarget = $state<SalesVisitRow | null>(null);
     let correctVisitReason = $state('');
     let exportConfirm = $state<{ url: string; message: string } | null>(null);
+    let exporting = $state<'office' | 'sales' | 'audit' | null>(null);
+    let exportStatus = $state<string | null>(null);
     let gpsState = $state<FreshGpsResult | null>(null);
     let gpsLoading = $state(false);
     let feedback = $state<string | null>(null);
@@ -541,36 +543,63 @@
         URL.revokeObjectURL(link.href);
     }
 
+    const exportLabels: Record<'office' | 'sales' | 'audit', string> = {
+        office: 'Absensi Kantor',
+        sales: 'Sales',
+        audit: 'Audit',
+    };
+
+    function exportKind(path: string): 'office' | 'sales' | 'audit' {
+        if (path.includes('sales-visits')) return 'sales';
+        if (path.includes('audit')) return 'audit';
+        return 'office';
+    }
+
     async function exportFile(path: string) {
+        const kind = exportKind(path);
+        const label = exportLabels[kind];
         let url = `${path}?start_date=${exportStart}&end_date=${exportEnd}&format=${exportFormat}`;
-        if (path.includes('sales-visits') && includeUnverifiedSales) {
+        if (kind === 'sales' && includeUnverifiedSales) {
             url += '&include_unverified=1';
         }
-        if (path.includes('office-attendance') || path.includes('sales-visits')) {
-            const check = await fetch(url, { credentials: 'same-origin' });
-            if (check.status === 409) {
-                const data = (await check.json()) as { message: string };
+
+        exporting = kind;
+        exportStatus = `Menyiapkan ekspor ${label}…`;
+        try {
+            const res = await fetch(url, { credentials: 'same-origin' });
+            if (res.status === 409) {
+                const data = (await res.json()) as { message: string };
                 exportConfirm = { url, message: data.message };
+                exportStatus = null;
                 return;
             }
             // Reuse this single response: re-requesting the URL would generate the file twice.
-            await saveResponse(check);
-            return;
+            await saveResponse(res);
+            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
+        } catch {
+            feedback = 'Ekspor gagal. Periksa koneksi lalu coba lagi.';
+            exportStatus = null;
+        } finally {
+            exporting = null;
         }
-        window.location.href = url;
     }
 
     async function confirmExport() {
         if (!exportConfirm) return;
         const targetUrl = `${exportConfirm.url}&confirm_pending=1`;
+        const kind = exportKind(targetUrl);
+        const label = exportLabels[kind];
         exportConfirm = null;
         busy = true;
+        exporting = kind;
+        exportStatus = `Menyiapkan ekspor ${label}…`;
         try {
-            await saveResponse(
-                await fetch(targetUrl, { credentials: 'same-origin' }),
-            );
+            const res = await fetch(targetUrl, { credentials: 'same-origin' });
+            await saveResponse(res);
+            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
         } finally {
             busy = false;
+            exporting = null;
         }
     }
 
@@ -754,30 +783,59 @@
         <div class="flex flex-wrap items-center gap-2">
             <Button
                 size="sm"
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-white hover:bg-[#4E2E17]"
+                disabled={busy || exporting !== null}
+                aria-busy={exporting === 'office'}
+                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-white hover:bg-[#4E2E17] disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/office-attendance')}
             >
-                <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {#if exporting === 'office'}
+                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                {:else}
+                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {/if}
                 Absensi Kantor
             </Button>
             <Button
                 size="sm"
                 variant="outline"
-                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium"
+                disabled={busy || exporting !== null}
+                aria-busy={exporting === 'sales'}
+                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/sales-visits')}
             >
-                <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {#if exporting === 'sales'}
+                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                {:else}
+                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {/if}
                 Sales
             </Button>
             <Button
                 size="sm"
                 variant="outline"
-                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium"
+                disabled={busy || exporting !== null}
+                aria-busy={exporting === 'audit'}
+                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/audit')}
             >
+                {#if exporting === 'audit'}
+                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                {:else}
+                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {/if}
                 Audit
             </Button>
         </div>
+
+        {#if exportStatus}
+            <p
+                class="w-full text-[11px] font-medium text-muted-foreground"
+                role="status"
+                aria-live="polite"
+            >
+                {exportStatus}
+            </p>
+        {/if}
     </div>
 
     <!-- Quick Links & Operational Queue Strip -->
@@ -1809,7 +1867,12 @@
                     class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
                     onclick={confirmExport}
                 >
-                    Tetap Export
+                    {#if busy}
+                        <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                        Mengunduh…
+                    {:else}
+                        Tetap Export
+                    {/if}
                 </Button>
             </div>
         </div>
