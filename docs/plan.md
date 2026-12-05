@@ -49,7 +49,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
 - [ ] **1.8 Panggil `recalculateLeaveRequestDays()` pada Mutasi Jadwal User/Pola (`app/Http/Controllers/Admin/MasterDataController.php`)**
   - Panggil `$this->balanceService->recalculateLeaveRequestDays($todayLocal, $lockedUser->id)` saat `updateUser()` mengubah `role`, `default_shift_pattern_id`, atau `office_location_id`.
   - Panggil `recalculateLeaveRequestDays()` untuk seluruh user aktif terdampak di `updateShiftPattern()`.
-- [ ] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**
+- [x] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**
   - Bungkus pembacaan `user_shift_schedules` + `upsert` dalam `DB::transaction` dengan `lockForUpdate()` (lock baris user / jadwal tanggal target) agar tidak pernah menimpa baris `MANUAL_OVERRIDE` / Ganti Hari yang dibuat bersamaan.
   - Set `created_by => null` untuk baris `source = PATTERN` sesuai PRD US-001.
 - [x] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Ekspor (`app/Http/Controllers/Admin/ExportController.php`)**

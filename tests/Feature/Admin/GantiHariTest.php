@@ -645,3 +645,53 @@ test('schedule generator preserves manual overrides and clears created_by on pat
 
     CarbonImmutable::setTestNow();
 });
+
+test('schedule generator refreshes existing pattern rows and clears created_by on update', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $admin = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $shift = Shift::query()->create([
+        'code' => 'GEN2',
+        'name' => 'Generator Refresh Shift',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'grace_period_minutes' => 10,
+        'auto_close_hours' => 5,
+        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Generator Refresh Pattern',
+        'mon_shift_id' => $shift->id,
+        'tue_shift_id' => $shift->id,
+        'wed_shift_id' => $shift->id,
+        'thu_shift_id' => $shift->id,
+        'fri_shift_id' => $shift->id,
+        'sat_shift_id' => null,
+        'sun_shift_id' => null,
+        'is_active' => true,
+    ]);
+    $user = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $pattern->id,
+    ]);
+
+    $existing = UserShiftSchedule::query()->create([
+        'user_id' => $user->id,
+        'work_date' => '2026-11-24',
+        'shift_id' => null,
+        'is_day_off' => true,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => $admin->id,
+    ]);
+
+    app(ShiftScheduleGeneratorService::class)->generateForUser($user, CarbonImmutable::parse('2026-11-23'), 2);
+
+    expect($existing->fresh()->source)->toBe(ScheduleSource::PATTERN)
+        ->and($existing->fresh()->created_by)->toBeNull()
+        ->and($existing->fresh()->shift_id)->toBe($shift->id)
+        ->and($existing->fresh()->is_day_off)->toBeFalse();
+
+    CarbonImmutable::setTestNow();
+});
