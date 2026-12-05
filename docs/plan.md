@@ -46,7 +46,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
     1. Badge peringatan keras `"Ada absen/kunjungan REJECTED pada tanggal ini"` untuk `SAKIT` susulan di tanggal yang memiliki absen/kunjungan `REJECTED`.
     2. Label `"Sakit (Susulan)"` / `"Izin (Susulan)"` beserta status hari itu (`ALPA`) untuk pengajuan backdate.
     3. Label soft-warning `CUTI > 2 hari/bulan` di antrean `/admin/leaves` sebelum HR menekan Approve.
-- [ ] **1.8 Panggil `recalculateLeaveRequestDays()` pada Mutasi Jadwal User/Pola (`app/Http/Controllers/Admin/MasterDataController.php`)**
+- [x] **1.8 Panggil `recalculateLeaveRequestDays()` pada Mutasi Jadwal User/Pola (`app/Http/Controllers/Admin/MasterDataController.php`)**
   - Panggil `$this->balanceService->recalculateLeaveRequestDays($todayLocal, $lockedUser->id)` saat `updateUser()` mengubah `role`, `default_shift_pattern_id`, atau `office_location_id`.
   - Panggil `recalculateLeaveRequestDays()` untuk seluruh user aktif terdampak di `updateShiftPattern()`.
 - [x] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**

@@ -22,6 +22,7 @@ use App\Models\Shift;
 use App\Models\ShiftPattern;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
+use App\Services\LeaveBalanceService;
 use App\Services\LoginThrottleService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
@@ -857,4 +858,77 @@ test('historical leave balance import uses the historical-year quota reference',
 
     expect((float) $balance->base_quota)->toBe(0.0)
         ->and((float) $balance->prorated_deduction)->toBe(0.0);
+});
+
+test('updateUser recalculates leave days only when role, pattern, or office changes', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $oldOffice = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $newOffice = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $oldOffice->id]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $oldOffice->id,
+        'default_shift_pattern_id' => null,
+        'join_date' => '2024-01-01',
+    ]);
+
+    $spy = Mockery::mock(LeaveBalanceService::class)->makePartial();
+    $spy->shouldReceive('recalculateLeaveRequestDays')
+        ->once()
+        ->withArgs(fn (string $date, ?int $userId): bool => $date === '2026-11-23' && $userId === $employee->id)
+        ->andReturn([]);
+    $this->app->instance(LeaveBalanceService::class, $spy);
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['name' => 'Nama Tetap Sama'])
+        ->assertOk();
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['office_location_id' => $newOffice->id])
+        ->assertOk();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('updateShiftPattern recalculates only active users on that pattern', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Terdampak', 'is_active' => true]);
+    $otherPattern = ShiftPattern::query()->create(['name' => 'Pola Lain', 'is_active' => true]);
+
+    $affected = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $pattern->id,
+    ]);
+    $unaffected = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $otherPattern->id,
+    ]);
+    $inactive = User::factory()->create([
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+        'default_shift_pattern_id' => $pattern->id,
+        'is_active' => false,
+    ]);
+
+    $spy = Mockery::mock(LeaveBalanceService::class)->makePartial();
+    $spy->shouldReceive('recalculateLeaveRequestDays')
+        ->once()
+        ->withArgs(fn (string $date, ?int $userId): bool => $date === '2026-11-23' && $userId === $affected->id)
+        ->andReturn([]);
+    $spy->shouldReceive('recalculateLeaveRequestDays')
+        ->never()
+        ->withArgs(fn (string $date, ?int $userId): bool => in_array($userId, [$unaffected->id, $inactive->id], true));
+    $this->app->instance(LeaveBalanceService::class, $spy);
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/shift-patterns/{$pattern->id}", ['name' => 'Pola Terdampak Baru'])
+        ->assertOk();
+
+    CarbonImmutable::setTestNow();
 });
