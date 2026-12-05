@@ -38,7 +38,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
   - Pastikan jika `audit_chain_state` kosong sementara `audit_logs` sudah memiliki baris, inisialisasi mengambil `last_hash` dari `AuditLog::latest('id')->value('row_hash')` bukan `null`.
 
 ### 1B. Critical/High Functional & Data Integrity Bugs (Non-MVP)
-- [ ] **1.6 Tutup Bypass Horizon 90 Hari di `LeaveController::store()` (`app/Http/Controllers/Leave/LeaveController.php`)**
+- [x] **1.6 Tutup Bypass Horizon 90 Hari di `LeaveController::store()` (`app/Http/Controllers/Leave/LeaveController.php`)**
   - Jangan memanggil `LeaveBalanceService::isEffectiveWorkDay()` (yang menulis ke `user_shift_schedules` via `resolveOrCreateSchedule()`) sebelum cek horizon 90 hari selesai.
   - Pastikan pengecekan H-3 (`isAtLeastThreeEffectiveWorkDaysAhead`) dan backdate H-2 (`findMinBackdateDate`) bersifat **read-only** (tidak menyisipkan baris `user_shift_schedules` ke DB saat validasi).
 - [ ] **1.7 Lengkapi Indikator Wajib Antrean HR `/admin/leaves` (`app/Http/Controllers/Admin/LeaveApprovalController.php`, `resources/js/pages/admin/Leaves.svelte`)**

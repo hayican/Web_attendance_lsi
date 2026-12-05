@@ -626,6 +626,24 @@ test('backdate validation never materialises missing schedules', function () {
     CarbonImmutable::setTestNow();
 });
 
+test('horizon rejection never materialises missing schedules', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $user = makePatternedUser('2024-01-01');
+    expect($user->shiftSchedules()->count())->toBe(0);
+
+    $this->actingAs($user)->postJson('/leave', [
+        'type' => LeaveType::CUTI->value,
+        'start_date' => '2027-03-01',
+        'end_date' => '2027-03-01',
+        'reason' => 'Rencana cuti jauh',
+    ])->assertUnprocessable();
+
+    expect($user->shiftSchedules()->count())->toBe(0);
+
+    CarbonImmutable::setTestNow();
+});
+
 test('HR leave queue surfaces rejected attendance and backdate labels', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
