@@ -2480,3 +2480,78 @@ test('file 1 export warns when the range includes today with an open attendance 
 
     CarbonImmutable::setTestNow();
 });
+
+test('correction guards block inactive rows and rejected clock-in independently and clear clock-in reason', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $activeRejectedUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $activeRejectedIn = AttendanceLog::query()->create([
+        'user_id' => $activeRejectedUser->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::REJECTED,
+        'clock_out_at' => CarbonImmutable::parse('2026-11-23 16:00:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::REJECTED,
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson("/admin/attendance/{$activeRejectedIn->id}/correct", [
+            'phase' => 'clock_out',
+            'reason' => 'Koreksi jam pulang',
+        ])
+        ->assertUnprocessable();
+
+    $inactiveUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $inactiveLog = AttendanceLog::query()->create([
+        'user_id' => $inactiveUser->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 2,
+        'is_active_attempt' => null,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_at' => CarbonImmutable::parse('2026-11-23 16:00:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::REJECTED,
+        'clock_out_reject_reason' => 'Pulang di luar radius',
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson("/admin/attendance/{$inactiveLog->id}/correct", [
+            'phase' => 'clock_out',
+            'reason' => 'Koreksi jam pulang',
+        ])
+        ->assertUnprocessable();
+
+    $clockInUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $clockInLog = AttendanceLog::query()->create([
+        'user_id' => $clockInUser->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => null,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::REJECTED,
+        'clock_in_reject_reason' => 'Foto buram',
+    ]);
+
+    $this->actingAs($hr)
+        ->postJson("/admin/attendance/{$clockInLog->id}/correct", [
+            'phase' => 'clock_in',
+            'reason' => 'Foto diperbaiki',
+        ])
+        ->assertOk()
+        ->assertJsonPath('attendance.clock_in_status', VerificationStatus::APPROVED->value)
+        ->assertJsonPath('attendance.clock_in_reject_reason', null)
+        ->assertJsonPath('attendance.is_active_attempt', 1);
+
+    CarbonImmutable::setTestNow();
+});

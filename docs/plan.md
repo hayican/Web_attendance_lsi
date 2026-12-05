@@ -56,7 +56,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
   - Prioritas 5: Hanya ekspor sebagai Hadir (`H`) jika `in_array($log->clock_in_status, [AUTO_APPROVED, APPROVED], true)` — jangan ekspor `PENDING_REVIEW` sebagai `H`.
   - Prioritas 2 (`COLLECTIVE_LEAVE` dengan kehadiran sah utuh): Restorasi `Shift`, `Schedule In`, dan `Schedule Out` dari snapshot `attendance_logs` (`shift_id`, `schedule_start_time`, `schedule_end_time`), bukan `'dayoff'` / `'00:00'`.
   - Hari berjalan (`$dateStr === $todayLocal`): Jika waktu cabang sudah `>= effective_end_time` tanpa absensi sah, ekspor sebagai Alpa (`A`); jika rentang ekspor menyertakan `$todayLocal` yang jendelanya masih terbuka, sertakan peringatan pada response 409 warning modal.
-- [ ] **1.11 Perbaiki `correctAttendanceStatus()` (`app/Http/Controllers/Admin/HrDashboardController.php`)**
+- [x] **1.11 Perbaiki `correctAttendanceStatus()` (`app/Http/Controllers/Admin/HrDashboardController.php`)**
   - Tolak koreksi `phase = clock_out` (HTTP 409/422) jika baris `attendance_logs` tidak aktif (`is_active_attempt !== 1`) atau `clock_in_status === REJECTED`.
   - Hapus `clock_in_reject_reason` / `clock_out_reject_reason` menjadi `null` saat fase terkait dikoreksi ke `APPROVED` agar banner penolakan merah di `office/Riwayat.svelte` hilang.
 - [ ] **1.12 Verifikasi Fase 1**
