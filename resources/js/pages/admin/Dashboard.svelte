@@ -793,7 +793,7 @@
                 {:else}
                     <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
                 {/if}
-                Absensi Kantor
+                Kantor
             </Button>
             <Button
                 size="sm"
