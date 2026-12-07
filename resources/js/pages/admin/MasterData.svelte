@@ -89,9 +89,10 @@
         method: 'POST' | 'PATCH' | 'DELETE',
         payload: unknown,
         okText: string | ((data: JsonResponseData) => string),
+        onError?: (message: string) => void,
     ): Promise<boolean> {
         busy = true;
-        errorMsg = null;
+        if (!onError) errorMsg = null;
         successMsg = null;
         try {
             const res = await fetch(url, {
@@ -106,12 +107,20 @@
             });
             const data = (await res.json().catch(() => ({}))) as JsonResponseData;
             if (!res.ok) {
-                errorMsg = extractError(data, 'Operasi gagal diproses.');
+                const msg = extractError(data, 'Operasi gagal diproses.');
+                if (onError) onError(msg);
+                else errorMsg = msg;
                 return false;
             }
+            errorMsg = null;
             successMsg = typeof okText === 'function' ? okText(data) : okText;
             router.reload();
             return true;
+        } catch {
+            const msg = 'Koneksi bermasalah. Operasi gagal diproses.';
+            if (onError) onError(msg);
+            else errorMsg = msg;
+            return false;
         } finally {
             busy = false;
         }
@@ -121,9 +130,10 @@
         url: string,
         formData: FormData,
         okText: string,
+        onError?: (message: string) => void,
     ): Promise<boolean> {
         busy = true;
-        errorMsg = null;
+        if (!onError) errorMsg = null;
         successMsg = null;
         try {
             const res = await fetch(url, {
@@ -140,12 +150,20 @@
                 errors?: Record<string, string[]>;
             };
             if (!res.ok) {
-                errorMsg = extractError(data, 'Operasi gagal diproses.');
+                const msg = extractError(data, 'Operasi gagal diproses.');
+                if (onError) onError(msg);
+                else errorMsg = msg;
                 return false;
             }
+            errorMsg = null;
             successMsg = okText;
             router.reload();
             return true;
+        } catch {
+            const msg = 'Koneksi bermasalah. Operasi gagal diproses.';
+            if (onError) onError(msg);
+            else errorMsg = msg;
+            return false;
         } finally {
             busy = false;
         }

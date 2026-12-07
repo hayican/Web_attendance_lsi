@@ -14,6 +14,7 @@
     } = $props();
 
     let locModalOpen = $state(false);
+    let modalError = $state<string | null>(null);
     let editingLoc = $state<LocationItem | null>(null);
     let lType = $state<'OFFICE' | 'OUTLET'>('OFFICE');
     let lCode = $state('');
@@ -37,11 +38,13 @@
         lRadius = loc?.radius_m ?? 100;
         lTimezone = loc?.timezone ?? 'Asia/Jakarta';
         lWorkDays = loc?.work_days ? [...loc.work_days] : [1, 2, 3, 4, 5, 6];
+        modalError = null;
         locModalOpen = true;
     }
 
     async function fillCurrentGpsForLocation() {
         locGpsBusy = true;
+        modalError = null;
         try {
             const res = await requestFreshGps(Number(lRadius) || 100, {
                 issueToken: false,
@@ -50,7 +53,7 @@
                 lLat = Number(res.lat.toFixed(6));
                 lLng = Number(res.lng.toFixed(6));
             } else if (res.message) {
-                alert(res.message);
+                modalError = res.message;
             }
         } finally {
             locGpsBusy = false;
@@ -64,6 +67,7 @@
     }
 
     async function submitLocation() {
+        modalError = null;
         const payload = {
             type: lType,
             code: lCode.trim() || null,
@@ -75,18 +79,23 @@
             timezone: lTimezone,
             work_days: lWorkDays.length ? lWorkDays : [1, 2, 3, 4, 5],
         };
+        const onErr = (msg: string) => {
+            modalError = msg;
+        };
         const ok = editingLoc
             ? await sendJson(
                   `/admin/locations/${editingLoc.id}`,
                   'PATCH',
                   payload,
                   `${lType === 'OFFICE' ? 'Kantor' : 'Outlet'} berhasil diperbarui.`,
+                  onErr,
               )
             : await sendJson(
                   '/admin/locations',
                   'POST',
                   payload,
                   `${lType === 'OFFICE' ? 'Kantor' : 'Outlet'} baru berhasil ditambahkan.`,
+                  onErr,
               );
         if (ok) locModalOpen = false;
     }
@@ -156,8 +165,25 @@
                     </div>
                 </div>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (locModalOpen = false)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        locModalOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitLocation}>
                     Simpan
                 </Button>

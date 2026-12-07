@@ -103,6 +103,7 @@
     }
 
     // User Create/Edit Modal State
+    let modalError = $state<string | null>(null);
     let userModalOpen = $state(false);
     let editingUser = $state<UserItem | null>(null);
     let uNik = $state('');
@@ -138,6 +139,7 @@
         uEmpStatus = 'Karyawan Tetap';
         uActive = true;
         uPhotoFile = null;
+        modalError = null;
         userModalOpen = true;
     }
 
@@ -157,10 +159,15 @@
         uEmpStatus = u.employment_status ?? '';
         uActive = u.is_active;
         uPhotoFile = null;
+        modalError = null;
         userModalOpen = true;
     }
 
     async function submitUser() {
+        modalError = null;
+        const onErr = (msg: string) => {
+            modalError = msg;
+        };
         const fd = new FormData();
         if (editingUser) {
             fd.append('_method', 'PATCH');
@@ -189,6 +196,7 @@
                 `/admin/users/${editingUser.id}`,
                 fd,
                 `Data karyawan ${uNik} berhasil diperbarui.`,
+                onErr,
             );
             if (ok) userModalOpen = false;
             return;
@@ -214,6 +222,7 @@
             '/admin/users',
             fd,
             'Karyawan baru berhasil ditambahkan & jadwal 90 hari dibuat.',
+            onErr,
         );
         if (ok) userModalOpen = false;
     }
@@ -377,6 +386,7 @@
                 class="h-8 cursor-pointer text-xs"
                 onclick={() => {
                     csvBalanceYear = currentYear;
+                    modalError = null;
                     csvBalanceOpen = true;
                 }}
             >
@@ -462,6 +472,7 @@
                                     onclick={() => {
                                         resetTarget = u;
                                         resetPasswordVal = '';
+                                        modalError = null;
                                     }}
                                 >
                                     <KeyRound class="mr-1 size-3" /> Reset PW
@@ -491,6 +502,7 @@
                                         balYear = currentYear;
                                         balAdj = Number(u.leave_balances?.[0]?.adjustment_days ?? 0);
                                         balReason = '';
+                                        modalError = null;
                                     }}
                                 >
                                     Saldo
@@ -507,6 +519,7 @@
                                         ovShiftId = activeShifts[0]?.id ?? '';
                                         ovReplacementDate = '';
                                         ovNotes = '';
+                                        modalError = null;
                                     }}
                                 >
                                     <CalendarDays class="mr-1 size-3" /> Jadwal
@@ -528,7 +541,15 @@
                 <h3 class="text-sm font-semibold">
                     {editingUser ? `Edit Karyawan (${editingUser.nik})` : 'Tambah Karyawan Baru'}
                 </h3>
-                <button type="button" onclick={() => (userModalOpen = false)}><X class="size-4" /></button>
+                <button
+                    type="button"
+                    onclick={() => {
+                        userModalOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    <X class="size-4" />
+                </button>
             </div>
             {#if isSelfEdit}
                 <p class="mb-3 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
@@ -634,8 +655,25 @@
                     </label>
                 {/if}
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (userModalOpen = false)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        userModalOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button
                     size="sm"
                     disabled={busy}
@@ -660,19 +698,40 @@
                 placeholder="Password baru (min 8 karakter)"
                 class="mt-3 h-8 text-xs"
             />
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (resetTarget = null)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        resetTarget = null;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button
                     size="sm"
                     disabled={busy}
                     class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!resetTarget) return;
+                        modalError = null;
                         const ok = await sendJson(
                             `/admin/users/${resetTarget.id}/reset-password`,
                             'POST',
                             { new_password: resetPasswordVal },
                             `Password ${resetTarget.nik} direset.`,
+                            (msg) => {
+                                modalError = msg;
+                            },
                         );
                         if (ok) resetTarget = null;
                     }}
@@ -723,19 +782,40 @@
                     <Input bind:value={balReason} placeholder="Minimal 3 karakter" class="h-8 text-xs" />
                 </label>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (balanceTarget = null)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        balanceTarget = null;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button
                     size="sm"
                     disabled={busy}
                     class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!balanceTarget) return;
+                        modalError = null;
                         const ok = await sendJson(
                             `/admin/users/${balanceTarget.id}/leave-balance`,
                             'POST',
                             { year: Number(balYear), adjustment_days: Number(balAdj), reason: balReason },
                             `Saldo cuti ${balanceTarget.nik} diperbarui.`,
+                            (msg) => {
+                                modalError = msg;
+                            },
                         );
                         if (ok) balanceTarget = null;
                     }}
@@ -832,11 +912,15 @@
                                     class="h-6 shrink-0 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                     onclick={async () => {
                                         if (!overrideTarget) return;
+                                        modalError = null;
                                         await sendJson(
                                             `/admin/users/${overrideTarget.id}/schedule-override/cancel`,
                                             'POST',
                                             { work_date: item.work_date },
                                             `Ganti hari ${overrideTarget.nik} pada ${item.work_date} dibatalkan.`,
+                                            (msg) => {
+                                                modalError = msg;
+                                            },
                                         );
                                     }}
                                 >
@@ -847,14 +931,32 @@
                     </div>
                 </div>
             {/if}
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (overrideTarget = null)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        overrideTarget = null;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button
                     size="sm"
                     disabled={busy}
                     class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!overrideTarget) return;
+                        modalError = null;
                         const ok = await sendJson(
                             `/admin/users/${overrideTarget.id}/schedule-override`,
                             'POST',
@@ -866,6 +968,9 @@
                                 notes: ovNotes.trim() || null,
                             },
                             `Jadwal ${overrideTarget.nik} pada ${ovDate} diperbarui.`,
+                            (msg) => {
+                                modalError = msg;
+                            },
                         );
                         if (ok) overrideTarget = null;
                     }}
@@ -947,13 +1052,31 @@
                     </table>
                 </div>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (csvBalanceOpen = false)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        csvBalanceOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button
                     size="sm"
                     disabled={busy || csvBalanceRows.length === 0 || csvBalanceRows.some((r) => r.hasError)}
                     class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
+                        modalError = null;
                         const ok = await sendJson(
                             '/admin/users/leave-balances/import',
                             'POST',
@@ -967,6 +1090,9 @@
                                 })),
                             },
                             'Saldo cuti CSV berhasil diimpor.',
+                            (msg) => {
+                                modalError = msg;
+                            },
                         );
                         if (ok) csvBalanceOpen = false;
                     }}

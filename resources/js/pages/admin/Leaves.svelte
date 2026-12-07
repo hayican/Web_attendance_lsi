@@ -66,9 +66,12 @@
     let feedback = $state<string | null>(null);
 
     let overrideTarget = $state<{ id: number; message: string } | null>(null);
+    let overrideError = $state<string | null>(null);
     let rejectTarget = $state<LeaveItem | null>(null);
+    let rejectError = $state<string | null>(null);
     let rejectReason = $state('');
     let cancelTarget = $state<LeaveItem | null>(null);
+    let cancelError = $state<string | null>(null);
     let cancelDayIds = $state<number[]>([]);
     let cancelReason = $state('');
 
@@ -162,7 +165,11 @@
 
     async function approve(id: number, override = false) {
         busy = true;
-        feedback = null;
+        if (override) {
+            overrideError = null;
+        } else {
+            feedback = null;
+        }
         try {
             const res = await fetch(`/admin/leaves/${id}/approve`, {
                 method: 'POST',
@@ -175,13 +182,14 @@
                 body: JSON.stringify({ override_monthly_limit: override }),
             });
 
-            const data = (await res.json()) as {
+            const data = (await res.json().catch(() => ({}))) as {
                 requires_override_confirmation?: boolean;
                 message?: string;
                 errors?: Record<string, string[]>;
             };
 
             if (res.status === 409 && data.requires_override_confirmation) {
+                overrideError = null;
                 overrideTarget = {
                     id,
                     message:
@@ -192,12 +200,25 @@
             }
 
             if (!res.ok) {
-                feedback = extractError(data, 'Gagal menyetujui pengajuan.');
+                const errMsg = extractError(data, 'Gagal menyetujui pengajuan.');
+                if (override) {
+                    overrideError = errMsg;
+                } else {
+                    feedback = errMsg;
+                }
                 return;
             }
 
             overrideTarget = null;
+            overrideError = null;
             router.reload();
+        } catch {
+            const errMsg = 'Koneksi bermasalah. Gagal menyetujui pengajuan.';
+            if (override) {
+                overrideError = errMsg;
+            } else {
+                feedback = errMsg;
+            }
         } finally {
             busy = false;
         }
@@ -206,12 +227,12 @@
     async function submitReject() {
         if (!rejectTarget) return;
         if (rejectReason.trim().length < 3) {
-            feedback = 'Alasan penolakan minimal 3 karakter.';
+            rejectError = 'Alasan penolakan minimal 3 karakter.';
             return;
         }
 
         busy = true;
-        feedback = null;
+        rejectError = null;
         try {
             const res = await fetch(`/admin/leaves/${rejectTarget.id}/reject`, {
                 method: 'POST',
@@ -225,17 +246,20 @@
             });
 
             if (!res.ok) {
-                const data = (await res.json()) as {
+                const data = (await res.json().catch(() => ({}))) as {
                     message?: string;
                     errors?: Record<string, string[]>;
                 };
-                feedback = extractError(data, 'Gagal menolak pengajuan.');
+                rejectError = extractError(data, 'Gagal menolak pengajuan.');
                 return;
             }
 
             rejectTarget = null;
+            rejectError = null;
             rejectReason = '';
             router.reload();
+        } catch {
+            rejectError = 'Koneksi bermasalah. Gagal menolak pengajuan.';
         } finally {
             busy = false;
         }
@@ -243,6 +267,7 @@
 
     function openCancelModal(item: LeaveItem) {
         cancelTarget = item;
+        cancelError = null;
         cancelDayIds = [];
         cancelReason = '';
         feedback = null;
@@ -251,16 +276,16 @@
     async function submitPartialCancel() {
         if (!cancelTarget) return;
         if (cancelDayIds.length === 0) {
-            feedback = 'Pilih minimal 1 tanggal yang ingin dibatalkan.';
+            cancelError = 'Pilih minimal 1 tanggal yang ingin dibatalkan.';
             return;
         }
         if (cancelReason.trim().length < 3) {
-            feedback = 'Alasan pembatalan minimal 3 karakter.';
+            cancelError = 'Alasan pembatalan minimal 3 karakter.';
             return;
         }
 
         busy = true;
-        feedback = null;
+        cancelError = null;
         try {
             const res = await fetch(
                 `/admin/leaves/${cancelTarget.id}/partial-cancel`,
@@ -280,18 +305,21 @@
             );
 
             if (!res.ok) {
-                const data = (await res.json()) as {
+                const data = (await res.json().catch(() => ({}))) as {
                     message?: string;
                     errors?: Record<string, string[]>;
                 };
-                feedback = extractError(data, 'Gagal membatalkan tanggal cuti.');
+                cancelError = extractError(data, 'Gagal membatalkan tanggal cuti.');
                 return;
             }
 
             cancelTarget = null;
+            cancelError = null;
             cancelDayIds = [];
             cancelReason = '';
             router.reload();
+        } catch {
+            cancelError = 'Koneksi bermasalah. Gagal membatalkan tanggal cuti.';
         } finally {
             busy = false;
         }
@@ -558,6 +586,7 @@
                                                     class="h-8 cursor-pointer bg-red-700 px-2.5 text-xs text-white hover:bg-red-800"
                                                     onclick={() => {
                                                         rejectTarget = req;
+                                                        rejectError = null;
                                                         rejectReason = '';
                                                         feedback = null;
                                                     }}
@@ -600,6 +629,14 @@
                 Konfirmasi Persetujuan Lewat Batas Cuti
             </h3>
             <p class="mt-2 text-xs text-muted-foreground">{overrideTarget.message}</p>
+            {#if overrideError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {overrideError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
@@ -607,6 +644,7 @@
                     class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
                         overrideTarget = null;
+                        overrideError = null;
                     }}
                 >
                     Batal
@@ -647,6 +685,7 @@
                     aria-label="Tutup"
                     onclick={() => {
                         rejectTarget = null;
+                        rejectError = null;
                     }}
                 >
                     <X class="size-4 text-muted-foreground" />
@@ -661,6 +700,14 @@
                     placeholder="Tulis alasan penolakan (min. 3 karakter)..."
                 ></textarea>
             </label>
+            {#if rejectError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {rejectError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
@@ -668,6 +715,7 @@
                     class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
                         rejectTarget = null;
+                        rejectError = null;
                     }}
                 >
                     Batal
@@ -707,6 +755,7 @@
                     aria-label="Tutup"
                     onclick={() => {
                         cancelTarget = null;
+                        cancelError = null;
                     }}
                 >
                     <X class="size-4 text-muted-foreground" />
@@ -752,6 +801,14 @@
                     placeholder="Tulis alasan pembatalan..."
                 ></textarea>
             </label>
+            {#if cancelError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {cancelError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
@@ -759,6 +816,7 @@
                     class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
                         cancelTarget = null;
+                        cancelError = null;
                     }}
                 >
                     Batal

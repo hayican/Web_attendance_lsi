@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount } from 'svelte';
+    import { onDestroy, onMount, untrack } from 'svelte';
     import { router } from '@inertiajs/svelte';
     import { Link } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
@@ -272,10 +272,23 @@
     let pendingIdempotencyKey = $state<string | null>(null);
     let cameraKey = $state(0);
     let sheetOpen = $state(false);
+    let wasSheetOpen = false;
     let feedback = $state<{
         type: 'error' | 'success';
         message: string;
     } | null>(null);
+
+    $effect(() => {
+        const isOpen = sheetOpen;
+        if (wasSheetOpen && !isOpen) {
+            untrack(() => {
+                if (feedback?.type === 'error') {
+                    feedback = null;
+                }
+            });
+        }
+        wasSheetOpen = isOpen;
+    });
     let clockOffsetMs = 0;
     let clockTickMs = $state(0);
     let timer: ReturnType<typeof setInterval> | null = null;

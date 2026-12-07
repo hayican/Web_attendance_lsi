@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from 'svelte';
     import { router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
@@ -176,6 +177,7 @@
     }
 
     let formOpen = $state(false);
+    let wasFormOpen = false;
     let type = $state<LeaveType>('IZIN');
     // svelte-ignore state_referenced_locally
     let startDate = $state(desktop ? todayDate : '');
@@ -196,6 +198,16 @@
         message: string;
     } | null>(null);
     let serverWarnings = $state<string[]>([]);
+
+    $effect(() => {
+        const isOpen = formOpen;
+        if (!desktop && wasFormOpen && !isOpen) {
+            untrack(() => {
+                formError = null;
+            });
+        }
+        wasFormOpen = isOpen;
+    });
 
     const typeOptions = $derived.by<
         { value: LeaveType; label: string; hint: string }[]

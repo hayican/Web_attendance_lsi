@@ -48,6 +48,7 @@
     );
 
     // NOO Verification Modal
+    let modalError = $state<string | null>(null);
     let nooTarget = $state<LocationItem | null>(null);
     let nooCode = $state('');
     let nooRadius = $state(100);
@@ -60,10 +61,12 @@
         nooRadius = loc.radius_m;
         nooTimezone = loc.timezone;
         nooRejectReason = '';
+        modalError = null;
     }
 
     async function submitNoo(status: 'ACTIVE' | 'INACTIVE') {
         if (!nooTarget) return;
+        modalError = null;
         const ok = await sendJson(
             `/admin/locations/${nooTarget.id}/verify-noo`,
             'POST',
@@ -78,6 +81,9 @@
             status === 'ACTIVE'
                 ? `Toko baru ${nooTarget.name} disetujui dan aktif.`
                 : `Toko baru ${nooTarget.name} ditolak.`,
+            (msg) => {
+                modalError = msg;
+            },
         );
         if (ok) nooTarget = null;
     }
@@ -143,6 +149,7 @@
                 variant="outline"
                 class="h-8 cursor-pointer text-xs"
                 onclick={() => {
+                    modalError = null;
                     csvOutletOpen = true;
                 }}
             >
@@ -273,8 +280,25 @@
                     <Input bind:value={nooRejectReason} placeholder="Contoh: Duplikat toko eksisting" class="h-8 text-xs" />
                 </label>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (nooTarget = null)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        nooTarget = null;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button size="sm" disabled={busy} class="bg-red-700 text-white hover:bg-red-800" onclick={() => submitNoo('INACTIVE')}>
                     Tolak Toko Baru
                 </Button>
@@ -320,18 +344,39 @@
                     </table>
                 </div>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (csvOutletOpen = false)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        csvOutletOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button
                     size="sm"
                     disabled={busy || csvOutletRows.length === 0 || csvOutletRows.some((r) => r.unsafe)}
                     class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
+                        modalError = null;
                         const ok = await sendJson(
                             '/admin/locations/outlets/import',
                             'POST',
                             { rows: csvOutletRows },
                             'Daftar outlet CSV berhasil diimpor.',
+                            (msg) => {
+                                modalError = msg;
+                            },
                         );
                         if (ok) csvOutletOpen = false;
                     }}

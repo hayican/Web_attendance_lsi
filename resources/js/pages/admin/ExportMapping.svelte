@@ -120,6 +120,8 @@
             const label = keyLabels[m.mapping_key] ?? m.mapping_key;
             successMsg = `Pengaturan "${label}" berhasil disimpan dan dicatat ke riwayat audit.`;
             router.reload();
+        } catch {
+            errorMsg = 'Koneksi bermasalah. Gagal menyimpan mapping kode ekspor.';
         } finally {
             savingId = null;
         }

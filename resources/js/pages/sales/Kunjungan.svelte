@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount } from 'svelte';
+    import { onDestroy, onMount, untrack } from 'svelte';
     import { SvelteURLSearchParams } from 'svelte/reactivity';
     import { Link, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
@@ -158,6 +158,20 @@
     let nooAddress = $state('');
     let nooTimezone = $state<string>('');
     let nooNearby = $state<OutletItem[] | null>(null);
+    let wasAnySheetOpen = false;
+
+    $effect(() => {
+        const anyOpen =
+            visitInSheetOpen || visitOutSheetOpen || cancelSheetOpen || nooOpen;
+        if (wasAnySheetOpen && !anyOpen) {
+            untrack(() => {
+                if (feedback?.type === 'error') {
+                    feedback = null;
+                }
+            });
+        }
+        wasAnySheetOpen = anyOpen;
+    });
 
     const nowMs = $derived(
         clockTickMs !== 0

@@ -153,12 +153,14 @@ export type SendJsonFn = (
     method: 'POST' | 'PATCH' | 'DELETE',
     payload: unknown,
     okText: string | ((data: JsonResponseData) => string),
+    onError?: (message: string) => void,
 ) => Promise<boolean>;
 
 export type SendFormFn = (
     url: string,
     formData: FormData,
     okText: string,
+    onError?: (message: string) => void,
 ) => Promise<boolean>;
 
 export function activeBadge(active: boolean): string {

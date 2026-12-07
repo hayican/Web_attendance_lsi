@@ -180,6 +180,7 @@
         loading = false,
         notFoundMessage = null,
         errorMessage = null,
+        actionError = null,
         subjectLabel = null,
         currentUserId = 0,
         busy = false,
@@ -194,6 +195,7 @@
         loading?: boolean;
         notFoundMessage?: string | null;
         errorMessage?: string | null;
+        actionError?: string | null;
         subjectLabel?: string | null;
         currentUserId?: number;
         busy?: boolean;
@@ -453,6 +455,15 @@
                         {/if}
                     </div>
                 </div>
+
+                {#if !readonly && actionError}
+                    <div
+                        role="alert"
+                        class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                    >
+                        {actionError}
+                    </div>
+                {/if}
 
                 <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
                     {#if !readonly}

@@ -30,6 +30,7 @@
     }
 
     // Shift Modal State
+    let modalError = $state<string | null>(null);
     let shiftModalOpen = $state(false);
     let editingShift = $state<ShiftItem | null>(null);
     let sCode = $state('');
@@ -47,10 +48,12 @@
         sEnd = s ? s.end_time.slice(0, 5) : '16:00';
         sGrace = s?.grace_period_minutes ?? 10;
         sAutoClose = s?.auto_close_hours ?? 5;
+        modalError = null;
         shiftModalOpen = true;
     }
 
     async function submitShift() {
+        modalError = null;
         const payload = {
             code: sCode.trim().toUpperCase(),
             name: sName.trim(),
@@ -59,18 +62,23 @@
             grace_period_minutes: Number(sGrace),
             auto_close_hours: Number(sAutoClose),
         };
+        const onErr = (msg: string) => {
+            modalError = msg;
+        };
         const ok = editingShift
             ? await sendJson(
                   `/admin/shifts/${editingShift.id}`,
                   'PATCH',
                   payload,
                   `Shift ${payload.code} diperbarui.`,
+                  onErr,
               )
             : await sendJson(
                   '/admin/shifts',
                   'POST',
                   payload,
                   `Shift ${payload.code} ditambahkan.`,
+                  onErr,
               );
         if (ok) shiftModalOpen = false;
     }
@@ -93,10 +101,12 @@
             p?.sat_shift_id ?? '',
             p?.sun_shift_id ?? '',
         ];
+        modalError = null;
         patternModalOpen = true;
     }
 
     async function submitPattern() {
+        modalError = null;
         const toId = (v: number | '') => (v === '' ? null : Number(v));
         const payload = {
             name: pName.trim(),
@@ -108,18 +118,23 @@
             sat_shift_id: toId(pDays[5]),
             sun_shift_id: toId(pDays[6]),
         };
+        const onErr = (msg: string) => {
+            modalError = msg;
+        };
         const ok = editingPattern
             ? await sendJson(
                   `/admin/shift-patterns/${editingPattern.id}`,
                   'PATCH',
                   payload,
                   'Pola jadwal diperbarui & jadwal 90 hari karyawan terkait disinkronkan.',
+                  onErr,
               )
             : await sendJson(
                   '/admin/shift-patterns',
                   'POST',
                   payload,
                   'Pola jadwal baru berhasil ditambahkan.',
+                  onErr,
               );
         if (ok) patternModalOpen = false;
     }
@@ -316,8 +331,25 @@
                     <Input bind:value={sAutoClose} type="number" class="h-8 text-xs" />
                 </label>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (shiftModalOpen = false)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        shiftModalOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitShift}>
                     Simpan
                 </Button>
@@ -349,8 +381,25 @@
                     {/each}
                 </div>
             </div>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => (patternModalOpen = false)}>Batal</Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        patternModalOpen = false;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
                 <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitPattern}>
                     Simpan Pola
                 </Button>

@@ -170,6 +170,7 @@
     let filterSource = $state('');
 
     let activeReview = $state<QueueItem | null>(null);
+    let reviewError = $state<string | null>(null);
     let rejectReason = $state('');
     let manualOutTime = $state('');
     let selectedKeys = $state<string[]>([]);
@@ -188,10 +189,12 @@
     let includeUnverifiedSales = $state(false);
     let exportFormat = $state<'xlsx' | 'csv'>('xlsx');
     let correctTarget = $state<RecapRow | null>(null);
+    let correctError = $state<string | null>(null);
     let correctReason = $state('');
     let correctClockIn = $state('');
     let correctClockOut = $state('');
     let correctVisitTarget = $state<SalesVisitRow | null>(null);
+    let correctVisitError = $state<string | null>(null);
     let correctVisitReason = $state('');
     let exportConfirm = $state<{ url: string; message: string } | null>(null);
     let exporting = $state<'office' | 'sales' | 'audit' | null>(null);
@@ -382,18 +385,19 @@
 
     function openReviewModal(item: QueueItem) {
         activeReview = item;
+        reviewError = null;
         rejectReason = '';
         manualOutTime = item.default_out_time ?? '';
     }
 
     async function reviewOne(item: AttendanceDetailItem, decision: 'APPROVED' | 'REJECTED') {
         if (decision === 'REJECTED' && !rejectReason.trim()) {
-            feedback = 'Alasan penolakan wajib diisi.';
+            reviewError = 'Alasan penolakan wajib diisi.';
             return;
         }
 
         busy = true;
-        feedback = null;
+        reviewError = null;
 
         try {
             const url =
@@ -435,13 +439,16 @@
             });
 
             if (!res.ok) {
-                const err = (await res.json()) as { message?: string };
-                feedback = err.message ?? 'Gagal memproses verifikasi.';
+                const err = (await res.json().catch(() => ({}))) as { message?: string };
+                reviewError = err.message ?? 'Gagal memproses verifikasi.';
                 return;
             }
 
             activeReview = null;
+            reviewError = null;
             router.reload();
+        } catch {
+            reviewError = 'Koneksi bermasalah. Gagal memproses verifikasi.';
         } finally {
             busy = false;
         }
@@ -608,11 +615,11 @@
     async function submitCorrection() {
         if (!correctTarget || !correctTarget.rejected_log_id || !correctTarget.rejected_phase) return;
         if (correctReason.trim().length < 3) {
-            feedback = 'Alasan koreksi status minimal 3 karakter.';
+            correctError = 'Alasan koreksi status minimal 3 karakter.';
             return;
         }
         busy = true;
-        feedback = null;
+        correctError = null;
         try {
             const res = await fetch(`/admin/attendance/${correctTarget.rejected_log_id}/correct`, {
                 method: 'POST',
@@ -629,16 +636,19 @@
                     ...(correctClockOut ? { clock_out_time: correctClockOut } : {}),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
-                feedback = data.message ?? 'Koreksi status gagal.';
+                correctError = data.message ?? 'Koreksi status gagal.';
                 return;
             }
             correctTarget = null;
+            correctError = null;
             correctReason = '';
             correctClockIn = '';
             correctClockOut = '';
             router.reload();
+        } catch {
+            correctError = 'Koneksi bermasalah. Koreksi status gagal.';
         } finally {
             busy = false;
         }
@@ -647,11 +657,11 @@
     async function submitVisitCorrection() {
         if (!correctVisitTarget) return;
         if (correctVisitReason.trim().length < 3) {
-            feedback = 'Alasan koreksi kunjungan minimal 3 karakter.';
+            correctVisitError = 'Alasan koreksi kunjungan minimal 3 karakter.';
             return;
         }
         busy = true;
-        feedback = null;
+        correctVisitError = null;
         try {
             const res = await fetch(`/admin/visits/${correctVisitTarget.id}/correct`, {
                 method: 'POST',
@@ -665,14 +675,17 @@
                     reason: correctVisitReason.trim(),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
-                feedback = data.message ?? 'Koreksi kunjungan gagal.';
+                correctVisitError = data.message ?? 'Koreksi kunjungan gagal.';
                 return;
             }
             correctVisitTarget = null;
+            correctVisitError = null;
             correctVisitReason = '';
             router.reload();
+        } catch {
+            correctVisitError = 'Koneksi bermasalah. Koreksi kunjungan gagal.';
         } finally {
             busy = false;
         }
@@ -1297,6 +1310,7 @@
                                                 onclick={(e: MouseEvent) => {
                                                     e.stopPropagation();
                                                     correctTarget = row;
+                                                    correctError = null;
                                                     correctReason = '';
                                                     correctClockIn = '';
                                                     correctClockOut = '';
@@ -1382,6 +1396,7 @@
                                                     class="h-6 border-amber-300 px-2 text-[11px] text-amber-800 hover:bg-amber-50 dark:border-amber-800/60 dark:text-amber-300 dark:hover:bg-amber-950/50"
                                                     onclick={() => {
                                                         correctVisitTarget = v;
+                                                        correctVisitError = null;
                                                         correctVisitReason = '';
                                                     }}
                                                 >
@@ -1536,6 +1551,7 @@
     readonly={false}
     {currentUserId}
     {busy}
+    actionError={reviewError}
     bind:rejectReason
     bind:manualOutTime
     onApprove={(item) => {
@@ -1546,6 +1562,7 @@
     }}
     onClose={() => {
         activeReview = null;
+        reviewError = null;
     }}
 />
 
@@ -1602,6 +1619,14 @@
                     placeholder="Contoh: Karyawan sudah menunjukkan bukti foto/izin..."
                 ></textarea>
             </label>
+            {#if correctError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {correctError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
@@ -1609,6 +1634,7 @@
                     class="h-8 px-3 text-xs"
                     onclick={() => {
                         correctTarget = null;
+                        correctError = null;
                         correctReason = '';
                         correctClockIn = '';
                         correctClockOut = '';
@@ -1653,6 +1679,14 @@
                     placeholder="Contoh: Kunjungan valid berdasarkan bukti lapangan..."
                 ></textarea>
             </label>
+            {#if correctVisitError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {correctVisitError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
@@ -1660,6 +1694,7 @@
                     class="h-8 px-3 text-xs"
                     onclick={() => {
                         correctVisitTarget = null;
+                        correctVisitError = null;
                         correctVisitReason = '';
                     }}
                 >
