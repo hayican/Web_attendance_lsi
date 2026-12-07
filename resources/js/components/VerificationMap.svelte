@@ -94,6 +94,6 @@
 
 <div
     bind:this={container}
-    class="h-72 w-full rounded-md border border-stone-200"
+    class="h-72 w-full rounded-md border border-border"
     aria-label="Peta verifikasi lokasi"
 ></div>

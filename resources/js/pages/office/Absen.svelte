@@ -31,6 +31,7 @@
         requestFreshGps,
     } from '@/lib/gpsClient';
     import { notify } from '@/lib/statusNotify.svelte';
+    import { timezoneLabel } from '@/lib/timezone';
 
     type VerificationStatus =
         | 'AUTO_APPROVED'
@@ -124,11 +125,15 @@
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
-    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
-    const toneError = 'border-red-200 bg-red-50 text-red-700';
-    const toneFraud = 'border-rose-200 bg-rose-50 text-rose-800';
-    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneSuccess =
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+    const toneWarning =
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
+    const toneError =
+        'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
+    const toneFraud =
+        'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
@@ -193,16 +198,6 @@
 
     function flagLabel(flag: string): string {
         return flagLabels[flag] ?? flag.replaceAll('_', ' ');
-    }
-
-    function timezoneLabel(timezone: string): string {
-        if (timezone === 'Asia/Makassar') {
-            return 'WITA';
-        }
-        if (timezone === 'Asia/Jayapura') {
-            return 'WIT';
-        }
-        return 'WIB';
     }
 
     function toMs(iso: string | null): number | null {
@@ -508,20 +503,6 @@
 
     const effectiveStartMs = $derived(toMs(effectiveStartIso));
     const effectiveEndMs = $derived(toMs(effectiveEndIso));
-    const shiftProgressPercent = $derived.by<number | null>(() => {
-        if (
-            effectiveStartMs === null ||
-            effectiveEndMs === null ||
-            effectiveEndMs <= effectiveStartMs
-        ) {
-            return null;
-        }
-
-        const ratio =
-            (nowMs - effectiveStartMs) / (effectiveEndMs - effectiveStartMs);
-
-        return Math.max(0, Math.min(100, Math.round(ratio * 100)));
-    });
     const effectiveRetryDeadlineIso = $derived(
         retryDeadlineIso ?? effectiveEndIso ?? closeDeadlineIso,
     );
@@ -633,20 +614,20 @@
 
     const gpsMeta = $derived.by<{ label: string; className: string }>(() => {
         if (gps === null) {
-            return { label: 'Menunggu lokasi GPSÃ¢â‚¬Â¦', className: 'text-stone-500' };
+            return { label: 'Menunggu lokasi GPS…', className: 'text-muted-foreground' };
         }
 
         if (gps.status === 'PERMISSION_DENIED') {
             return {
                 label: 'Izin lokasi ditolak. Aktifkan izin GPS di browser.',
-                className: 'font-medium text-red-700',
+                className: 'font-medium text-red-700 dark:text-red-400',
             };
         }
 
         if (gps.status === 'GPS_UNAVAILABLE') {
             return {
                 label: 'GPS tidak tersedia. Pastikan GPS aktif lalu muat ulang.',
-                className: 'font-medium text-red-700',
+                className: 'font-medium text-red-700 dark:text-red-400',
             };
         }
 
@@ -657,21 +638,21 @@
         if (isHardBlocked) {
             return {
                 label: `Terlalu jauh dari kantor (batas ${hardBlockLimit} m). Mendekat dulu untuk absen.`,
-                className: 'font-medium text-red-700',
+                className: 'font-medium text-red-700 dark:text-red-400',
             };
         }
 
         if (dinasLuar !== null) {
             return {
                 label: 'Mode dinas luar aktif. Absen Anda akan dicek HR.',
-                className: 'font-medium text-[#4E2E17]',
+                className: 'font-medium text-primary',
             };
         }
 
         if (isOutsideRadius) {
             return {
                 label: 'Anda di luar radius kantor. Wajib tulis alasan.',
-                className: 'font-medium text-yellow-800',
+                className: 'font-medium text-amber-800 dark:text-amber-300',
             };
         }
 
@@ -681,13 +662,13 @@
                     !isClockOutMode && !isOutsideRadius
                         ? 'Di dalam radius kantor (sinyal GPS lemah, catatan opsional).'
                         : 'Sinyal GPS lemah. Wajib tulis alasan.',
-                className: 'font-medium text-yellow-800',
+                className: 'font-medium text-amber-800 dark:text-amber-300',
             };
         }
 
         return {
             label: 'Anda di dalam radius kantor.',
-            className: 'font-medium text-green-700',
+            className: 'font-medium text-emerald-700 dark:text-emerald-400',
         };
     });
 
@@ -1109,7 +1090,7 @@
     {#if inAppWarning}
         <div
             role="alert"
-            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
         >
             <p class="flex items-center gap-2 font-medium">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
@@ -1195,7 +1176,7 @@
                     <p class="text-[11px] text-white/75">
                         Catatan hari ini (Percobaan #{activeLog.attempt_no})
                     </p>
-                    <div class="rounded-xl bg-white p-3 text-foreground">
+                    <div class="rounded-xl bg-card p-3 text-foreground">
                         <div class="space-y-2">
                             {@render phaseRow(
                                 'Masuk',
@@ -1230,7 +1211,7 @@
                 </div>
             {:else if rejectedLog !== null}
                 <div class="mt-3 border-t border-white/15 pt-3">
-                    <div class="rounded-xl bg-white p-3 text-foreground">
+                    <div class="rounded-xl bg-card p-3 text-foreground">
                         <div class="space-y-2">
                             {@render phaseRow(
                                 'Masuk',
@@ -1349,7 +1330,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canClockIn
-                    ? 'bg-white text-[#4E2E17] hover:bg-background'
+                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canClockIn}
                 onclick={openAttendance}
@@ -1360,7 +1341,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canClockOut
-                    ? 'bg-white text-[#4E2E17] hover:bg-background'
+                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canClockOut}
                 onclick={openAttendance}
@@ -1385,9 +1366,9 @@
 
     {#if dinasLuar !== null}
         <div
-            class="animate-pop-in rounded-2xl border border-[#8B5A2B]/25 bg-white p-4 text-xs leading-5 text-foreground"
+            class="animate-pop-in rounded-2xl border border-primary/25 bg-card p-4 text-xs leading-5 text-foreground"
         >
-            <p class="flex items-center gap-2 text-sm font-medium text-[#4E2E17]">
+            <p class="flex items-center gap-2 text-sm font-medium text-primary">
                 <span class="size-2 shrink-0 rounded-full bg-highlight"></span>
                 {dinasLuar.status === 'PENDING'
                     ? 'Dinas luar menunggu persetujuan'
@@ -1406,7 +1387,7 @@
 
     {#if isDayOff}
         <div
-            class="rounded-2xl border border-border bg-white p-4 text-xs leading-5 text-muted-foreground"
+            class="rounded-2xl border border-border bg-card p-4 text-xs leading-5 text-muted-foreground"
         >
             Hari ini jadwal libur Anda. Anda tetap dapat absen lembur untuk
             dicek HR.
@@ -1415,21 +1396,21 @@
 
     {#if rejectedLog !== null && !isFinishedToday}
         <section
-            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4"
+            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-800/60 dark:bg-red-950/50"
         >
-            <p class="flex items-center gap-2 text-sm font-medium text-red-800">
+            <p class="flex items-center gap-2 text-sm font-medium text-red-800 dark:text-red-300">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
                 Clock-In ditolak HR
             </p>
-            <p class="mt-1 text-xs leading-5 text-red-800">
+            <p class="mt-1 text-xs leading-5 text-red-800 dark:text-red-300">
                 Alasan: {rejectedLog.clock_in_reject_reason ?? '-'}
             </p>
             {#if rejectedLog.clock_out_reject_reason !== null}
-                <p class="mt-1 text-xs leading-5 text-red-800">
+                <p class="mt-1 text-xs leading-5 text-red-800 dark:text-red-300">
                     Clock-Out: {rejectedLog.clock_out_reject_reason}
                 </p>
             {/if}
-            <p class="mt-2 text-xs leading-5 text-red-700">
+            <p class="mt-2 text-xs leading-5 text-red-700 dark:text-red-400">
                 Percobaan #{rejectedLog.attempt_no}.
                 {#if canRetryRejected}
                     Anda bisa absen ulang sampai pukul
@@ -1445,7 +1426,7 @@
 
     {#if hasApprovedTimeOff}
         <section
-            class="rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground"
+            class="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground"
         >
             <p class="font-medium text-foreground">Absen dikunci</p>
             <p class="mt-1 text-xs leading-5">
@@ -1456,21 +1437,21 @@
     {:else if isMissedClockOut}
         <section
             class="rounded-2xl border p-4 {isClockOutRejected
-                ? 'animate-nudge-x border-red-200 bg-red-50'
-                : 'border-amber-200 bg-amber-50'}"
+                ? 'animate-nudge-x border-red-200 bg-red-50 dark:border-red-800/60 dark:bg-red-950/50'
+                : 'border-amber-200 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/50'}"
         >
             <p
                 class="flex items-center gap-2 text-sm font-medium {isClockOutRejected
-                    ? 'text-red-800'
-                    : 'text-amber-900'}"
+                    ? 'text-red-800 dark:text-red-300'
+                    : 'text-amber-900 dark:text-amber-200'}"
             >
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
                 Sesi ditutup otomatis
             </p>
             <p
                 class="mt-1 text-xs leading-5 {isClockOutRejected
-                    ? 'text-red-800'
-                    : 'text-amber-800'}"
+                    ? 'text-red-800 dark:text-red-300'
+                    : 'text-amber-800 dark:text-amber-300'}"
             >
                 Anda belum Clock-Out sampai batas
                 <span class="font-medium tabular-nums">
@@ -1478,7 +1459,7 @@
                 </span>. HR akan menetapkan jam pulang Anda.
             </p>
             {#if isClockOutRejected}
-                <p class="mt-1 text-xs font-medium leading-5 text-red-800">
+                <p class="mt-1 text-xs font-medium leading-5 text-red-800 dark:text-red-300">
                     Clock-Out ditolak: {activeLog?.clock_out_reject_reason ?? '-'}
                 </p>
             {/if}
@@ -1486,8 +1467,8 @@
     {:else if isFinishedToday}
         <section
             class="rounded-2xl border p-4 text-xs leading-5 {isClockOutRejected
-                ? 'animate-nudge-x border-red-200 bg-red-50 text-red-800'
-                : 'animate-pop-in border-emerald-200 bg-emerald-50 text-emerald-900'}"
+                ? 'animate-nudge-x border-red-200 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300'
+                : 'animate-pop-in border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200'}"
         >
             {#if isClockOutRejected}
                 <p class="flex items-center gap-2 text-sm font-medium">
@@ -1514,7 +1495,7 @@
         </section>
     {:else if isClockInRejectedActive}
         <section
-            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-xs leading-5 text-red-800"
+            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
         >
             <p class="flex items-center gap-2 text-sm font-medium">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
@@ -1527,13 +1508,13 @@
         </section>
     {:else if rejectedLog !== null && !canRetryRejected}
         <p
-            class="rounded-2xl border border-border bg-white p-4 text-xs leading-5 text-muted-foreground"
+            class="rounded-2xl border border-border bg-card p-4 text-xs leading-5 text-muted-foreground"
         >
             Waktu absen ulang sudah habis. Hubungi HR untuk koreksi.
         </p>
     {/if}
 
-    <section class="rounded-2xl border border-border bg-white p-4">
+    <section class="rounded-2xl border border-border bg-card p-4">
         <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-medium text-foreground">
                 Riwayat 7 hari terakhir
@@ -1625,7 +1606,7 @@
     <Sheet bind:open={sheetOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
             {#if showForm}
                 <div class="flex flex-col gap-4">
@@ -1650,7 +1631,7 @@
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                class="h-11 cursor-pointer rounded-[10px] bg-white active:scale-95"
+                                class="h-11 cursor-pointer rounded-[10px] bg-card active:scale-95"
                                 disabled={refreshingGps || submitting}
                                 onclick={() => void refreshGps(true)}
                             >
@@ -1665,7 +1646,7 @@
                         </div>
 
                         <div class="mt-3 grid grid-cols-3 gap-2 text-center">
-                            <div class="rounded-xl bg-white p-2.5">
+                            <div class="rounded-xl bg-card p-2.5">
                                 <p class="text-[11px] text-muted-foreground">Jarak</p>
                                 <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                                     {distanceM !== null
@@ -1673,7 +1654,7 @@
                                         : '-'}
                                 </p>
                             </div>
-                            <div class="rounded-xl bg-white p-2.5">
+                            <div class="rounded-xl bg-card p-2.5">
                                 <p class="text-[11px] text-muted-foreground">Akurasi</p>
                                 <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                                     {accuracyM !== null
@@ -1681,7 +1662,7 @@
                                         : '-'}
                                 </p>
                             </div>
-                            <div class="rounded-xl bg-white p-2.5">
+                            <div class="rounded-xl bg-card p-2.5">
                                 <p class="text-[11px] text-muted-foreground">Radius</p>
                                 <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                                     {office.radius_m} m
@@ -1694,7 +1675,7 @@
                         </p>
 
                         {#if gps?.message && gps.status === 'POOR_ACCURACY'}
-                            <p class="mt-1 text-xs leading-5 text-amber-800">
+                            <p class="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">
                                 {gps.message}
                             </p>
                         {/if}
@@ -1710,7 +1691,7 @@
                             </p>
                             {#if capturedPhoto !== null}
                                 <span
-                                    class="animate-pop-in inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-800"
+                                    class="animate-pop-in inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
                                 >
                                     <CircleCheck
                                         class="animate-check-pop size-3"
@@ -1737,7 +1718,7 @@
 
                     {#if isLateNow}
                         <label
-                            class="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-5 text-amber-900"
+                            class="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
                         >
                             <input
                                 type="checkbox"
@@ -1763,8 +1744,8 @@
                             {#if requiresNotes}
                                 <span
                                     class="text-xs font-medium tabular-nums {notes.trim().length >= 10
-                                        ? 'text-emerald-700'
-                                        : 'text-red-600'}"
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-red-600 dark:text-red-400'}"
                                 >
                                     Wajib ({notes.trim().length}/10 karakter)
                                 </span>
@@ -1782,7 +1763,7 @@
                         ></textarea>
                         {#if notesReasons.length > 0}
                             <ul
-                                class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-800"
+                                class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-800 dark:text-amber-300"
                             >
                                 {#each notesReasons as reason (reason)}
                                     <li>{reason}</li>

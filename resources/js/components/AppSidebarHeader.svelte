@@ -761,10 +761,10 @@
 
         const toneMap: Record<BadgeTone, string> = {
             neutral: 'border-border bg-muted text-muted-foreground',
-            primary: 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]',
-            success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-            warning: 'border-amber-200 bg-amber-50 text-amber-800',
-            danger: 'border-red-200 bg-red-50 text-red-700',
+            primary: 'border-primary/25 bg-muted text-primary',
+            success: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
+            warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
+            danger: 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300',
         };
         return `${base} ${toneMap[badge.tone ?? 'neutral']}`;
     }
@@ -786,7 +786,7 @@
 
     <div bind:this={containerEl} class="relative ml-auto w-full max-w-md min-w-0">
         <div
-            class="flex h-9 items-center gap-2 rounded-full border border-border bg-white px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
+            class="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
         >
             {#if isLoading}
                 <LoaderCircle class="size-4 shrink-0 animate-spin text-primary" strokeWidth={1.5} />
@@ -844,7 +844,7 @@
                 id={LISTBOX_ID}
                 role="listbox"
                 aria-label="Hasil pencarian HR"
-                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-white text-foreground shadow-xl shadow-black/10"
+                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10"
             >
                 <div
                     bind:this={listboxEl}
@@ -879,8 +879,8 @@
                                                 }}
                                                 onclick={() => navigateTo(entry.item.href)}
                                                 class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors {isActive
-                                                    ? 'bg-[#8B5A2B] text-white'
-                                                    : 'text-foreground hover:bg-background'}"
+                                                    ? 'bg-primary text-primary-foreground'
+                                                    : 'text-foreground hover:bg-muted/70'}"
                                             >
                                                 <div class="flex min-w-0 flex-1 items-center gap-3">
                                                     <span
@@ -976,15 +976,15 @@
                 >
                     <div class="flex items-center gap-3">
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">↑↓</kbd>
+                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">↑↓</kbd>
                             <span>Navigasi</span>
                         </span>
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">Enter</kbd>
+                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">Enter</kbd>
                             <span>Buka</span>
                         </span>
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">Esc</kbd>
+                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">Esc</kbd>
                             <span>Tutup</span>
                         </span>
                     </div>

@@ -67,7 +67,7 @@
 
 <div class="flex flex-col gap-6">
     <ul
-        class="divide-y divide-border rounded-2xl border border-border bg-white"
+        class="divide-y divide-border rounded-2xl border border-border bg-card"
     >
         {#each consentItems as item (item.title)}
             <li class="flex items-start gap-3 p-4">

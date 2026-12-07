@@ -13,9 +13,20 @@
 
 <script lang="ts">
     import { Link, page, router } from '@inertiajs/svelte';
+    import Camera from '@lucide/svelte/icons/camera';
     import ChevronRight from '@lucide/svelte/icons/chevron-right';
+    import CircleCheck from '@lucide/svelte/icons/circle-check';
+    import FileCheck2 from '@lucide/svelte/icons/file-check-2';
     import LogOut from '@lucide/svelte/icons/log-out';
+    import MapPin from '@lucide/svelte/icons/map-pin';
+    import Monitor from '@lucide/svelte/icons/monitor';
+    import Moon from '@lucide/svelte/icons/moon';
     import Shield from '@lucide/svelte/icons/shield';
+    import ShieldCheck from '@lucide/svelte/icons/shield-check';
+    import Sun from '@lucide/svelte/icons/sun';
+    import User from '@lucide/svelte/icons/user';
+    import { onMount } from 'svelte';
+    import AppearanceTabs from '@/components/AppearanceTabs.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import TextLink from '@/components/TextLink.svelte';
     import {
@@ -24,7 +35,19 @@
         AvatarImage,
     } from '@/components/ui/avatar';
     import { Button } from '@/components/ui/button';
+    import { Sheet, SheetContent } from '@/components/ui/sheet';
+    import {
+        checkDevicePermissions,
+        PERMISSIONS_GRANTED_EVENT,
+        requestCameraPermission,
+        requestLocationPermission,
+        type DevicePermissionsSnapshot,
+        type DevicePermissionState,
+    } from '@/lib/devicePermissions';
     import { getInitials } from '@/lib/initials';
+    import { notify } from '@/lib/statusNotify.svelte';
+    import { themeState } from '@/lib/theme.svelte';
+    import { timezoneLabel } from '@/lib/timezone';
     import { toUrl } from '@/lib/utils';
     import { edit as editSecurity } from '@/routes/security';
     import { send } from '@/routes/verification';
@@ -53,6 +76,125 @@
     );
     const initials = $derived(getInitials(user.name));
 
+    const { appearance } = themeState();
+
+    let accountSheetOpen = $state(false);
+    let appearanceSheetOpen = $state(false);
+    let permissionSheetOpen = $state(false);
+    let requestingPermissions = $state(false);
+    let permissions = $state<DevicePermissionsSnapshot>({
+        geolocation: 'prompt',
+        camera: 'prompt',
+    });
+
+    const appearanceLabel = $derived(
+        appearance.value === 'dark'
+            ? 'Gelap'
+            : appearance.value === 'light'
+              ? 'Terang'
+              : 'Sistem',
+    );
+
+    function isPermissionReady(state: DevicePermissionState): boolean {
+        return state === 'granted' || state === 'unsupported';
+    }
+
+    const allPermissionsReady = $derived(
+        isPermissionReady(permissions.geolocation) &&
+            isPermissionReady(permissions.camera),
+    );
+    const hasDeniedPermission = $derived(
+        permissions.geolocation === 'denied' || permissions.camera === 'denied',
+    );
+    const permissionSummary = $derived(
+        hasDeniedPermission
+            ? 'Diblokir'
+            : allPermissionsReady
+              ? 'Aktif'
+              : 'Perlu izin',
+    );
+
+    async function refreshPermissions(): Promise<void> {
+        permissions = await checkDevicePermissions();
+    }
+
+    onMount(() => {
+        void refreshPermissions();
+    });
+
+    function openPermissionSheet(): void {
+        permissionSheetOpen = true;
+        void refreshPermissions();
+    }
+
+    async function handleGrantPermissions(): Promise<void> {
+        if (requestingPermissions) {
+            return;
+        }
+
+        requestingPermissions = true;
+
+        try {
+            let nextGeo = permissions.geolocation;
+            if (!isPermissionReady(nextGeo)) {
+                nextGeo = await requestLocationPermission();
+                permissions = { ...permissions, geolocation: nextGeo };
+            }
+
+            let nextCam = permissions.camera;
+            if (!isPermissionReady(nextCam)) {
+                nextCam = await requestCameraPermission();
+                permissions = { ...permissions, camera: nextCam };
+            }
+
+            if (isPermissionReady(nextGeo) && isPermissionReady(nextCam)) {
+                window.dispatchEvent(
+                    new CustomEvent(PERMISSIONS_GRANTED_EVENT, {
+                        detail: permissions,
+                    }),
+                );
+                notify.success(
+                    'Izin Perangkat Aktif',
+                    'Lokasi GPS dan kamera siap digunakan untuk absensi.',
+                );
+            }
+        } finally {
+            requestingPermissions = false;
+        }
+    }
+
+    function permissionStatusMeta(state: DevicePermissionState): {
+        label: string;
+        className: string;
+    } {
+        switch (state) {
+            case 'granted':
+                return {
+                    label: 'Aktif',
+                    className:
+                        'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
+                };
+            case 'denied':
+                return {
+                    label: 'Diblokir',
+                    className:
+                        'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300',
+                };
+            case 'unsupported':
+                return {
+                    label: 'Tidak didukung',
+                    className:
+                        'border-border bg-muted text-muted-foreground',
+                };
+            default:
+                return {
+                    label: 'Belum diizinkan',
+                    className:
+                        'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
+                };
+        }
+    }
+
     function roleLabel(role?: string | null): string {
         switch (role) {
             case 'EMPLOYEE_OFFICE':
@@ -76,17 +218,21 @@
         return year && month && day ? `${day}-${month}-${year}` : value;
     }
 
-    function timezoneLabel(tz?: string | null): string {
-        if (tz === 'Asia/Jakarta') {
-            return 'WIB';
+    function formatConsentDate(value?: string | null): string {
+        if (!value) {
+            return 'Belum tercatat';
         }
-        if (tz === 'Asia/Makassar') {
-            return 'WITA';
+
+        const parsed = new Date(value);
+        if (Number.isNaN(parsed.getTime())) {
+            return formatDate(value);
         }
-        if (tz === 'Asia/Jayapura') {
-            return 'WIT';
-        }
-        return tz ?? '—';
+
+        return new Intl.DateTimeFormat('id-ID', {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+            timeZone: office?.timezone ?? 'Asia/Jakarta',
+        }).format(parsed);
     }
 
     function logout() {
@@ -143,79 +289,381 @@
         </div>
     </section>
 
-    <section class="rounded-2xl border border-border bg-white p-4">
-        <h2 class="text-base font-medium text-foreground">Informasi akun</h2>
-        <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
-            Perubahan data karyawan hanya dapat dilakukan HR melalui Master Data.
-        </p>
+    <section class="overflow-hidden rounded-2xl border border-border bg-card">
+        <div class="border-b border-border px-4 py-3">
+            <h2 class="text-base font-medium text-foreground">Pengaturan</h2>
+        </div>
 
-        <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3.5 text-xs">
-            <div class="col-span-2">
-                <dt class="text-muted-foreground">Alamat email</dt>
-                <dd class="mt-0.5 font-medium text-foreground">{user.email}</dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Jabatan</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {user.job_position ?? '—'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Zona waktu</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {timezoneLabel(office?.timezone)}
-                </dd>
-            </div>
-        </dl>
+        <div class="divide-y divide-border">
+            <button
+                type="button"
+                onclick={() => {
+                    accountSheetOpen = true;
+                }}
+                class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            >
+                <span class="flex min-w-0 items-center gap-3">
+                    <span
+                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                    >
+                        <User class="size-[18px]" strokeWidth={1.5} />
+                    </span>
+                    <span class="min-w-0">
+                        <span class="block text-sm font-medium text-foreground">
+                            Informasi akun
+                        </span>
+                        <span class="block truncate text-xs text-muted-foreground">
+                            {user.email}
+                        </span>
+                    </span>
+                </span>
+                <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    {#if !user.email_verified_at}
+                        <span
+                            class="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                        >
+                            Verifikasi
+                        </span>
+                    {/if}
+                    <ChevronRight class="size-4" strokeWidth={1.5} />
+                </span>
+            </button>
 
-        {#if !user.email_verified_at}
-            <p class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                Email belum terverifikasi.
-                <TextLink href={send()} as="button">
-                    Kirim ulang tautan verifikasi
-                </TextLink>
-                .
-            </p>
-
-            {#if page.props.status === 'verification-link-sent'}
-                <p class="mt-2 text-xs font-medium text-emerald-700">
-                    Tautan verifikasi baru telah dikirim ke email Anda.
-                </p>
-            {/if}
-        {/if}
-    </section>
-
-    <section class="rounded-2xl border border-border bg-white p-4">
-        <h2 class="text-base font-medium text-foreground">Keamanan</h2>
-
-        <div class="mt-2">
             <Link
                 href={toUrl(editSecurity())}
-                class="flex min-h-12 items-center justify-between gap-2 py-1 text-sm text-foreground transition-colors hover:text-primary active:scale-[0.99]"
+                class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
             >
-                <span class="flex items-center gap-3">
+                <span class="flex min-w-0 items-center gap-3">
                     <span
-                        class="flex size-9 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
                     >
                         <Shield class="size-[18px]" strokeWidth={1.5} />
                     </span>
-                    <span class="font-medium">Keamanan akun</span>
+                    <span class="min-w-0">
+                        <span class="block text-sm font-medium text-foreground">
+                            Keamanan akun
+                        </span>
+                        <span class="block text-xs text-muted-foreground">
+                            Ganti password
+                        </span>
+                    </span>
                 </span>
-                <span class="flex items-center gap-1 text-xs text-muted-foreground">
-                    Ganti password
+                <ChevronRight class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+            </Link>
+
+            <button
+                type="button"
+                onclick={() => {
+                    appearanceSheetOpen = true;
+                }}
+                class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            >
+                <span class="flex min-w-0 items-center gap-3">
+                    <span
+                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                    >
+                        {#if appearance.value === 'dark'}
+                            <Moon class="size-[18px]" strokeWidth={1.5} />
+                        {:else if appearance.value === 'light'}
+                            <Sun class="size-[18px]" strokeWidth={1.5} />
+                        {:else}
+                            <Monitor class="size-[18px]" strokeWidth={1.5} />
+                        {/if}
+                    </span>
+                    <span class="min-w-0">
+                        <span class="block text-sm font-medium text-foreground">
+                            Tampilan
+                        </span>
+                        <span class="block text-xs text-muted-foreground">
+                            Mode {appearanceLabel}
+                        </span>
+                    </span>
+                </span>
+                <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                    <span>{appearanceLabel}</span>
                     <ChevronRight class="size-4" strokeWidth={1.5} />
                 </span>
-            </Link>
+            </button>
+
+            <button
+                type="button"
+                onclick={openPermissionSheet}
+                class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            >
+                <span class="flex min-w-0 items-center gap-3">
+                    <span
+                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                    >
+                        <ShieldCheck class="size-[18px]" strokeWidth={1.5} />
+                    </span>
+                    <span class="min-w-0">
+                        <span class="block text-sm font-medium text-foreground">
+                            Perizinan
+                        </span>
+                        <span class="block text-xs text-muted-foreground">
+                            GPS, kamera &amp; persetujuan UU PDP
+                        </span>
+                    </span>
+                </span>
+                <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <span
+                        class="rounded-full border px-2 py-0.5 text-[11px] font-medium {hasDeniedPermission
+                            ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300'
+                            : allPermissionsReady
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
+                    >
+                        {permissionSummary}
+                    </span>
+                    <ChevronRight class="size-4" strokeWidth={1.5} />
+                </span>
+            </button>
         </div>
     </section>
 
     <Button
         type="button"
         variant="outline"
-        class="h-12 w-full cursor-pointer rounded-[10px] border-red-200 bg-white text-sm font-medium text-red-700 transition-colors hover:bg-red-50 hover:text-red-800 active:scale-[0.98]"
+        class="h-12 w-full cursor-pointer rounded-[10px] border-red-200 bg-card text-sm font-medium text-red-700 transition-colors hover:bg-red-50 hover:text-red-800 active:scale-[0.98] dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"
         onclick={logout}
     >
         <LogOut class="size-4" strokeWidth={1.5} />
         Keluar dari akun
     </Button>
 </div>
+
+<Sheet bind:open={accountSheetOpen}>
+    <SheetContent
+        side="bottom"
+        class="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+    >
+        <div class="mx-auto w-full max-w-lg">
+            <div class="pr-8">
+                <h2 class="text-base font-semibold text-foreground">Informasi akun</h2>
+                <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
+                    Perubahan data karyawan hanya dapat dilakukan HR melalui Master Data.
+                </p>
+            </div>
+
+            <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3.5 text-xs">
+                <div class="col-span-2">
+                    <dt class="text-muted-foreground">Alamat email</dt>
+                    <dd class="mt-0.5 font-medium break-all text-foreground">{user.email}</dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">NIK</dt>
+                    <dd class="mt-0.5 font-medium tabular-nums text-foreground">
+                        {user.nik ?? '—'}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Cabang</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">
+                        {office?.name ?? '—'}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Organisasi</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">
+                        {user.organization ?? '—'}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Jabatan</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">
+                        {user.job_position ?? '—'}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Level</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">
+                        {user.job_level ?? '—'}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Status kerja</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">
+                        {user.employment_status ?? '—'}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Zona waktu</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">
+                        {timezoneLabel(office?.timezone, '—')}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-muted-foreground">Bergabung</dt>
+                    <dd class="mt-0.5 font-medium tabular-nums text-foreground">
+                        {formatDate(user.join_date)}
+                    </dd>
+                </div>
+            </dl>
+
+            {#if !user.email_verified_at}
+                <p
+                    class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
+                >
+                    Email belum terverifikasi.
+                    <TextLink href={send()} as="button">
+                        Kirim ulang tautan verifikasi
+                    </TextLink>
+                    .
+                </p>
+
+                {#if page.props.status === 'verification-link-sent'}
+                    <p class="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        Tautan verifikasi baru telah dikirim ke email Anda.
+                    </p>
+                {/if}
+            {/if}
+        </div>
+    </SheetContent>
+</Sheet>
+
+<Sheet bind:open={appearanceSheetOpen}>
+    <SheetContent
+        side="bottom"
+        class="max-h-[80dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+    >
+        <div class="mx-auto w-full max-w-lg">
+            <div class="mb-3.5 pr-8">
+                <h2 class="text-base font-semibold text-foreground">Tampilan</h2>
+                <p class="mt-0.5 text-xs text-muted-foreground">
+                    Pilih tema tampilan aplikasi yang paling nyaman untuk Anda.
+                </p>
+            </div>
+            <AppearanceTabs orientation="vertical" />
+        </div>
+    </SheetContent>
+</Sheet>
+
+<Sheet bind:open={permissionSheetOpen}>
+    <SheetContent
+        side="bottom"
+        class="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+    >
+        {@const geoMeta = permissionStatusMeta(permissions.geolocation)}
+        {@const camMeta = permissionStatusMeta(permissions.camera)}
+        <div class="mx-auto w-full max-w-lg">
+            <div class="pr-8">
+                <h2 class="flex items-center gap-1.5 text-base font-semibold text-foreground">
+                    <ShieldCheck class="size-4 text-primary" />
+                    Perizinan Perangkat &amp; Privasi
+                </h2>
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                    Status izin lokasi GPS, kamera selfie, dan persetujuan data pribadi UU PDP.
+                </p>
+            </div>
+
+            <div class="mt-3.5 space-y-2">
+                <div
+                    class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2.5"
+                >
+                    <div class="flex min-w-0 items-center gap-2.5">
+                        <span
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
+                        >
+                            <MapPin class="size-4" />
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-foreground">Lokasi GPS</p>
+                            <p class="text-[11px] text-muted-foreground">
+                                Verifikasi koordinat saat absen &amp; kunjungan
+                            </p>
+                        </div>
+                    </div>
+                    <span
+                        class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap {geoMeta.className}"
+                    >
+                        {#if permissions.geolocation === 'granted'}
+                            <CircleCheck class="size-3" />
+                        {/if}
+                        {geoMeta.label}
+                    </span>
+                </div>
+
+                <div
+                    class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2.5"
+                >
+                    <div class="flex min-w-0 items-center gap-2.5">
+                        <span
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
+                        >
+                            <Camera class="size-4" />
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-foreground">Kamera Selfie</p>
+                            <p class="text-[11px] text-muted-foreground">
+                                Bukti foto kehadiran langsung
+                            </p>
+                        </div>
+                    </div>
+                    <span
+                        class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap {camMeta.className}"
+                    >
+                        {#if permissions.camera === 'granted'}
+                            <CircleCheck class="size-3" />
+                        {/if}
+                        {camMeta.label}
+                    </span>
+                </div>
+            </div>
+
+            {#if hasDeniedPermission}
+                <p
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs leading-snug text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    Izin diblokir browser. Ketuk ikon setelan / gembok di bilah alamat browser,
+                    ubah Lokasi &amp; Kamera menjadi Izinkan, lalu muat ulang halaman.
+                </p>
+            {/if}
+
+            <div class="mt-3.5">
+                <Button
+                    type="button"
+                    class="h-12 w-full cursor-pointer rounded-xl active:scale-[0.98]"
+                    disabled={requestingPermissions || allPermissionsReady}
+                    onclick={handleGrantPermissions}
+                >
+                    {requestingPermissions
+                        ? 'Meminta izin browser…'
+                        : allPermissionsReady
+                          ? 'Lokasi & Kamera Sudah Aktif'
+                          : 'Izinkan Lokasi & Kamera'}
+                </Button>
+            </div>
+
+            <div class="mt-3.5 rounded-xl border border-border bg-card p-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 items-start gap-2.5">
+                        <span
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary"
+                        >
+                            <FileCheck2 class="size-4" />
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-foreground">
+                                Persetujuan UU PDP
+                            </p>
+                            <p class="mt-0.5 text-[11px] text-muted-foreground">
+                                Pemrosesan data lokasi GPS dan foto kehadiran karyawan.
+                            </p>
+                            <p class="mt-1 text-[11px] font-medium text-foreground">
+                                Disetujui: {formatConsentDate(user.consent_accepted_at)}
+                            </p>
+                        </div>
+                    </div>
+                    <span
+                        class="inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap {user.consent_accepted_at
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
+                    >
+                        {user.consent_accepted_at ? 'Disetujui' : 'Belum'}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </SheetContent>
+</Sheet>

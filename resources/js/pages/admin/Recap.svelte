@@ -12,7 +12,6 @@
 <script lang="ts">
     import { Link, router } from '@inertiajs/svelte';
     import AppHead from '@/components/AppHead.svelte';
-    import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
 
     type RecapRow = {
@@ -41,15 +40,12 @@
         dailyRecap: RecapRow[];
     } = $props();
 
-    const PAGE_SIZE = 15;
-
     let filterDate = $state('');
     let filterBranch = $state('');
     let filterRole = $state('');
     let filterStatus = $state('');
     let filterFlag = $state('');
     let filterSource = $state('');
-    let recapPage = $state(1);
 
     $effect(() => {
         if (!filterDate) filterDate = selectedDate;
@@ -72,16 +68,6 @@
         }),
     );
 
-    const pageCount = $derived(
-        Math.max(1, Math.ceil(filteredRecap.length / PAGE_SIZE)),
-    );
-    const pagedRecap = $derived(
-        filteredRecap.slice(
-            (recapPage - 1) * PAGE_SIZE,
-            recapPage * PAGE_SIZE,
-        ),
-    );
-
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap';
 
@@ -102,30 +88,26 @@
             status === 'AUTO_APPROVED' ||
             status === 'APPROVED'
         ) {
-            return `${badgeBase} text-emerald-800 bg-emerald-50 border-emerald-200`;
+            return `${badgeBase} text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/60`;
         }
         if (
             status === 'Dinas Luar' ||
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-[#4E2E17] bg-[#F0EFEC] border-[#8B5A2B]/25`;
+            return `${badgeBase} text-primary bg-muted border-primary/25`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
-            return `${badgeBase} text-red-700 bg-red-50 border-red-200`;
+            return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
         }
         if (
             status === 'Terlambat' ||
             status.startsWith('Belum Absen') ||
             status === 'PENDING_REVIEW'
         ) {
-            return `${badgeBase} text-amber-800 bg-amber-50 border-amber-200`;
+            return `${badgeBase} text-amber-800 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-950/50 dark:border-amber-800/60`;
         }
         return `${badgeBase} text-muted-foreground bg-muted border-border`;
-    }
-
-    function resetPage() {
-        recapPage = 1;
     }
 
     function applyDateFilter() {
@@ -144,19 +126,19 @@
                 Rekap kehadiran harian
             </h1>
             <p class="mt-1.5 text-xs text-muted-foreground">
-                Periode: <span class="tabular-nums">{selectedDate}</span> · 15
-                baris per halaman
+                Periode: <span class="tabular-nums">{selectedDate}</span> ·
+                Menampilkan semua {filteredRecap.length} karyawan
             </p>
         </div>
         <Link
             href={`/admin/dashboard?date=${selectedDate}`}
-            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-white px-4 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
+            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
         >
             Kembali ke dashboard
         </Link>
     </div>
 
-    <section class="rounded-2xl border border-border bg-white">
+    <section class="rounded-2xl border border-border bg-card">
         <div class="space-y-3 border-b border-border p-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-xs font-medium text-foreground">Filter rekap</p>
@@ -170,7 +152,6 @@
                             filterStatus = '';
                             filterFlag = '';
                             filterSource = '';
-                            resetPage();
                         }}
                     >
                         Reset filter
@@ -193,7 +174,6 @@
                     <span>Cabang</span>
                     <select
                         bind:value={filterBranch}
-                        onchange={resetPage}
                         class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                     >
                         <option value="">Semua cabang</option>
@@ -206,7 +186,6 @@
                     <span>Peran</span>
                     <select
                         bind:value={filterRole}
-                        onchange={resetPage}
                         class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                     >
                         <option value="">Semua peran</option>
@@ -219,7 +198,6 @@
                     <span>Status</span>
                     <select
                         bind:value={filterStatus}
-                        onchange={resetPage}
                         class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                     >
                         <option value="">Semua status</option>
@@ -238,7 +216,6 @@
                     <span>Anomali</span>
                     <select
                         bind:value={filterFlag}
-                        onchange={resetPage}
                         class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                     >
                         <option value="">Semua catatan anomali</option>
@@ -263,7 +240,6 @@
                     <span>Sumber</span>
                     <select
                         bind:value={filterSource}
-                        onchange={resetPage}
                         aria-label="Filter sumber kehadiran"
                         class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                     >
@@ -294,9 +270,9 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border text-[13px] text-foreground">
-                    {#each pagedRecap as row (row.user_id)}
+                    {#each filteredRecap as row (row.user_id)}
                         <tr class="hover:bg-background/60">
-                            <td class="sticky left-0 bg-white px-3 py-2.5 whitespace-nowrap">
+                            <td class="sticky left-0 bg-card px-3 py-2.5 whitespace-nowrap">
                                 <span class="text-xs tabular-nums text-muted-foreground">
                                     {row.nik}
                                 </span>
@@ -304,7 +280,7 @@
                                     {row.name}
                                 </span>
                             </td>
-                            <td class="px-2.5 py-1.5 text-xs text-stone-600">
+                            <td class="px-2.5 py-1.5 text-xs text-muted-foreground">
                                 {row.branch}
                             </td>
                             <td class="px-2.5 py-1.5 font-mono text-xs tabular-nums">
@@ -339,34 +315,10 @@
         </div>
 
         {#if filteredRecap.length > 0}
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+            <div class="border-t border-border px-4 py-3 text-xs text-muted-foreground">
                 <span class="tabular-nums">
-                    Menampilkan {(recapPage - 1) * PAGE_SIZE + 1}–{Math.min(
-                        recapPage * PAGE_SIZE,
-                        filteredRecap.length,
-                    )} dari {filteredRecap.length}
+                    Menampilkan semua {filteredRecap.length} karyawan
                 </span>
-                <div class="flex items-center gap-2">
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-8 cursor-pointer rounded-[10px] text-xs"
-                        disabled={recapPage <= 1}
-                        onclick={() => (recapPage -= 1)}
-                    >
-                        Sebelumnya
-                    </Button>
-                    <span class="tabular-nums">{recapPage} / {pageCount}</span>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-8 cursor-pointer rounded-[10px] text-xs"
-                        disabled={recapPage >= pageCount}
-                        onclick={() => (recapPage += 1)}
-                    >
-                        Berikutnya
-                    </Button>
-                </div>
             </div>
         {/if}
     </section>

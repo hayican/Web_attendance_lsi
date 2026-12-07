@@ -140,26 +140,26 @@
         </div>
         <Link
             href="/admin/master-data"
-            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-white px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted"
         >
             Profil karyawan
         </Link>
     </div>
 
     {#if errorMsg}
-        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
             {errorMsg}
         </div>
     {/if}
     {#if successMsg}
-        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
             {successMsg}
         </div>
     {/if}
 
     <div class="space-y-4">
         {#each groups as group (group.title)}
-            <section class="rounded-2xl border border-border bg-white">
+            <section class="rounded-2xl border border-border bg-card">
                 <div class="border-b border-border px-5 py-4">
                     <h2 class="text-base font-medium text-foreground">{group.title}</h2>
                     <p class="mt-0.5 text-xs text-muted-foreground">{group.subtitle}</p>
@@ -176,7 +176,7 @@
                                         {keyLabels[m.mapping_key] ?? m.mapping_key}
                                     </span>
                                     {#if dirty}
-                                        <span class="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                        <span class="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
                                             Belum disimpan
                                         </span>
                                     {/if}

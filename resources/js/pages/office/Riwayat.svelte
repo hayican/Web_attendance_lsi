@@ -73,11 +73,15 @@
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
-    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
-    const toneError = 'border-red-200 bg-red-50 text-red-700';
-    const toneFraud = 'border-rose-200 bg-rose-50 text-rose-800';
-    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneSuccess =
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+    const toneWarning =
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
+    const toneError =
+        'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
+    const toneFraud =
+        'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
@@ -279,7 +283,7 @@
             href={url}
             target="_blank"
             rel="noreferrer"
-            class="inline-flex h-16 w-16 overflow-hidden rounded-md border border-stone-200 bg-stone-100"
+            class="inline-flex h-16 w-16 overflow-hidden rounded-md border border-border bg-muted"
             aria-label={label}
         >
             <img
@@ -290,7 +294,7 @@
             />
         </a>
     {:else}
-        <p class="text-[10px] leading-snug text-stone-500">
+        <p class="text-[10px] leading-snug text-muted-foreground">
             {notice ?? 'Foto sudah dihapus (lewat 12 bulan)'}
         </p>
     {/if}
@@ -410,7 +414,7 @@
 
     {#if items.length === 0}
         <div
-            class="rounded-2xl border border-dashed border-border bg-white p-6 text-center"
+            class="rounded-2xl border border-dashed border-border bg-card p-6 text-center"
         >
             <CalendarCheck
                 class="mx-auto size-6 text-muted-foreground"
@@ -428,7 +432,7 @@
             {@const clockInMeta = verificationMeta(item.clock_in_status)}
             {@const clockOutMeta = verificationMeta(item.clock_out_status)}
             {@const dateParts = shortDateParts(item.date)}
-            <article class="rounded-2xl border border-border bg-white p-4">
+            <article class="rounded-2xl border border-border bg-card p-4">
                 <div class="flex items-start justify-between gap-2.5">
                     <div class="flex items-center gap-3">
                         <div class="w-12 shrink-0 rounded-xl bg-muted py-2 text-center">
@@ -510,7 +514,7 @@
 
                 {#if item.clock_in_reject_reason || item.clock_out_reject_reason}
                     <div
-                        class="mt-2.5 space-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800"
+                        class="mt-2.5 space-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
                     >
                         {#if item.clock_in_reject_reason}
                             <p>Masuk ditolak: {item.clock_in_reject_reason}</p>
@@ -566,7 +570,7 @@
         {#each salesItems as item (item.id)}
             {@const visitMeta = visitStatusMeta(item.visit_status)}
             {@const verification = verificationMeta(item.verification_status)}
-            <article class="rounded-2xl border border-border bg-white p-4">
+            <article class="rounded-2xl border border-border bg-card p-4">
                 <div class="flex items-start justify-between gap-2.5">
                     <div class="min-w-0">
                         <p class="text-xs tabular-nums text-muted-foreground">
@@ -634,7 +638,7 @@
 
                 {#if item.reject_reason}
                     <p
-                        class="mt-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800"
+                        class="mt-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
                     >
                         Alasan ditolak: {item.reject_reason}
                     </p>

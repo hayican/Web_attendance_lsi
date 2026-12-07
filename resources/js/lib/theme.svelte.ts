@@ -10,10 +10,56 @@ export type ThemeState = {
     updateAppearance: (value: Appearance) => void;
 };
 
-const appearance = $state<{ value: Appearance }>({ value: 'light' });
+const appearance = $state<{ value: Appearance }>({ value: 'system' });
+
+const isAppearance = (value: unknown): value is Appearance =>
+    value === 'light' || value === 'dark' || value === 'system';
+
+const getMediaQuery = (): MediaQueryList | null => {
+    if (
+        typeof window === 'undefined' ||
+        typeof window.matchMedia !== 'function'
+    ) {
+        return null;
+    }
+
+    return window.matchMedia('(prefers-color-scheme: dark)');
+};
+
+const readStoredAppearance = (): Appearance => {
+    if (typeof window === 'undefined') {
+        return 'system';
+    }
+
+    try {
+        const stored = window.localStorage.getItem('appearance');
+        if (isAppearance(stored)) {
+            return stored;
+        }
+    } catch {
+        // Ignore storage errors in restricted WebViews.
+    }
+
+    if (typeof document !== 'undefined') {
+        const match = document.cookie.match(
+            /(?:^|; )appearance=(light|dark|system)(?:;|$)/,
+        );
+        if (match && isAppearance(match[1])) {
+            return match[1];
+        }
+    }
+
+    return 'system';
+};
 
 const getResolvedAppearance = (): ResolvedAppearance => {
-    return 'light';
+    if (appearance.value === 'dark') {
+        return 'dark';
+    }
+    if (appearance.value === 'light') {
+        return 'light';
+    }
+    return getMediaQuery()?.matches ? 'dark' : 'light';
 };
 
 const setCookie = (name: string, value: string, days = 365): void => {
@@ -42,8 +88,9 @@ const applyTheme = (): void => {
         return;
     }
 
-    document.documentElement.classList.remove('dark');
-    document.documentElement.style.colorScheme = 'light';
+    const resolved = getResolvedAppearance();
+    document.documentElement.classList.toggle('dark', resolved === 'dark');
+    document.documentElement.style.colorScheme = resolved;
 };
 
 export function initializeTheme(): () => void {
@@ -51,21 +98,32 @@ export function initializeTheme(): () => void {
         return () => {};
     }
 
-    persistAppearance('light');
-    setCookie('appearance', 'light');
-
-    appearance.value = 'light';
+    appearance.value = readStoredAppearance();
     applyTheme();
 
-    return () => {};
+    const mediaQuery = getMediaQuery();
+    if (!mediaQuery) {
+        return () => {};
+    }
+
+    const handleSystemThemeChange = (): void => {
+        if (appearance.value === 'system') {
+            applyTheme();
+        }
+    };
+
+    mediaQuery.addEventListener('change', handleSystemThemeChange);
+
+    return () => {
+        mediaQuery.removeEventListener('change', handleSystemThemeChange);
+    };
 }
 
 export function updateAppearance(value: Appearance): void {
-    void value;
-    appearance.value = 'light';
+    appearance.value = value;
 
-    persistAppearance('light');
-    setCookie('appearance', 'light');
+    persistAppearance(value);
+    setCookie('appearance', value);
     applyTheme();
 }
 

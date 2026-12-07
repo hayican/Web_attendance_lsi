@@ -58,12 +58,12 @@
 <Sidebar
     collapsible="icon"
     variant="sidebar"
-    class="bg-transparent [&_[data-sidebar=sidebar]]:overflow-visible [&_[data-sidebar=sidebar]]:rounded-r-[28px] [&_[data-sidebar=sidebar]]:bg-[#8B5A2B]"
+    class="bg-transparent [&_[data-sidebar=sidebar]]:overflow-visible [&_[data-sidebar=sidebar]]:rounded-r-[28px] [&_[data-sidebar=sidebar]]:bg-[#8B5A2B] dark:[&_[data-sidebar=sidebar]]:bg-sidebar"
 >
     <div class="flex h-full w-full text-white">
         <!-- Left lighter cassava icon rail -->
         <div
-            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] py-5 {isCollapsed
+            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] dark:bg-[#6E4621] py-5 {isCollapsed
                 ? 'w-full rounded-r-[24px]'
                 : 'w-14 rounded-r-[24px]'}"
         >

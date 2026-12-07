@@ -126,28 +126,28 @@
 
     function statusBadgeClass(status: string): string {
         if (status === 'APPROVED') {
-            return `${badgeBase} border-green-300 bg-green-50 text-green-700`;
+            return `${badgeBase} border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300`;
         }
         if (status === 'PENDING') {
-            return `${badgeBase} border-yellow-300 bg-yellow-50 text-yellow-800`;
+            return `${badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300`;
         }
         if (status === 'REJECTED') {
-            return `${badgeBase} border-red-300 bg-red-50 text-red-700`;
+            return `${badgeBase} border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300`;
         }
         if (status === 'PARTIALLY_CANCELLED') {
-            return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700`;
+            return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300`;
         }
-        return `${badgeBase} border-stone-300 bg-stone-100 text-stone-700`;
+        return `${badgeBase} border-border bg-muted text-muted-foreground`;
     }
 
     function typeBadgeClass(type: string): string {
         if (type === 'DINAS_LUAR') {
-            return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700`;
+            return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300`;
         }
         if (type === 'SAKIT') {
-            return `${badgeBase} border-rose-300 bg-rose-50 text-rose-800`;
+            return `${badgeBase} border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300`;
         }
-        return `${badgeBase} border-stone-300 bg-stone-100 text-stone-700`;
+        return `${badgeBase} border-border bg-muted text-muted-foreground`;
     }
 
     function extractError(
@@ -300,9 +300,9 @@
 
 <AppHead title="Persetujuan Cuti & Izin" />
 
-<div class="space-y-4 p-4 text-stone-900 lg:p-5">
+<div class="space-y-4 p-4 text-foreground lg:p-5">
     <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary p-4 text-white shadow-sm"
     >
         <div>
             <h1
@@ -310,7 +310,7 @@
             >
                 Persetujuan Cuti, Izin, Sakit &amp; Dinas
             </h1>
-            <p class="text-xs text-stone-200">
+            <p class="text-xs text-white/80">
                 Verifikasi pengajuan karyawan dan pembatalan parsial HR
             </p>
         </div>
@@ -318,7 +318,7 @@
 
             {#if feedback}
                 <div
-                    class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
+                    class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
                 >
                     {feedback}
                 </div>
@@ -326,31 +326,31 @@
 
             <div class="grid grid-cols-3 gap-3">
                 <div
-                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs"
+                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
                 >
-                    <p class="text-xs text-stone-600">Menunggu Persetujuan</p>
+                    <p class="text-xs text-muted-foreground">Menunggu Persetujuan</p>
                     <p
-                        class="mt-1 font-mono text-xl font-semibold text-yellow-800 tabular-nums"
+                        class="mt-1 font-mono text-xl font-semibold text-amber-800 tabular-nums dark:text-amber-300"
                     >
                         {summary.pending}
                     </p>
                 </div>
                 <div
-                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs"
+                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
                 >
-                    <p class="text-xs text-stone-600">Disetujui</p>
+                    <p class="text-xs text-muted-foreground">Disetujui</p>
                     <p
-                        class="mt-1 font-mono text-xl font-semibold text-green-700 tabular-nums"
+                        class="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
                     >
                         {summary.approved}
                     </p>
                 </div>
                 <div
-                    class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs"
+                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
                 >
-                    <p class="text-xs text-stone-600">Sebagian Dibatalkan</p>
+                    <p class="text-xs text-muted-foreground">Sebagian Dibatalkan</p>
                     <p
-                        class="mt-1 font-mono text-xl font-semibold text-blue-700 tabular-nums"
+                        class="mt-1 font-mono text-xl font-semibold text-blue-700 tabular-nums dark:text-blue-400"
                     >
                         {summary.partial}
                     </p>
@@ -358,16 +358,16 @@
             </div>
 
             <div
-                class="flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-white p-3 shadow-xs"
+                class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-xs"
             >
                 <Input
                     bind:value={search}
                     placeholder="Cari NIK atau nama..."
-                    class="h-8 w-52 border-stone-300 bg-white text-xs text-stone-900"
+                    class="h-8 w-52 border-input bg-background text-xs text-foreground"
                 />
                 <select
                     bind:value={filterStatus}
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
                     <option value="">Semua Status</option>
                     <option value="PENDING">Menunggu</option>
@@ -378,7 +378,7 @@
                 </select>
                 <select
                     bind:value={filterType}
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
                     <option value="">Semua Jenis</option>
                     <option value="CUTI">Cuti Tahunan</option>
@@ -389,23 +389,23 @@
             </div>
 
             <section
-                class="overflow-x-auto rounded-lg border border-stone-200 bg-white shadow-xs"
+                class="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
             >
-                <div class="border-b border-stone-200 px-3 py-2.5">
-                    <h2 class="text-sm font-semibold text-stone-900">
+                <div class="border-b border-border px-3 py-2.5">
+                    <h2 class="text-sm font-semibold text-foreground">
                         Daftar Pengajuan ({filteredRequests.length})
                     </h2>
                 </div>
 
                 {#if filteredRequests.length === 0}
-                    <p class="p-4 text-xs text-stone-500">
+                    <p class="p-4 text-xs text-muted-foreground">
                         Tidak ada pengajuan yang sesuai filter.
                     </p>
                 {:else}
                     <table class="w-full text-left">
                         <thead>
                             <tr
-                                class="h-8 bg-stone-100 text-[11px] tracking-wide text-stone-600 uppercase"
+                                class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
                             >
                                 <th class="px-2.5">Karyawan</th>
                                 <th class="px-2.5">Jenis</th>
@@ -416,24 +416,24 @@
                             </tr>
                         </thead>
                         <tbody
-                            class="divide-y divide-stone-200 text-[13px] text-stone-800"
+                            class="divide-y divide-border text-[13px] text-foreground"
                         >
                             {#each filteredRequests as req (req.id)}
                                 {@const isSelf = req.user_id === currentUserId}
-                                <tr class="align-top hover:bg-stone-50">
+                                <tr class="align-top hover:bg-muted/40">
                                     <td class="px-2.5 py-2 whitespace-nowrap">
                                         <span
-                                            class="font-mono text-xs tabular-nums text-stone-500"
+                                            class="font-mono text-xs tabular-nums text-muted-foreground"
                                         >
                                             {req.user.nik}
                                         </span>
                                         <span
-                                            class="ml-1 font-medium text-stone-900"
+                                            class="ml-1 font-medium text-foreground"
                                         >
                                             {req.user.name}
                                         </span>
                                         {#if req.user.office_location}
-                                            <p class="text-[11px] text-stone-500">
+                                            <p class="text-[11px] text-muted-foreground">
                                                 {req.user.office_location.name}
                                             </p>
                                         {/if}
@@ -444,7 +444,7 @@
                                         </span>
                                         {#if req.type === 'DINAS_LUAR' && req.destination_location}
                                             <p
-                                                class="mt-1 text-[11px] text-stone-600"
+                                                class="mt-1 text-[11px] text-muted-foreground"
                                             >
                                                 {req.destination_location}
                                                 {#if req.scheduled_start_time}
@@ -456,7 +456,7 @@
                                             </p>
                                         {/if}
                                         {#if req.hr_conflict_warning}
-                                            <p class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800">
+                                            <p class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                                                 HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
                                             </p>
                                         {/if}
@@ -468,19 +468,19 @@
                                             {formatDate(req.start_date)} s/d
                                             {formatDate(req.end_date)}
                                         </div>
-                                        <div class="text-[11px] text-stone-500">
+                                        <div class="text-[11px] text-muted-foreground">
                                             {req.total_days} hari kerja
                                         </div>
                                         {#if req.backdate_label}
                                             <div class="mt-1 flex flex-wrap items-center gap-1">
                                                 <span
-                                                    class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800"
+                                                    class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
                                                 >
                                                     {req.backdate_label}
                                                 </span>
                                                 {#if req.backdate_day_status}
                                                     <span
-                                                        class="{badgeBase} border-rose-300 bg-rose-50 text-rose-700"
+                                                        class="{badgeBase} border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300"
                                                     >
                                                         Hari itu: {req.backdate_day_status}
                                                     </span>
@@ -489,27 +489,27 @@
                                         {/if}
                                         {#if req.rejected_attendance_warning}
                                             <p
-                                                class="mt-1 max-w-56 rounded bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800"
+                                                class="mt-1 max-w-56 rounded bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
                                             >
                                                 Ada absen/kunjungan REJECTED pada tanggal ini
                                             </p>
                                         {/if}
                                         {#if req.monthly_limit_warning}
                                             <p
-                                                class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800"
+                                                class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
                                             >
                                                 CUTI &gt; 2 hari/bulan
                                             </p>
                                         {/if}
                                     </td>
                                     <td class="max-w-xs px-2.5 py-2 text-xs">
-                                        <p class="text-stone-700">{req.reason}</p>
+                                        <p class="text-foreground">{req.reason}</p>
                                         {#if req.attachment_url}
                                             <a
                                                 href={req.attachment_url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#8B5A2B] hover:underline"
+                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
                                             >
                                                 <FileText class="size-3" />
                                                 Lihat Lampiran
@@ -524,7 +524,7 @@
                                         </span>
                                         {#if req.reviewer}
                                             <p
-                                                class="mt-1 text-[11px] text-stone-500"
+                                                class="mt-1 text-[11px] text-muted-foreground"
                                             >
                                                 Oleh: {req.reviewer.name}
                                             </p>
@@ -535,7 +535,7 @@
                                     >
                                         {#if isSelf}
                                             <span
-                                                class="text-[11px] text-stone-500"
+                                                class="text-[11px] text-muted-foreground"
                                             >
                                                 Akun sendiri
                                             </span>
@@ -570,7 +570,7 @@
                                                 size="sm"
                                                 variant="outline"
                                                 disabled={busy}
-                                                class="h-8 cursor-pointer border-stone-300 bg-white px-2.5 text-xs text-stone-700 hover:bg-stone-100"
+                                                class="h-8 cursor-pointer px-2.5 text-xs"
                                                 onclick={() =>
                                                     openCancelModal(req)}
                                             >
@@ -589,22 +589,22 @@
 <!-- Dialog Override Batas Cuti 2 Hari/Bulan -->
 {#if overrideTarget}
     <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         role="dialog"
         aria-modal="true"
     >
         <div
-            class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg"
+            class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
         >
-            <h3 class="text-sm font-semibold text-stone-900">
+            <h3 class="text-sm font-semibold text-foreground">
                 Konfirmasi Persetujuan Lewat Batas Cuti
             </h3>
-            <p class="mt-2 text-xs text-stone-700">{overrideTarget.message}</p>
+            <p class="mt-2 text-xs text-muted-foreground">{overrideTarget.message}</p>
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
                     variant="outline"
-                    class="h-8 cursor-pointer border-stone-300 bg-white px-3 text-xs text-stone-700"
+                    class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
                         overrideTarget = null;
                     }}
@@ -614,7 +614,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 cursor-pointer bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={() =>
                         overrideTarget && approve(overrideTarget.id, true)}
                 >
@@ -628,17 +628,17 @@
 <!-- Dialog Reject Pengajuan -->
 {#if rejectTarget}
     <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         role="dialog"
         aria-modal="true"
     >
         <div
-            class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg"
+            class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
         >
             <div
-                class="flex items-center justify-between border-b border-stone-200 pb-2"
+                class="flex items-center justify-between border-b border-border pb-2"
             >
-                <h3 class="text-sm font-semibold text-stone-900">
+                <h3 class="text-sm font-semibold text-foreground">
                     Tolak Pengajuan {rejectTarget.user.name}
                 </h3>
                 <button
@@ -649,15 +649,15 @@
                         rejectTarget = null;
                     }}
                 >
-                    <X class="size-4 text-stone-500" />
+                    <X class="size-4 text-muted-foreground" />
                 </button>
             </div>
-            <label class="mt-3 block text-xs font-medium text-stone-700">
+            <label class="mt-3 block text-xs font-medium text-foreground">
                 Alasan Penolakan
                 <textarea
                     bind:value={rejectReason}
                     rows="3"
-                    class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-xs text-stone-900"
+                    class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
                     placeholder="Tulis alasan penolakan (min. 3 karakter)..."
                 ></textarea>
             </label>
@@ -665,7 +665,7 @@
                 <Button
                     size="sm"
                     variant="outline"
-                    class="h-8 cursor-pointer border-stone-300 bg-white px-3 text-xs text-stone-700"
+                    class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
                         rejectTarget = null;
                     }}
@@ -688,17 +688,17 @@
 <!-- Dialog Pembatalan Parsial HR -->
 {#if cancelTarget}
     <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         role="dialog"
         aria-modal="true"
     >
         <div
-            class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg"
+            class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
         >
             <div
-                class="flex items-center justify-between border-b border-stone-200 pb-2"
+                class="flex items-center justify-between border-b border-border pb-2"
             >
-                <h3 class="text-sm font-semibold text-stone-900">
+                <h3 class="text-sm font-semibold text-foreground">
                     Batalkan Sebagian Tanggal: {cancelTarget.user.name}
                 </h3>
                 <button
@@ -709,16 +709,16 @@
                         cancelTarget = null;
                     }}
                 >
-                    <X class="size-4 text-stone-500" />
+                    <X class="size-4 text-muted-foreground" />
                 </button>
             </div>
             <div class="mt-3 max-h-48 space-y-1.5 overflow-y-auto">
-                <p class="text-xs font-medium text-stone-700">
+                <p class="text-xs font-medium text-foreground">
                     Pilih tanggal yang ingin dibatalkan:
                 </p>
                 {#each (cancelTarget.days ?? []).filter((d) => d.status === 'APPROVED') as day (day.id)}
                     <label
-                        class="flex cursor-pointer items-center justify-between rounded border border-stone-200 px-2.5 py-1.5 text-xs hover:bg-stone-50"
+                        class="flex cursor-pointer items-center justify-between rounded border border-border px-2.5 py-1.5 text-xs hover:bg-muted/50"
                     >
                         <span class="flex items-center gap-2 font-mono tabular-nums">
                             <input
@@ -737,18 +737,18 @@
                             />
                             {formatDate(day.leave_date)}
                         </span>
-                        <span class="font-mono tabular-nums text-stone-500">
+                        <span class="font-mono tabular-nums text-muted-foreground">
                             {day.day_value} hari
                         </span>
                     </label>
                 {/each}
             </div>
-            <label class="mt-3 block text-xs font-medium text-stone-700">
+            <label class="mt-3 block text-xs font-medium text-foreground">
                 Alasan Pembatalan
                 <textarea
                     bind:value={cancelReason}
                     rows="2"
-                    class="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-xs text-stone-900"
+                    class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
                     placeholder="Tulis alasan pembatalan..."
                 ></textarea>
             </label>
@@ -756,7 +756,7 @@
                 <Button
                     size="sm"
                     variant="outline"
-                    class="h-8 cursor-pointer border-stone-300 bg-white px-3 text-xs text-stone-700"
+                    class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
                         cancelTarget = null;
                     }}
@@ -766,7 +766,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 cursor-pointer bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={submitPartialCancel}
                 >
                     Batalkan Tanggal Terpilih

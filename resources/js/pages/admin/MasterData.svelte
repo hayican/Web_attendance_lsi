@@ -26,6 +26,7 @@
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken, requestFreshGps } from '@/lib/gpsClient';
+    import { timezoneLabel } from '@/lib/timezone';
 
     type LeaveBalanceItem = {
         year: number;
@@ -283,16 +284,16 @@
 
     function activeBadge(active: boolean): string {
         return active
-            ? `${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-800`
+            ? `${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300`
             : `${badgeBase} border-border bg-muted text-muted-foreground`;
     }
 
     function locStatusBadge(status: string): string {
         if (status === 'ACTIVE')
-            return `${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-800`;
+            return `${badgeBase} border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300`;
         if (status === 'PENDING_VERIFICATION')
-            return `${badgeBase} border-amber-200 bg-amber-50 text-amber-800`;
-        return `${badgeBase} border-red-200 bg-red-50 text-red-700`;
+            return `${badgeBase} border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300`;
+        return `${badgeBase} border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300`;
     }
 
     function roleLabel(role: UserItem['role']): string {
@@ -309,9 +310,9 @@
 
     function holidayTypeBadge(type: HolidayItem['holiday_type']): string {
         if (type === 'COLLECTIVE_LEAVE')
-            return `${badgeBase} border-[#8B5A2B]/30 bg-[#F0EFEC] text-[#4E2E17]`;
+            return `${badgeBase} border-primary/30 bg-muted text-primary`;
         if (type === 'LOCAL')
-            return `${badgeBase} border-amber-200 bg-amber-50 text-amber-800`;
+            return `${badgeBase} border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300`;
         return `${badgeBase} border-border bg-muted text-foreground`;
     }
 
@@ -779,19 +780,6 @@
     let lTimezone = $state('Asia/Jakarta');
     let lWorkDays = $state<number[]>([1, 2, 3, 4, 5]);
 
-    function timezoneLabel(tz: string): string {
-        if (tz === 'Asia/Makassar') {
-            return 'WITA';
-        }
-        if (tz === 'Asia/Jayapura') {
-            return 'WIT';
-        }
-        if (tz === 'Asia/Jakarta') {
-            return 'WIB';
-        }
-        return tz;
-    }
-
     function openLocationModal(
         type: 'OFFICE' | 'OUTLET',
         loc: LocationItem | null,
@@ -1032,14 +1020,14 @@
                 Kelola karyawan, pola jadwal &amp; jam shift, kantor cabang, outlet NOO, kategori aktivitas, dan hari libur.
             </p>
         </div>
-        <div class="rounded-full border border-border bg-white px-3.5 py-1.5 text-xs text-muted-foreground">
+        <div class="rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-muted-foreground">
             HR Admin aktif: <span class="font-medium tabular-nums text-foreground">{activeHrCount}</span>
         </div>
     </div>
 
     {#if activeHrCount < 2}
         <div
-            class="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+            class="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
         >
             <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
             <span>
@@ -1049,18 +1037,18 @@
     {/if}
 
     {#if errorMsg}
-        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
             {errorMsg}
         </div>
     {/if}
     {#if successMsg}
-        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
             {successMsg}
         </div>
     {/if}
 
     <!-- Tabs -->
-    <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-white p-2">
+    <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
         {#each [
             { key: 'users', label: `Karyawan (${users.length})` },
             { key: 'shifts', label: `Pola & Jam Shift (${patterns.length}/${shifts.length})` },
@@ -1090,17 +1078,17 @@
 
     <!-- TAB 1: KARYAWAN -->
     {#if activeTab === 'users'}
-        <section class="rounded-2xl border border-border bg-white">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 p-3">
+        <section class="rounded-2xl border border-border bg-card">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <Input
                         bind:value={userSearch}
                         placeholder="Cari NIK, nama, email..."
-                        class="h-8 w-52 border-stone-300 text-xs"
+                        class="h-8 w-52 border-input text-xs"
                     />
                     <select
                         bind:value={userRoleFilter}
-                        class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                        class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Semua Peran</option>
                         <option value="HR_ADMIN">HR Admin</option>
@@ -1109,7 +1097,7 @@
                     </select>
                     <select
                         bind:value={userOrgFilter}
-                        class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                        class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Semua Organisasi</option>
                         {#each userOrganizations as org (org)}
@@ -1121,7 +1109,7 @@
                     <Button
                         size="sm"
                         variant="outline"
-                        class="h-8 cursor-pointer border-stone-300 text-xs"
+                        class="h-8 cursor-pointer text-xs"
                         onclick={() => {
                             csvBalanceYear = currentYear;
                             csvBalanceOpen = true;
@@ -1131,7 +1119,7 @@
                     </Button>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                        class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={openCreateUser}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Karyawan
@@ -1154,29 +1142,29 @@
                             <th class="px-2.5">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-stone-200">
+                    <tbody class="divide-y divide-border">
                         {#each filteredUsers as u (u.id)}
                             {@const isSelf = u.id === currentUserId}
-                            <tr class="hover:bg-stone-50">
+                            <tr class="hover:bg-muted/40">
                                 <td class="px-2.5 py-2">
                                     <div class="flex items-center gap-2">
                                         {#if u.reference_photo_signed_url}
                                             <img
                                                 src={u.reference_photo_signed_url}
                                                 alt={u.name}
-                                                class="size-7 rounded-full border border-stone-200 object-cover"
+                                                class="size-7 rounded-full border border-border object-cover"
                                             />
                                         {/if}
                                         <div>
-                                            <p class="font-medium text-stone-900">
+                                            <p class="font-medium text-foreground">
                                                 <span class="tabular-nums text-muted-foreground">{u.nik}</span> — {u.name}
                                                 {#if isSelf}
-                                                    <span class={`${badgeBase} ml-1.5 border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]`}>
+                                                    <span class={`${badgeBase} ml-1.5 border-primary/25 bg-muted text-primary`}>
                                                         Akun Anda
                                                     </span>
                                                 {/if}
                                             </p>
-                                            <p class="text-[11px] text-stone-500">{u.email}</p>
+                                            <p class="text-[11px] text-muted-foreground">{u.email}</p>
                                         </div>
                                     </div>
                                 </td>
@@ -1196,7 +1184,7 @@
                                         <Button
                                             size="sm"
                                             variant="outline"
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => openEditUser(u)}
                                         >
                                             <Pencil class="mr-1 size-3" /> Edit
@@ -1205,7 +1193,7 @@
                                             size="sm"
                                             variant="outline"
                                             disabled={isSelf || busy}
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => {
                                                 resetTarget = u;
                                                 resetPasswordVal = '';
@@ -1217,7 +1205,7 @@
                                             size="sm"
                                             variant="outline"
                                             disabled={isSelf || busy}
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() =>
                                                 sendJson(
                                                     `/admin/users/${u.id}/unlock`,
@@ -1232,7 +1220,7 @@
                                             size="sm"
                                             variant="outline"
                                             disabled={isSelf || busy}
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => {
                                                 balanceTarget = u;
                                                 balYear = currentYear;
@@ -1246,7 +1234,7 @@
                                             size="sm"
                                             variant="outline"
                                             disabled={isSelf || busy}
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => {
                                                 overrideTarget = u;
                                                 ovDate = new Date().toISOString().slice(0, 10);
@@ -1271,17 +1259,17 @@
     <!-- TAB 2: POLA JADWAL & MASTER JAM SHIFT -->
     {#if activeTab === 'shifts'}
         <div class="space-y-4">
-            <section class="rounded-2xl border border-border bg-white">
-                <div class="flex items-center justify-between border-b border-stone-200 p-3">
+            <section class="rounded-2xl border border-border bg-card">
+                <div class="flex items-center justify-between border-b border-border p-3">
                     <div>
                         <h2 class="text-sm font-semibold">Pola Jadwal Mingguan</h2>
-                        <p class="text-[11px] text-stone-500">
+                        <p class="text-[11px] text-muted-foreground">
                             Mengubah pola jadwal otomatis memperbarui jadwal kerja karyawan. Jadwal khusus per tanggal tidak ikut tertimpa.
                         </p>
                     </div>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                        class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={() => openPatternModal(null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Pola
@@ -1303,13 +1291,13 @@
                                 <th class="px-2.5">Aksi</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-stone-200">
+                        <tbody class="divide-y divide-border">
                             {#each patterns as p (p.id)}
-                                <tr class="hover:bg-stone-50">
+                                <tr class="hover:bg-muted/40">
                                     <td class="px-2.5 py-2 font-medium">{p.name}</td>
                                     {#each [p.mon_shift_id, p.tue_shift_id, p.wed_shift_id, p.thu_shift_id, p.fri_shift_id, p.sat_shift_id, p.sun_shift_id] as sid, i (i)}
                                         <td class="px-2 py-2 font-mono text-[11px] tabular-nums">
-                                            <span class={sid ? 'text-stone-800' : 'text-stone-400'}>
+                                            <span class={sid ? 'text-foreground' : 'text-muted-foreground/60'}>
                                                 {shiftLabel(sid)}
                                             </span>
                                         </td>
@@ -1324,7 +1312,7 @@
                                             <Button
                                                 size="sm"
                                                 variant="outline"
-                                                class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                                class="h-7 cursor-pointer px-2 text-[11px]"
                                                 onclick={() => openPatternModal(p)}
                                             >
                                                 Edit
@@ -1334,7 +1322,7 @@
                                                     size="sm"
                                                     variant="outline"
                                                     disabled={busy}
-                                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                                     onclick={() =>
                                                         sendJson(
                                                             `/admin/shift-patterns/${p.id}/deactivate`,
@@ -1355,12 +1343,12 @@
                 </div>
             </section>
 
-            <section class="rounded-2xl border border-border bg-white">
-                <div class="flex items-center justify-between border-b border-stone-200 p-3">
+            <section class="rounded-2xl border border-border bg-card">
+                <div class="flex items-center justify-between border-b border-border p-3">
                     <h2 class="text-sm font-semibold">Master Jam Shift</h2>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                        class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={() => openShiftModal(null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Shift
@@ -1379,9 +1367,9 @@
                                 <th class="px-2.5">Aksi</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-stone-200">
+                        <tbody class="divide-y divide-border">
                             {#each shifts as s (s.id)}
-                                <tr class="hover:bg-stone-50">
+                                <tr class="hover:bg-muted/40">
                                     <td class="px-2.5 py-2 font-mono font-semibold tabular-nums">{s.code}</td>
                                     <td class="px-2.5 py-2">{s.name}</td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
@@ -1399,7 +1387,7 @@
                                             <Button
                                                 size="sm"
                                                 variant="outline"
-                                                class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                                class="h-7 cursor-pointer px-2 text-[11px]"
                                                 onclick={() => openShiftModal(s)}
                                             >
                                                 Edit
@@ -1409,7 +1397,7 @@
                                                     size="sm"
                                                     variant="outline"
                                                     disabled={busy}
-                                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                                     onclick={() =>
                                                         sendJson(
                                                             `/admin/shifts/${s.id}/deactivate`,
@@ -1434,12 +1422,12 @@
 
     <!-- TAB 4: KANTOR -->
     {#if activeTab === 'offices'}
-        <section class="rounded-2xl border border-border bg-white">
-            <div class="flex items-center justify-between border-b border-stone-200 p-3">
+        <section class="rounded-2xl border border-border bg-card">
+            <div class="flex items-center justify-between border-b border-border p-3">
                 <h2 class="text-sm font-semibold">Lokasi Kantor Cabang</h2>
                 <Button
                     size="sm"
-                    class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={() => openLocationModal('OFFICE', null)}
                 >
                     <Plus class="mr-1 size-3.5" /> Tambah Kantor
@@ -1458,18 +1446,18 @@
                             <th class="px-2.5">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-stone-200">
+                    <tbody class="divide-y divide-border">
                         {#each offices as loc (loc.id)}
-                            <tr class="hover:bg-stone-50">
+                            <tr class="hover:bg-muted/40">
                                 <td class="px-2.5 py-2 font-mono font-semibold tabular-nums">{loc.code ?? '-'}</td>
                                 <td class="px-2.5 py-2">
                                     <p class="font-medium">{loc.name}</p>
-                                    <p class="text-[11px] text-stone-500">{loc.address}</p>
+                                    <p class="text-[11px] text-muted-foreground">{loc.address}</p>
                                 </td>
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
                                     {loc.latitude}, {loc.longitude} (radius {loc.radius_m} m)
                                 </td>
-                                <td class="px-2.5 py-2 font-mono text-xs">{loc.timezone}</td>
+                                <td class="px-2.5 py-2 font-mono text-xs">{timezoneLabel(loc.timezone)}</td>
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{loc.work_days?.join(',')}</td>
                                 <td class="px-2.5 py-2">
                                     <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
@@ -1479,7 +1467,7 @@
                                         <Button
                                             size="sm"
                                             variant="outline"
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => openLocationModal('OFFICE', loc)}
                                         >
                                             Edit
@@ -1489,7 +1477,7 @@
                                                 size="sm"
                                                 variant="outline"
                                                 disabled={busy}
-                                                class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                                class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                                 onclick={() =>
                                                     sendJson(
                                                         `/admin/locations/${loc.id}/deactivate`,
@@ -1513,17 +1501,17 @@
 
     <!-- TAB 5: OUTLET & VERIFIKASI NOO -->
     {#if activeTab === 'outlets'}
-        <section class="rounded-2xl border border-border bg-white">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 p-3">
+        <section class="rounded-2xl border border-border bg-card">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <Input
                         bind:value={outletSearch}
                         placeholder="Cari kode/nama toko..."
-                        class="h-8 w-48 border-stone-300 text-xs"
+                        class="h-8 w-48 border-input text-xs"
                     />
                     <select
                         bind:value={outletStatusFilter}
-                        class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                        class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Semua Status</option>
                         <option value="PENDING_VERIFICATION">Menunggu verifikasi (Toko baru)</option>
@@ -1535,7 +1523,7 @@
                     <Button
                         size="sm"
                         variant="outline"
-                        class="h-8 cursor-pointer border-stone-300 text-xs"
+                        class="h-8 cursor-pointer text-xs"
                         onclick={() => {
                             csvOutletOpen = true;
                         }}
@@ -1544,7 +1532,7 @@
                     </Button>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                        class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={() => openLocationModal('OUTLET', null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Outlet
@@ -1564,24 +1552,24 @@
                             <th class="px-2.5">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-stone-200">
+                    <tbody class="divide-y divide-border">
                         {#if filteredOutlets.length === 0}
                             <tr>
-                                <td colspan="6" class="p-4 text-center text-xs text-stone-500">
+                                <td colspan="6" class="p-4 text-center text-xs text-muted-foreground">
                                     Belum ada data outlet yang cocok.
                                 </td>
                             </tr>
                         {:else}
                             {#each filteredOutlets as loc (loc.id)}
-                                <tr class="hover:bg-stone-50">
+                                <tr class="hover:bg-muted/40">
                                     <td class="px-2.5 py-2 font-mono text-xs font-semibold tabular-nums">
                                         {loc.code ?? 'NOO'}
                                     </td>
                                     <td class="px-2.5 py-2">
                                         <p class="font-medium">{loc.name}</p>
-                                        <p class="text-[11px] text-stone-500">{loc.address}</p>
+                                        <p class="text-[11px] text-muted-foreground">{loc.address}</p>
                                         {#if loc.reject_reason}
-                                            <p class="text-[11px] text-red-700">Alasan tolak: {loc.reject_reason}</p>
+                                            <p class="text-[11px] text-red-700 dark:text-red-400">Alasan tolak: {loc.reject_reason}</p>
                                         {/if}
                                     </td>
                                     <td class="px-2.5 py-2 font-mono text-xs tabular-nums">
@@ -1596,7 +1584,7 @@
                                             {#if loc.status === 'PENDING_VERIFICATION'}
                                                 <Button
                                                     size="sm"
-                                                    class="h-7 cursor-pointer bg-[#8B5A2B] px-2 text-[11px] text-white hover:bg-[#4E2E17]"
+                                                    class="h-7 cursor-pointer bg-primary px-2 text-[11px] text-primary-foreground hover:bg-[#4E2E17]"
                                                     onclick={() => openNooModal(loc)}
                                                 >
                                                     <ShieldCheck class="mr-1 size-3" /> Verifikasi NOO
@@ -1605,7 +1593,7 @@
                                             <Button
                                                 size="sm"
                                                 variant="outline"
-                                                class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                                class="h-7 cursor-pointer px-2 text-[11px]"
                                                 onclick={() => openLocationModal('OUTLET', loc)}
                                             >
                                                 Edit
@@ -1615,7 +1603,7 @@
                                                     size="sm"
                                                     variant="outline"
                                                     disabled={busy}
-                                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                                     onclick={() =>
                                                         sendJson(
                                                             `/admin/locations/${loc.id}/deactivate`,
@@ -1640,12 +1628,12 @@
 
     <!-- TAB 6: KATEGORI AKTIVITAS -->
     {#if activeTab === 'categories'}
-        <section class="rounded-2xl border border-border bg-white">
-            <div class="flex items-center justify-between border-b border-stone-200 p-3">
+        <section class="rounded-2xl border border-border bg-card">
+            <div class="flex items-center justify-between border-b border-border p-3">
                 <h2 class="text-sm font-semibold">Kategori Aktivitas Sales</h2>
                 <Button
                     size="sm"
-                    class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={() => openCatModal(null)}
                 >
                     <Plus class="mr-1 size-3.5" /> Tambah Kategori
@@ -1661,9 +1649,9 @@
                             <th class="px-2.5">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-stone-200">
+                    <tbody class="divide-y divide-border">
                         {#each categories as cat (cat.id)}
-                            <tr class="hover:bg-stone-50">
+                            <tr class="hover:bg-muted/40">
                                 <td class="px-2.5 py-2 font-medium">{cat.name}</td>
                                 <td class="px-2.5 py-2 text-xs">
                                     {cat.exempt_short_duration ? 'Ya (Bebas flag <10 mnt)' : 'Tidak'}
@@ -1678,7 +1666,7 @@
                                         <Button
                                             size="sm"
                                             variant="outline"
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => openCatModal(cat)}
                                         >
                                             Edit
@@ -1688,7 +1676,7 @@
                                                 size="sm"
                                                 variant="outline"
                                                 disabled={busy}
-                                                class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                                class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                                 onclick={() =>
                                                     sendJson(
                                                         `/admin/activity-categories/${cat.id}/deactivate`,
@@ -1712,11 +1700,11 @@
 
     <!-- TAB 7: HARI LIBUR & CUTI BERSAMA -->
     {#if activeTab === 'holidays'}
-        <section class="rounded-2xl border border-border bg-white">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 p-3">
+        <section class="rounded-2xl border border-border bg-card">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                 <div>
                     <h2 class="text-sm font-semibold">Kalender Hari Libur &amp; Cuti Bersama</h2>
-                    <p class="text-[11px] text-stone-500">
+                    <p class="text-[11px] text-muted-foreground">
                         Tambah/ubah/hapus otomatis merekalkulasi pengajuan cuti/izin (&gt;= hari ini); Cuti Bersama hanya memotong saldo masa kerja &ge; 1 tahun.
                     </p>
                 </div>
@@ -1724,7 +1712,7 @@
                     <select
                         value={effectiveHolidayYear}
                         onchange={(e) => (holidayYearFilter = e.currentTarget.value)}
-                        class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs"
+                        class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Semua Tahun</option>
                         {#each holidayYears as year (year)}
@@ -1733,7 +1721,7 @@
                     </select>
                     <Button
                         size="sm"
-                        class="h-8 cursor-pointer bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                        class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={() => openHolidayModal(null)}
                     >
                         <Plus class="mr-1 size-3.5" /> Tambah Hari Libur
@@ -1751,16 +1739,16 @@
                             <th class="px-2.5">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-stone-200">
+                    <tbody class="divide-y divide-border">
                         {#if filteredHolidays.length === 0}
                             <tr>
-                                <td colspan="5" class="px-2.5 py-6 text-center text-xs text-stone-500">
+                                <td colspan="5" class="px-2.5 py-6 text-center text-xs text-muted-foreground">
                                     Tidak ada hari libur tercatat untuk filter tahun ini.
                                 </td>
                             </tr>
                         {/if}
                         {#each filteredHolidays as h (h.id)}
-                            <tr class="hover:bg-stone-50">
+                            <tr class="hover:bg-muted/40">
                                 <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{h.holiday_date.slice(0, 10)}</td>
                                 <td class="px-2.5 py-2">
                                     <span class={holidayTypeBadge(h.holiday_type)}>
@@ -1774,7 +1762,7 @@
                                         <Button
                                             size="sm"
                                             variant="outline"
-                                            class="h-7 cursor-pointer border-stone-300 px-2 text-[11px]"
+                                            class="h-7 cursor-pointer px-2 text-[11px]"
                                             onclick={() => openHolidayModal(h)}
                                         >
                                             Edit
@@ -1783,7 +1771,7 @@
                                             size="sm"
                                             variant="outline"
                                             disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                             onclick={() => (deleteHolidayTarget = h)}
                                         >
                                             Hapus
@@ -1802,16 +1790,16 @@
 <!-- MODAL: USER CREATE/EDIT -->
 {#if userModalOpen}
     {@const isSelfEdit = editingUser !== null && editingUser.id === currentUserId}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
-            <div class="mb-3 flex items-center justify-between border-b border-stone-200 pb-2">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <div class="mb-3 flex items-center justify-between border-b border-border pb-2">
                 <h3 class="text-sm font-semibold">
                     {editingUser ? `Edit Karyawan (${editingUser.nik})` : 'Tambah Karyawan Baru'}
                 </h3>
                 <button type="button" onclick={() => (userModalOpen = false)}><X class="size-4" /></button>
             </div>
             {#if isSelfEdit}
-                <p class="mb-3 rounded border border-yellow-300 bg-yellow-50 p-2 text-xs text-yellow-800">
+                <p class="mb-3 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
                     Anti Self-Manipulation: Anda tidak diperbolehkan mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.
                 </p>
             {/if}
@@ -1841,7 +1829,7 @@
                     <select
                         bind:value={uRole}
                         disabled={isSelfEdit}
-                        class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs disabled:bg-stone-100"
+                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
                     >
                         <option value="EMPLOYEE_OFFICE">Staf Kantor</option>
                         <option value="EMPLOYEE_SALES">Tim Sales</option>
@@ -1853,7 +1841,7 @@
                     <select
                         bind:value={uOfficeId}
                         disabled={isSelfEdit}
-                        class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs disabled:bg-stone-100"
+                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
                     >
                         {#each offices as o (o.id)}
                             <option value={o.id}>{o.name}</option>
@@ -1866,7 +1854,7 @@
                         <select
                             bind:value={uPatternId}
                             disabled={isSelfEdit}
-                            class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs disabled:bg-stone-100"
+                            class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
                         >
                             <option value="">-- Pilih Pola --</option>
                             {#each activePatterns as p (p.id)}
@@ -1904,7 +1892,7 @@
                         onchange={(e) => {
                             uPhotoFile = e.currentTarget.files?.[0] ?? null;
                         }}
-                        class="block w-full text-xs text-stone-700"
+                        class="block w-full text-xs text-foreground"
                     />
                 </label>
                 {#if editingUser}
@@ -1919,7 +1907,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={submitUser}
                 >
                     Simpan
@@ -1931,10 +1919,10 @@
 
 <!-- MODAL: RESET PASSWORD -->
 {#if resetTarget}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Reset Password: {resetTarget.nik}</h3>
-            <p class="mt-1 text-xs text-stone-600">Karyawan wajib mengganti password saat login berikutnya.</p>
+            <p class="mt-1 text-xs text-muted-foreground">Karyawan wajib mengganti password saat login berikutnya.</p>
             <Input
                 bind:value={resetPasswordVal}
                 type="password"
@@ -1946,7 +1934,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!resetTarget) return;
                         const ok = await sendJson(
@@ -1968,11 +1956,11 @@
 <!-- MODAL: ADJUST LEAVE BALANCE -->
 {#if balanceTarget}
     {@const curBal = balanceTarget.leave_balances?.[0]}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Penyesuaian Saldo Cuti: {balanceTarget.nik}</h3>
             {#if curBal}
-                <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-stone-200 bg-stone-50 p-2 font-mono text-[11px] tabular-nums text-stone-700">
+                <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-border bg-muted/40 p-2 font-mono text-[11px] tabular-nums text-foreground">
                     <span>Jatah: {curBal.base_quota}</span>
                     <span>Prorata: -{curBal.prorated_deduction}</span>
                     <span>Cutber: -{curBal.collective_leave_deduction}</span>
@@ -1986,7 +1974,7 @@
                     </p>
                 {/if}
                 {#if Number(balYear) !== currentYear}
-                    <p class="mt-1 text-[11px] text-yellow-800">
+                    <p class="mt-1 text-[11px] text-amber-800 dark:text-amber-300">
                         Rincian di atas adalah saldo tahun {currentYear}; tahun {balYear} dihitung ulang setelah disimpan.
                     </p>
                 {/if}
@@ -2010,7 +1998,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!balanceTarget) return;
                         const ok = await sendJson(
@@ -2031,8 +2019,8 @@
 
 <!-- MODAL: OVERRIDE JADWAL HARIAN -->
 {#if overrideTarget}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Atur Jadwal Khusus: {overrideTarget.nik}</h3>
             <div class="mt-3 space-y-2 text-xs">
                 <label class="block">
@@ -2048,13 +2036,13 @@
                         <label class="block">
                             <span class="mb-1 block font-medium">Tanggal Asal Ganti Hari (opsional)</span>
                             <Input bind:value={ovReplacementDate} type="date" class="h-8 text-xs" />
-                            <span class="mt-1 block text-[11px] text-stone-500">
+                            <span class="mt-1 block text-[11px] text-muted-foreground">
                                 Pilih tanggal libur dengan kehadiran di hari libur yang sudah disetujui.
                             </span>
                         </label>
                         {#if overrideEligibleOrigins.length > 0}
-                            <div class="rounded border border-stone-200 bg-stone-50 p-2">
-                                <p class="mb-1 text-[11px] font-medium text-stone-700">
+                            <div class="rounded border border-border bg-muted/40 p-2">
+                                <p class="mb-1 text-[11px] font-medium text-foreground">
                                     Kehadiran hari libur yang memenuhi syarat:
                                 </p>
                                 <div class="flex flex-wrap gap-1.5">
@@ -2063,8 +2051,8 @@
                                             type="button"
                                             class={`cursor-pointer rounded border px-2 py-1 font-mono text-[11px] tabular-nums transition ${
                                                 ovReplacementDate === origin.source_date
-                                                    ? 'border-[#8B5A2B] bg-[#8B5A2B] text-white'
-                                                    : 'border-stone-300 bg-white text-stone-800 hover:border-[#8B5A2B]'
+                                                    ? 'border-primary bg-primary text-primary-foreground'
+                                                    : 'border-border bg-card text-foreground hover:border-primary'
                                             }`}
                                             onclick={() => (ovReplacementDate = origin.source_date)}
                                         >
@@ -2083,7 +2071,7 @@
                 {#if !ovDayOff}
                     <label class="block">
                         <span class="mb-1 block font-medium">Shift</span>
-                        <select bind:value={ovShiftId} class="h-8 w-full rounded-md border border-stone-300 px-2 text-xs">
+                        <select bind:value={ovShiftId} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                             {#each activeShifts as s (s.id)}
                                 <option value={s.id}>{s.code} - {s.name}</option>
                             {/each}
@@ -2092,27 +2080,27 @@
                 {/if}
             </div>
             {#if overrideUpcomingGantiHari.length > 0}
-                <div class="mt-3 rounded border border-stone-200 bg-stone-50 p-2.5 text-xs">
-                    <p class="mb-1.5 font-medium text-stone-700">Ganti Hari Mendatang</p>
+                <div class="mt-3 rounded border border-border bg-muted/40 p-2.5 text-xs">
+                    <p class="mb-1.5 font-medium text-foreground">Ganti Hari Mendatang</p>
                     <div class="space-y-1.5">
                         {#each overrideUpcomingGantiHari as item (item.id)}
-                            <div class="flex items-center justify-between gap-2 rounded border border-stone-200 bg-white px-2 py-1.5">
+                            <div class="flex items-center justify-between gap-2 rounded border border-border bg-card px-2 py-1.5">
                                 <div class="min-w-0">
-                                    <p class="font-mono text-[11px] font-medium text-stone-900 tabular-nums">
+                                    <p class="font-mono text-[11px] font-medium text-foreground tabular-nums">
                                         {item.work_date}
-                                        <span class="font-normal text-stone-500">
+                                        <span class="font-normal text-muted-foreground">
                                             ← {item.compensation_source_date}
                                         </span>
                                     </p>
                                     {#if item.notes}
-                                        <p class="truncate text-[11px] text-stone-500">{item.notes}</p>
+                                        <p class="truncate text-[11px] text-muted-foreground">{item.notes}</p>
                                     {/if}
                                 </div>
                                 <Button
                                     size="sm"
                                     variant="outline"
                                     disabled={busy}
-                                    class="h-6 shrink-0 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                    class="h-6 shrink-0 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
                                     onclick={async () => {
                                         if (!overrideTarget) return;
                                         await sendJson(
@@ -2135,7 +2123,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!overrideTarget) return;
                         const ok = await sendJson(
@@ -2162,10 +2150,10 @@
 
 <!-- MODAL: CSV IMPORT SALDO CUTI -->
 {#if csvBalanceOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Impor CSV Saldo Awal Cuti</h3>
-            <p class="mt-1 text-xs text-stone-600">
+            <p class="mt-1 text-xs text-muted-foreground">
                 Format: `nik,year,adjustment_days,notes` (kelipatan 0.5; 2 kolom `nik,adjustment_days` juga didukung). Jika ada satu baris salah, impor batal semua. NIK duplikat ditolak. Cuti terpakai dan cuti menunggu tetap aman.
             </p>
             <div class="mt-3 space-y-2 text-xs">
@@ -2176,17 +2164,17 @@
                     </label>
                     <input type="file" accept=".csv,text/csv" onchange={(e) => readCsvFile(e, (t) => (csvBalanceText = t))} />
                     <a
-                        class="ml-auto font-medium text-[#8B5A2B] underline"
+                        class="ml-auto font-medium text-primary underline"
                         href="data:text/csv;charset=utf-8,nik%2Cyear%2Cadjustment_days%2Cnotes%0AOFF001%2C2026%2C2%2CSaldo%20awal%0ASLS001%2C2026%2C-1.5%2CKoreksi"
                         download="template-saldo-cuti.csv"
                     >
                         Unduh Template
                     </a>
                 </div>
-                <textarea bind:value={csvBalanceText} rows="4" class="w-full rounded-md border border-stone-300 p-2 font-mono text-xs"></textarea>
-                <div class="max-h-44 overflow-y-auto rounded border border-stone-200">
+                <textarea bind:value={csvBalanceText} rows="4" class="w-full rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground"></textarea>
+                <div class="max-h-44 overflow-y-auto rounded border border-border">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-stone-100">
+                        <thead class="bg-muted">
                             <tr>
                                 <th class="px-2 py-1">NIK</th>
                                 <th class="px-2 py-1">Nama</th>
@@ -2196,33 +2184,33 @@
                                 <th class="px-2 py-1">Validasi</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-stone-200">
+                        <tbody class="divide-y divide-border">
                             {#each csvBalanceRows as row, idx (idx)}
                                 <tr>
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.nik}</td>
                                     <td class="px-2 py-1">{row.userName}</td>
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.year}</td>
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.adjustment_days}</td>
-                                    <td class="px-2 py-1 text-stone-600">{row.notes || '-'}</td>
+                                    <td class="px-2 py-1 text-muted-foreground">{row.notes || '-'}</td>
                                     <td class="px-2 py-1">
                                         {#if row.unsafe}
-                                            <span class="text-red-700">Formula berbahaya!</span>
+                                            <span class="text-red-700 dark:text-red-400">Formula berbahaya!</span>
                                         {:else if row.invalidYear}
-                                            <span class="text-red-700">Tahun tidak valid</span>
+                                            <span class="text-red-700 dark:text-red-400">Tahun tidak valid</span>
                                         {:else if row.invalidAdj}
-                                            <span class="text-red-700">Angka di luar -30..30</span>
+                                            <span class="text-red-700 dark:text-red-400">Angka di luar -30..30</span>
                                         {:else if row.invalidStep}
-                                            <span class="text-red-700">Harus kelipatan 0.5</span>
+                                            <span class="text-red-700 dark:text-red-400">Harus kelipatan 0.5</span>
                                         {:else if row.ineligibleTenure}
-                                            <span class="text-red-700">Masa kerja &lt; 1 thn (saldo + ditolak)</span>
+                                            <span class="text-red-700 dark:text-red-400">Masa kerja &lt; 1 thn (saldo + ditolak)</span>
                                         {:else if row.duplicateNik}
-                                            <span class="text-red-700">NIK duplikat</span>
+                                            <span class="text-red-700 dark:text-red-400">NIK duplikat</span>
                                         {:else if row.notFound}
-                                            <span class="text-red-700">NIK tidak ditemukan</span>
+                                            <span class="text-red-700 dark:text-red-400">NIK tidak ditemukan</span>
                                         {:else if row.isSelf}
-                                            <span class="text-yellow-800">Akun sendiri (dilewati)</span>
+                                            <span class="text-amber-800 dark:text-amber-300">Akun sendiri (dilewati)</span>
                                         {:else}
-                                            <span class="text-green-700">Siap</span>
+                                            <span class="text-emerald-700 dark:text-emerald-400">Siap</span>
                                         {/if}
                                     </td>
                                 </tr>
@@ -2236,7 +2224,7 @@
                 <Button
                     size="sm"
                     disabled={busy || csvBalanceRows.length === 0 || csvBalanceRows.some((r) => r.hasError)}
-                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         const ok = await sendJson(
                             '/admin/users/leave-balances/import',
@@ -2264,8 +2252,8 @@
 
 <!-- MODAL: SHIFT -->
 {#if shiftModalOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-md rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">{editingShift ? `Edit Shift ${editingShift.code}` : 'Tambah Shift Baru'}</h3>
             <div class="mt-3 grid gap-2.5 text-xs md:grid-cols-2">
                 <label class="block">
@@ -2295,7 +2283,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (shiftModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitShift}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitShift}>
                     Simpan
                 </Button>
             </div>
@@ -2305,8 +2293,8 @@
 
 <!-- MODAL: SHIFT PATTERN -->
 {#if patternModalOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-md rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">{editingPattern ? 'Edit Pola Jadwal' : 'Tambah Pola Jadwal'}</h3>
             <div class="mt-3 space-y-2 text-xs">
                 <label class="block">
@@ -2317,7 +2305,7 @@
                     {#each dayLabels as day, i (day)}
                         <label class="block">
                             <span class="mb-0.5 block font-medium">{day}</span>
-                            <select bind:value={pDays[i]} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
+                            <select bind:value={pDays[i]} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                                 <option value="">LIBUR / OFF</option>
                                 {#each activeShifts as s (s.id)}
                                     <option value={s.id}>{s.code} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)})</option>
@@ -2329,7 +2317,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (patternModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitPattern}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitPattern}>
                     Simpan Pola
                 </Button>
             </div>
@@ -2339,8 +2327,8 @@
 
 <!-- MODAL: LOCATION (OFFICE / OUTLET) -->
 {#if locModalOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">
                 {editingLoc ? `Edit ${lType === 'OFFICE' ? 'Kantor' : 'Outlet'}` : `Tambah ${lType === 'OFFICE' ? 'Kantor' : 'Outlet'}`}
             </h3>
@@ -2358,13 +2346,13 @@
                     <Input bind:value={lAddress} class="h-8 text-xs" />
                 </label>
                 <div class="flex items-center justify-between md:col-span-2">
-                    <span class="font-medium text-stone-700">Koordinat Lokasi</span>
+                    <span class="font-medium text-foreground">Koordinat Lokasi</span>
                     <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         disabled={locGpsBusy}
-                        class="h-7 border-stone-300 px-2 text-[11px]"
+                        class="h-7 px-2 text-[11px]"
                         onclick={fillCurrentGpsForLocation}
                     >
                         <MapPin class="mr-1 size-3" />
@@ -2385,7 +2373,7 @@
                 </label>
                 <label class="block">
                     <span class="mb-1 block font-medium">Timezone</span>
-                    <select bind:value={lTimezone} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
+                    <select bind:value={lTimezone} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                         <option value="Asia/Jakarta">WIB</option>
                         <option value="Asia/Makassar">WITA</option>
                     </select>
@@ -2404,7 +2392,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (locModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitLocation}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitLocation}>
                     Simpan
                 </Button>
             </div>
@@ -2414,10 +2402,10 @@
 
 <!-- MODAL: VERIFY NOO -->
 {#if nooTarget}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-md rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Verifikasi Toko Baru (NOO): {nooTarget.name}</h3>
-            <p class="mt-1 text-xs text-stone-600">{nooTarget.address} ({nooTarget.latitude}, {nooTarget.longitude})</p>
+            <p class="mt-1 text-xs text-muted-foreground">{nooTarget.address} ({nooTarget.latitude}, {nooTarget.longitude})</p>
             <div class="mt-3 space-y-2 text-xs">
                 <div class="grid grid-cols-2 gap-2">
                     <label class="block">
@@ -2431,7 +2419,7 @@
                 </div>
                 <label class="block">
                     <span class="mb-1 block font-medium">Timezone</span>
-                    <select bind:value={nooTimezone} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
+                    <select bind:value={nooTimezone} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                         <option value="Asia/Jakarta">WIB</option>
                         <option value="Asia/Makassar">WITA</option>
                     </select>
@@ -2456,21 +2444,21 @@
 
 <!-- MODAL: CSV IMPORT OUTLET -->
 {#if csvOutletOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Impor CSV Daftar Outlet</h3>
-            <p class="mt-1 text-xs text-stone-600">
+            <p class="mt-1 text-xs text-muted-foreground">
                 Format: `code,name,address,latitude,longitude,radius_m,timezone` per baris. Jika ada satu baris salah, impor batal semua.
             </p>
             <div class="mt-3 space-y-2 text-xs">
                 <input type="file" accept=".csv,text/csv" onchange={(e) => readCsvFile(e, (t) => (csvOutletText = t))} />
-                <textarea bind:value={csvOutletText} rows="4" class="w-full rounded-md border border-stone-300 p-2 font-mono text-xs"></textarea>
-                <div class="max-h-44 overflow-y-auto rounded border border-stone-200">
+                <textarea bind:value={csvOutletText} rows="4" class="w-full rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground"></textarea>
+                <div class="max-h-44 overflow-y-auto rounded border border-border">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-stone-100">
+                        <thead class="bg-muted">
                             <tr><th class="px-2 py-1">Kode</th><th class="px-2 py-1">Nama</th><th class="px-2 py-1">Lat/Lng</th><th class="px-2 py-1">Validasi</th></tr>
                         </thead>
-                        <tbody class="divide-y divide-stone-200">
+                        <tbody class="divide-y divide-border">
                             {#each csvOutletRows as row, idx (idx)}
                                 <tr>
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.code}</td>
@@ -2478,9 +2466,9 @@
                                     <td class="px-2 py-1 font-mono tabular-nums">{row.latitude}, {row.longitude}</td>
                                     <td class="px-2 py-1">
                                         {#if row.unsafe}
-                                            <span class="text-red-700">Formula berbahaya!</span>
+                                            <span class="text-red-700 dark:text-red-400">Formula berbahaya!</span>
                                         {:else}
-                                            <span class="text-green-700">Siap</span>
+                                            <span class="text-emerald-700 dark:text-emerald-400">Siap</span>
                                         {/if}
                                     </td>
                                 </tr>
@@ -2494,7 +2482,7 @@
                 <Button
                     size="sm"
                     disabled={busy || csvOutletRows.length === 0 || csvOutletRows.some((r) => r.unsafe)}
-                    class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         const ok = await sendJson(
                             '/admin/locations/outlets/import',
@@ -2514,8 +2502,8 @@
 
 <!-- MODAL: ACTIVITY CATEGORY -->
 {#if catModalOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">{editingCat ? 'Edit Kategori Aktivitas' : 'Tambah Kategori Aktivitas'}</h3>
             <div class="mt-3 space-y-2.5 text-xs">
                 <label class="block">
@@ -2529,7 +2517,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (catModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitCategory}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitCategory}>
                     Simpan
                 </Button>
             </div>
@@ -2539,8 +2527,8 @@
 
 <!-- MODAL: HOLIDAY -->
 {#if holidayModalOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">
                 {editingHoliday ? 'Edit Hari Libur / Cuti Bersama' : 'Tambah Hari Libur / Cuti Bersama'}
             </h3>
@@ -2551,7 +2539,7 @@
                 </label>
                 <label class="block">
                     <span class="mb-1 block font-medium">Tipe Libur</span>
-                    <select bind:value={hType} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
+                    <select bind:value={hType} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                         <option value="NATIONAL">NATIONAL (Nasional)</option>
                         <option value="LOCAL">LOCAL (Cabang Tertentu)</option>
                         <option value="COLLECTIVE_LEAVE">COLLECTIVE_LEAVE (Cuti Bersama)</option>
@@ -2560,7 +2548,7 @@
                 {#if hType === 'LOCAL'}
                     <label class="block">
                         <span class="mb-1 block font-medium">Pilih Cabang</span>
-                        <select bind:value={hLocationId} class="h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-xs">
+                        <select bind:value={hLocationId} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                             {#each offices as o (o.id)}
                                 <option value={o.id}>{o.name}</option>
                             {/each}
@@ -2574,7 +2562,7 @@
             </div>
             <div class="mt-4 flex justify-end gap-2">
                 <Button size="sm" variant="outline" onclick={() => (holidayModalOpen = false)}>Batal</Button>
-                <Button size="sm" disabled={busy} class="bg-[#8B5A2B] text-white hover:bg-[#4E2E17]" onclick={submitHoliday}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitHoliday}>
                     Simpan
                 </Button>
             </div>
@@ -2584,10 +2572,10 @@
 
 <!-- MODAL: DELETE HOLIDAY CONFIRM -->
 {#if deleteHolidayTarget}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-white p-5 shadow-lg">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">Hapus Hari Libur?</h3>
-            <p class="mt-1 text-xs text-stone-600">
+            <p class="mt-1 text-xs text-muted-foreground">
                 Tanggal <span class="font-mono font-semibold tabular-nums">{deleteHolidayTarget.holiday_date.slice(0, 10)}</span>
                 ({deleteHolidayTarget.description}) akan dihapus dan pengajuan cuti/saldo terkait akan dihitung ulang.
             </p>

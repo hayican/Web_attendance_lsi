@@ -46,7 +46,7 @@
     {#if mustChangePassword}
         <div
             role="alert"
-            class="rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-xs text-yellow-800"
+            class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
         >
             Ganti password Anda dulu sebelum masuk ke menu utama.
         </div>

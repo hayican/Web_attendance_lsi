@@ -25,6 +25,7 @@
         readXsrfToken,
         requestFreshGps,
     } from '@/lib/gpsClient';
+    import { timezoneLabel } from '@/lib/timezone';
 
     type VerificationStatus =
         | 'AUTO_APPROVED'
@@ -117,10 +118,13 @@
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
-    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
-    const toneError = 'border-red-200 bg-red-50 text-red-700';
-    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneSuccess =
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+    const toneWarning =
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
+    const toneError =
+        'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     let inAppWarning = $state(false);
@@ -285,49 +289,49 @@
             if (gps === null) {
                 return {
                     label: 'Menunggu lokasi GPS…',
-                    className: 'text-stone-500',
+                    className: 'text-muted-foreground',
                 };
             }
 
             if (gps.status === 'PERMISSION_DENIED') {
                 return {
                     label: 'Izin lokasi ditolak. Aktifkan izin GPS di browser.',
-                    className: 'font-medium text-red-700',
+                    className: 'font-medium text-red-700 dark:text-red-400',
                 };
             }
 
             if (gps.status === 'GPS_UNAVAILABLE') {
                 return {
                     label: 'GPS tidak tersedia. Pastikan GPS aktif lalu muat ulang.',
-                    className: 'font-medium text-red-700',
+                    className: 'font-medium text-red-700 dark:text-red-400',
                 };
             }
 
             if (gps.lat === null || gps.lng === null) {
                 return {
                     label: 'Menunggu lokasi GPS…',
-                    className: 'text-stone-500',
+                    className: 'text-muted-foreground',
                 };
             }
 
             if (selectedOutlet === null) {
                 return {
                     label: 'Pilih toko dulu untuk cek jarak lokasi.',
-                    className: 'text-stone-600',
+                    className: 'text-muted-foreground',
                 };
             }
 
             if (isOutletHardBlocked) {
                 return {
                     label: `Di luar jangkauan (maks ${outletHardBlockLimit} m). Mendekat ke toko dulu.`,
-                    className: 'font-medium text-red-700',
+                    className: 'font-medium text-red-700 dark:text-red-400',
                 };
             }
 
             if (selectedOutlet.status !== 'ACTIVE') {
                 return {
                     label: 'Toko baru menunggu cek HR. Wajib isi alasan minimal 10 karakter.',
-                    className: 'font-medium text-yellow-800',
+                    className: 'font-medium text-amber-800 dark:text-amber-300',
                 };
             }
 
@@ -337,7 +341,7 @@
             ) {
                 return {
                     label: 'Di luar radius toko. Wajib isi alasan minimal 10 karakter.',
-                    className: 'font-medium text-yellow-800',
+                    className: 'font-medium text-amber-800 dark:text-amber-300',
                 };
             }
 
@@ -348,13 +352,13 @@
             ) {
                 return {
                     label: 'Sinyal GPS lemah. Wajib isi alasan minimal 10 karakter.',
-                    className: 'font-medium text-yellow-800',
+                    className: 'font-medium text-amber-800 dark:text-amber-300',
                 };
             }
 
             return {
                 label: 'Di dalam radius toko.',
-                className: 'font-medium text-green-700',
+                className: 'font-medium text-emerald-700 dark:text-emerald-400',
             };
         },
     );
@@ -368,16 +372,6 @@
         return [hours, minutes, seconds]
             .map((part) => String(part).padStart(2, '0'))
             .join(':');
-    }
-
-    function timezoneLabel(tz: string): string {
-        if (tz === 'Asia/Makassar') {
-            return 'WITA';
-        }
-        if (tz === 'Asia/Jayapura') {
-            return 'WIT';
-        }
-        return 'WIB';
     }
 
     function outletStatusLabel(status: string): string {
@@ -997,7 +991,7 @@
                 type="button"
                 size="sm"
                 variant="outline"
-                class="h-11 cursor-pointer rounded-[10px] bg-white active:scale-95"
+                class="h-11 cursor-pointer rounded-[10px] bg-card active:scale-95"
                 disabled={refreshingGps || outletsLoading || submitting}
                 onclick={refreshGpsAndOutlets}
             >
@@ -1010,7 +1004,7 @@
         </div>
         <div class="mt-3 grid grid-cols-3 gap-2 text-center">
             {#each [['Jarak', distance], ['Akurasi', accuracy], ['Radius', radius]] as [label, value] (label)}
-                <div class="rounded-xl bg-white p-2.5">
+                <div class="rounded-xl bg-card p-2.5">
                     <p class="text-[11px] text-muted-foreground">{label}</p>
                     <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                         {value !== null ? `${Math.round(Number(value))} m` : '-'}
@@ -1020,7 +1014,7 @@
         </div>
         <p class="mt-2.5 text-xs leading-5 {meta.className}">{meta.label}</p>
         {#if gps?.message && gps.status === 'POOR_ACCURACY'}
-            <p class="mt-1 text-xs leading-5 text-amber-800">{gps.message}</p>
+            <p class="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">{gps.message}</p>
         {/if}
     </div>
 {/snippet}
@@ -1029,7 +1023,7 @@
     {#if inAppWarning}
         <div
             role="alert"
-            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
         >
             <p class="flex items-center gap-2 font-medium">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
@@ -1089,7 +1083,7 @@
                 </div>
 
                 {#if activeVisit.reject_reason}
-                    <p class="mt-2.5 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800">
+                    <p class="mt-2.5 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-950/70 dark:text-red-200">
                         Ditolak HR: {activeVisit.reject_reason}
                     </p>
                 {/if}
@@ -1153,7 +1147,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canVisitIn && selectedOutlet !== null
-                    ? 'bg-white text-[#4E2E17] hover:bg-background'
+                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canVisitIn || selectedOutlet === null}
                 onclick={openVisitInSheet}
@@ -1164,7 +1158,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canVisitOut
-                    ? 'bg-white text-[#4E2E17] hover:bg-background'
+                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canVisitOut}
                 onclick={openVisitOutSheet}
@@ -1179,8 +1173,8 @@
         <div
             role={feedback.type === 'error' ? 'alert' : 'status'}
             class="rounded-2xl border p-4 text-xs leading-5 {feedback.type === 'error'
-                ? 'border-red-200 bg-red-50 text-red-800'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-900'}"
+                ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200'}"
         >
             <p class="flex items-start gap-2">
                 {#if feedback.type === 'error'}
@@ -1194,13 +1188,13 @@
     {/if}
 
     {#if isDayOff}
-        <div class="rounded-2xl border border-border bg-white p-4 text-xs leading-5 text-muted-foreground">
+        <div class="rounded-2xl border border-border bg-card p-4 text-xs leading-5 text-muted-foreground">
             Hari ini jadwal libur Anda. Anda tetap bisa Visit In dan akan dicek HR.
         </div>
     {/if}
 
     {#if hasApprovedTimeOff}
-        <section class="rounded-2xl border border-border bg-white p-4 text-sm text-muted-foreground">
+        <section class="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
             <p class="font-medium text-foreground">Kunjungan dikunci</p>
             <p class="mt-1 text-xs leading-5">
                 Anda sedang Cuti, Izin, atau Sakit hari ini, jadi kunjungan tidak diperlukan.
@@ -1210,7 +1204,7 @@
     {/if}
 
     {#if !activeVisit && !hasApprovedTimeOff}
-        <section class="rounded-2xl border border-border bg-white p-4">
+        <section class="rounded-2xl border border-border bg-card p-4">
             <div class="flex items-center justify-between gap-2">
                 <h2 class="text-base font-medium text-foreground">Pilih toko</h2>
                 <button
@@ -1308,7 +1302,7 @@
                                 type="button"
                                 class="w-full cursor-pointer rounded-xl border p-3 text-left transition-colors {isSelected
                                     ? 'border-primary bg-primary/5'
-                                    : 'border-border bg-white hover:bg-background'}"
+                                    : 'border-border bg-card hover:bg-muted/50'}"
                                 onclick={() => {
                                     selectedOutlet = outlet;
                                     pendingVisitInKey = null;
@@ -1341,33 +1335,33 @@
     {/if}
 
     {#if rejectedTodayVisits.length > 0}
-        <section class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800">
+        <section class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
             <p class="flex items-center gap-2 text-sm font-medium">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
                 Kunjungan hari ini ditolak HR
             </p>
             {#each rejectedTodayVisits as rejected (rejected.id)}
-                <div class="mt-2 border-t border-red-200 pt-2 first:border-t-0 first:pt-0">
+                <div class="mt-2 border-t border-red-200 pt-2 first:border-t-0 first:pt-0 dark:border-red-800/60">
                     <p class="text-sm font-medium">{rejected.outlet_name}</p>
                     {#if rejected.reject_reason}
                         <p class="text-xs leading-5">Alasan: {rejected.reject_reason}</p>
                     {/if}
                 </div>
             {/each}
-            <p class="mt-2 text-xs text-red-700">
+            <p class="mt-2 text-xs text-red-700 dark:text-red-400">
                 Anda tetap bisa lanjut ke toko lain, atau hubungi HR untuk koreksi.
             </p>
         </section>
     {/if}
 
     {#if rejectedOutlets.length > 0}
-        <section class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800">
+        <section class="animate-nudge-x rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
             <p class="flex items-center gap-2 text-sm font-medium">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
                 Pengajuan toko ditolak HR
             </p>
             {#each rejectedOutlets as rejected (rejected.id)}
-                <div class="mt-2 border-t border-red-200 pt-2 first:border-t-0 first:pt-0">
+                <div class="mt-2 border-t border-red-200 pt-2 first:border-t-0 first:pt-0 dark:border-red-800/60">
                     <p class="text-sm font-medium">{rejected.name}</p>
                     <p class="text-xs leading-5">{rejected.address}</p>
                     {#if rejected.reject_reason}
@@ -1378,7 +1372,7 @@
         </section>
     {/if}
 
-    <section class="rounded-2xl border border-border bg-white p-4">
+    <section class="rounded-2xl border border-border bg-card p-4">
         <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-medium text-foreground">Aktivitas hari ini</h2>
             <span class="text-xs tabular-nums text-muted-foreground">
@@ -1432,7 +1426,7 @@
                             </p>
                         {/if}
                         {#if visit.reject_reason}
-                            <p class="mt-0.5 text-xs text-red-700">
+                            <p class="mt-0.5 text-xs text-red-700 dark:text-red-400">
                                 Ditolak HR: {visit.reject_reason}
                             </p>
                         {/if}
@@ -1452,7 +1446,7 @@
     <Sheet bind:open={visitInSheetOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
             <div class="flex flex-col gap-4">
                 <div class="pr-8">
@@ -1480,7 +1474,7 @@
                             <span class="font-normal text-muted-foreground">(kamera langsung)</span>
                         </p>
                         {#if capturedPhoto !== null}
-                            <span class="animate-pop-in inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-800">
+                            <span class="animate-pop-in inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                                 <CircleCheck class="animate-check-pop size-3" strokeWidth={1.5} />
                                 {Math.round(capturedPhoto.blob.size / 1024)} KB
                             </span>
@@ -1508,8 +1502,8 @@
                         {#if visitInNotesRequired}
                             <span
                                 class="text-xs font-medium tabular-nums {notes.trim().length >= 10
-                                    ? 'text-emerald-700'
-                                    : 'text-red-600'}"
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-red-600 dark:text-red-400'}"
                             >
                                 Wajib ({notes.trim().length}/10 karakter)
                             </span>
@@ -1530,7 +1524,7 @@
                 </div>
 
                 {#if feedback?.type === 'error'}
-                    <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                    <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
                         {feedback.message}
                     </p>
                 {/if}
@@ -1556,7 +1550,7 @@
     <Sheet bind:open={nooOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
             <div class="flex flex-col gap-4">
                 <div class="pr-8">
@@ -1602,13 +1596,13 @@
                 </div>
 
                 {#if gps !== null && gps.accuracyM !== null && gps.accuracyM <= 50}
-                    <p class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                    <p class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                         Akurasi GPS
                         <span class="font-medium tabular-nums">±{Math.round(gps.accuracyM)} m</span>,
                         siap kunci lokasi.
                     </p>
                 {:else}
-                    <div class="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <div class="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
                         <p>
                             {#if gps?.accuracyM != null}
                                 Akurasi GPS saat ini
@@ -1622,7 +1616,7 @@
                             type="button"
                             size="sm"
                             variant="outline"
-                            class="h-11 w-full cursor-pointer rounded-[10px] bg-white"
+                            class="h-11 w-full cursor-pointer rounded-[10px] bg-card"
                             disabled={refreshingGps || submitting}
                             onclick={refreshGps}
                         >
@@ -1632,7 +1626,7 @@
                 {/if}
 
                 {#if nooNearby !== null && nooNearby.length > 0}
-                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
                         <p class="font-medium">Ada toko lain dalam radius 100 m:</p>
                         <ul class="mt-1.5 list-disc space-y-1 pl-4">
                             {#each nooNearby as near (near.id)}
@@ -1643,7 +1637,7 @@
                             type="button"
                             size="sm"
                             variant="outline"
-                            class="mt-3 h-11 w-full cursor-pointer rounded-[10px] bg-white"
+                            class="mt-3 h-11 w-full cursor-pointer rounded-[10px] bg-card"
                             disabled={submitting || inAppWarning}
                             onclick={() => submitNoo(true)}
                         >
@@ -1653,7 +1647,7 @@
                 {/if}
 
                 {#if feedback?.type === 'error'}
-                    <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                    <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
                         {feedback.message}
                     </p>
                 {/if}
@@ -1674,7 +1668,7 @@
         <Sheet bind:open={visitOutSheetOpen}>
             <SheetContent
                 side="bottom"
-                class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+                class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
             >
                 <div class="flex flex-col gap-4">
                     <div class="pr-8">
@@ -1706,10 +1700,10 @@
                         activeVisit.outlet_radius_m,
                         null,
                         visitOutPoorAccuracy
-                            ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800' }
+                            ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
                             : gpsUnavailable
-                              ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700' }
-                              : { label: 'Lokasi siap dikirim.', className: 'font-medium text-emerald-700' },
+                              ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700 dark:text-red-400' }
+                              : { label: 'Lokasi siap dikirim.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
                     )}
 
                     <div>
@@ -1736,8 +1730,8 @@
                             {#if visitOutPoorAccuracy}
                                 <span
                                     class="text-xs font-medium tabular-nums {notes.trim().length >= 10
-                                        ? 'text-emerald-700'
-                                        : 'text-amber-800'}"
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-800 dark:text-amber-300'}"
                                 >
                                     Wajib ({notes.trim().length}/10 karakter)
                                 </span>
@@ -1756,7 +1750,7 @@
                     </div>
 
                     {#if feedback?.type === 'error'}
-                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
                             {feedback.message}
                         </p>
                     {/if}
@@ -1790,7 +1784,7 @@
         <Sheet bind:open={cancelSheetOpen}>
             <SheetContent
                 side="bottom"
-                class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+                class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
             >
                 <div class="flex flex-col gap-4">
                     <div class="pr-8">
@@ -1815,7 +1809,7 @@
                     ></textarea>
 
                     {#if feedback?.type === 'error'}
-                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
                             {feedback.message}
                         </p>
                     {/if}

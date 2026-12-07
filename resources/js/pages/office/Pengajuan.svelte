@@ -94,11 +94,14 @@
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
-    const toneSuccess = 'border-emerald-200 bg-emerald-50 text-emerald-800';
-    const toneWarning = 'border-amber-200 bg-amber-50 text-amber-800';
-    const toneError = 'border-red-200 bg-red-50 text-red-700';
-    const toneInfo = 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]';
-    const toneBrand = 'border-[#8B5A2B]/30 bg-[#F0EFEC] text-[#4E2E17]';
+    const toneSuccess =
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+    const toneWarning =
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
+    const toneError =
+        'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneBrand = 'border-primary/30 bg-muted text-primary';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     function typeMeta(type: LeaveType): { label: string; className: string } {
@@ -550,7 +553,7 @@
 
     {#if serverWarnings.length > 0}
         <div
-            class="animate-pop-in rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900"
+            class="animate-pop-in rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
         >
             <p class="flex items-center gap-2 text-sm font-medium">
                 <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
@@ -652,7 +655,7 @@
         {#if !desktop}
             <button
                 type="button"
-                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-[#4E2E17] transition-[background-color,transform] hover:bg-background active:scale-[0.98]"
+                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-[#4E2E17] transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98]"
                 onclick={openForm}
             >
                 <Plus class="size-4" strokeWidth={1.5} />
@@ -682,7 +685,7 @@
 
             {#if requests.length === 0}
                 <div
-                    class="rounded-2xl border border-dashed border-border bg-white p-6 text-center"
+                    class="rounded-2xl border border-dashed border-border bg-card p-6 text-center"
                 >
                     <CalendarDays
                         class="mx-auto size-6 text-muted-foreground"
@@ -707,7 +710,7 @@
                         (day) => day.status === 'CANCELLED',
                     )}
                     <article
-                        class="rounded-2xl border border-border bg-white p-4"
+                        class="rounded-2xl border border-border bg-card p-4"
                     >
                         <div class="flex items-start justify-between gap-2">
                             <div class="min-w-0">
@@ -736,7 +739,7 @@
                         </p>
 
                         {#if item.type === 'DINAS_LUAR'}
-                            <p class="mt-1.5 text-xs leading-5 font-medium text-[#4E2E17]">
+                            <p class="mt-1.5 text-xs leading-5 font-medium text-primary">
                                 {item.destination_location ?? '-'}, mulai
                                 <span class="tabular-nums">
                                     {item.scheduled_start_time?.slice(0, 5) ?? '-'}
@@ -746,7 +749,7 @@
 
                         {#if item.reject_reason}
                             <p
-                                class="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700"
+                                class="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
                             >
                                 Alasan ditolak: {item.reject_reason}
                             </p>
@@ -824,7 +827,7 @@
         </section>
 
         {#if desktop}
-            <section class="rounded-2xl border border-border bg-white p-5">
+            <section class="rounded-2xl border border-border bg-card p-5">
                 {@render leaveForm()}
             </section>
         {/if}
@@ -906,40 +909,40 @@
             </div>
 
             {#if invalidRange}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Tanggal selesai tidak boleh sebelum tanggal mulai.
                 </p>
             {/if}
 
             {#if outsideAllowedWindow}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Tanggal harus berada antara {formatDate(minStartDate)} dan
                     {formatDate(calendar.max_date)}.
                 </p>
             {/if}
 
             {#if noEffectiveDays}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Rentang tanggal tidak memuat hari kerja efektif. Pilih
                     tanggal lain.
                 </p>
             {/if}
 
             {#if dinasIncomplete}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Lengkapi lokasi tujuan dan jam mulai agenda dinas.
                 </p>
             {/if}
 
             {#if type === 'DINAS_LUAR' && previewTotalDays === 0}
-                <p class="mt-1.5 text-xs text-[#4E2E17]">
+                <p class="mt-1.5 text-xs text-primary">
                     Dinas pada hari libur/akhir pekan tetap dapat diajukan dengan
                     0 hari kerja efektif.
                 </p>
             {/if}
 
             {#if hasUnpublishedDates}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Jadwal kerja belum terbit untuk {unpublishedDates
                         .slice(0, 3)
                         .map(formatDate)
@@ -950,20 +953,20 @@
             {/if}
 
             {#if exceedsBalance}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Saldo cuti tidak mencukupi (tersedia
                     {formatDays(balance.available_balance)} hari).
                 </p>
             {/if}
 
             {#if izinTooLong}
-                <p class="mt-1.5 text-xs font-medium text-red-700">
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Izin maksimal 2 hari kerja efektif.
                 </p>
             {/if}
 
             {#if monthlyWarningMonths.length > 0}
-                <p class="mt-1.5 text-xs leading-5 text-amber-800">
+                <p class="mt-1.5 text-xs leading-5 text-amber-800 dark:text-amber-300">
                     Cuti bulan
                     {monthlyWarningMonths.map(formatMonth).join(', ')} melewati
                     batas normal 2 hari/bulan. HR akan meminta konfirmasi.
@@ -1014,16 +1017,16 @@
             <div
                 class="rounded-2xl border p-3.5 {type === 'SAKIT'
                     ? hasAttachment
-                        ? 'border-emerald-200 bg-emerald-50/70'
-                        : 'border-red-200 bg-red-50/70'
+                        ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/40'
+                        : 'border-red-200 bg-red-50/70 dark:border-red-800/60 dark:bg-red-950/40'
                     : 'border-border bg-background'}"
             >
                 <p
                     class="flex items-center gap-1.5 text-xs font-medium {type ===
                     'SAKIT'
                         ? hasAttachment
-                            ? 'text-emerald-800'
-                            : 'text-red-800'
+                            ? 'text-emerald-800 dark:text-emerald-300'
+                            : 'text-red-800 dark:text-red-300'
                         : 'text-foreground'}"
                 >
                     {#if type === 'SAKIT'}
@@ -1047,13 +1050,13 @@
                     type="file"
                     accept=".jpg,.jpeg,.png,.pdf"
                     onchange={handleFileChange}
-                    class="mt-2 block w-full text-xs text-foreground file:mr-2.5 file:rounded-[10px] file:border file:border-border file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-foreground"
+                    class="mt-2 block w-full text-xs text-foreground file:mr-2.5 file:rounded-[10px] file:border file:border-border file:bg-card file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-foreground"
                 />
                 <p
                     class="mt-1.5 text-[11px] {type === 'SAKIT'
                         ? hasAttachment
-                            ? 'text-emerald-700'
-                            : 'text-red-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-red-400'
                         : 'text-muted-foreground'}"
                 >
                     Format JPG/PNG/PDF, maksimal 2 MB.
@@ -1068,7 +1071,7 @@
                         </p>
                         <button
                             type="button"
-                            class="cursor-pointer text-xs font-medium text-red-700 hover:underline"
+                            class="cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
                             onclick={clearAttachment}
                         >
                             Hapus
@@ -1076,7 +1079,7 @@
                     </div>
                 {/if}
                 {#if attachmentError}
-                    <p class="mt-1.5 text-xs font-medium text-red-700">
+                    <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                         {attachmentError}
                     </p>
                 {/if}
@@ -1086,7 +1089,7 @@
         {#if formError}
             <p
                 role="alert"
-                class="animate-nudge-x rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800"
+                class="animate-nudge-x rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
             >
                 {formError}
             </p>
@@ -1116,7 +1119,7 @@
     <Sheet bind:open={formOpen}>
         <SheetContent
             side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-white p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
             {@render leaveForm()}
         </SheetContent>
@@ -1131,7 +1134,7 @@
         }
     }}
 >
-    <DialogContent class="max-w-sm rounded-2xl border-border bg-white p-5 shadow-lg">
+    <DialogContent class="max-w-sm rounded-2xl border-border bg-card p-5 shadow-lg">
         {#if cancelTarget}
             {@const targetType = typeMeta(cancelTarget.type)}
             <h2 class="text-base font-medium text-foreground">
