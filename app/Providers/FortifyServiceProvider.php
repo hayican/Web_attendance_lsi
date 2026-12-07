@@ -17,6 +17,7 @@ use Laravel\Fortify\Fortify;
 class FortifyServiceProvider extends ServiceProvider
 {
     private const string DUMMY_HASH = '$2y$12$qRXxsBdchDmzZeRhqCXwQOlbGUbrvvgXPCGtq757uhUv/nS06vr3m';
+
     /**
      * Register any application services.
      */
