@@ -12,9 +12,8 @@
 </script>
 
 <script lang="ts">
-    import {
-        Form ,
-    } from '@inertiajs/svelte';
+    import { Form, Link } from '@inertiajs/svelte';
+    import ArrowLeft from '@lucide/svelte/icons/arrow-left';
     import SecurityController from '@/actions/App/Http/Controllers/Settings/SecurityController';
     import AppHead from '@/components/AppHead.svelte';
     import Heading from '@/components/Heading.svelte';
@@ -22,6 +21,8 @@
     import PasswordInput from '@/components/PasswordInput.svelte';
     import { Button } from '@/components/ui/button';
     import { Label } from '@/components/ui/label';
+    import { toUrl } from '@/lib/utils';
+    import { edit as editProfile } from '@/routes/profile';
 
     let {
         passwordRules,
@@ -37,6 +38,18 @@
 <h1 class="sr-only">Keamanan Akun</h1>
 
 <div class="space-y-6">
+    {#if !mustChangePassword}
+        <div>
+            <Link
+                href={toUrl(editProfile())}
+                class="-ml-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+                <ArrowLeft class="size-4" strokeWidth={1.5} />
+                Kembali ke Profil
+            </Link>
+        </div>
+    {/if}
+
     <Heading
         variant="small"
         title="Ubah Password"

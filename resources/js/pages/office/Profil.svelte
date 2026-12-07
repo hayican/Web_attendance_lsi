@@ -58,9 +58,6 @@
         nik?: string | null;
         role?: string | null;
         join_date?: string | null;
-        organization?: string | null;
-        job_position?: string | null;
-        job_level?: string | null;
         employment_status?: string | null;
         consent_accepted_at?: string | null;
         email_verified_at?: string | null;
@@ -447,7 +444,11 @@
 
             <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3.5 text-xs">
                 <div class="col-span-2">
-                    <dt class="text-muted-foreground">Alamat email</dt>
+                    <dt class="text-muted-foreground">Nama</dt>
+                    <dd class="mt-0.5 font-medium text-foreground">{user.name}</dd>
+                </div>
+                <div class="col-span-2">
+                    <dt class="text-muted-foreground">Email</dt>
                     <dd class="mt-0.5 font-medium break-all text-foreground">{user.email}</dd>
                 </div>
                 <div>
@@ -463,21 +464,9 @@
                     </dd>
                 </div>
                 <div>
-                    <dt class="text-muted-foreground">Organisasi</dt>
+                    <dt class="text-muted-foreground">Role</dt>
                     <dd class="mt-0.5 font-medium text-foreground">
-                        {user.organization ?? '—'}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Jabatan</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {user.job_position ?? '—'}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Level</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {user.job_level ?? '—'}
+                        {roleLabel(user.role)}
                     </dd>
                 </div>
                 <div>
