@@ -3,8 +3,20 @@
 use App\Enums\UserRole;
 use App\Http\Controllers\Admin\ExportController;
 use App\Http\Controllers\Admin\HrDashboardController;
+use App\Http\Controllers\Admin\HrManualAttendanceController;
+use App\Http\Controllers\Admin\HrReviewController;
 use App\Http\Controllers\Admin\HrSearchController;
 use App\Http\Controllers\Admin\LeaveApprovalController;
+use App\Http\Controllers\Admin\MasterData\ActivityCategoryController;
+use App\Http\Controllers\Admin\MasterData\AuditLogController;
+use App\Http\Controllers\Admin\MasterData\ExportMappingController;
+use App\Http\Controllers\Admin\MasterData\HolidayController;
+use App\Http\Controllers\Admin\MasterData\LeaveBalanceAdminController;
+use App\Http\Controllers\Admin\MasterData\LocationController;
+use App\Http\Controllers\Admin\MasterData\ScheduleOverrideController;
+use App\Http\Controllers\Admin\MasterData\ShiftController;
+use App\Http\Controllers\Admin\MasterData\ShiftPatternController;
+use App\Http\Controllers\Admin\MasterData\UserAdminController;
 use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Attendance\HistoryController;
 use App\Http\Controllers\Attendance\OfficeAttendanceController;
@@ -70,12 +82,12 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('search', HrSearchController::class)->middleware('throttle:60,1')->name('search');
         Route::get('absen-saya', [OfficeAttendanceController::class, 'adminIndex'])->name('absen-saya');
         Route::get('pengajuan-saya', [LeaveController::class, 'adminIndex'])->name('pengajuan-saya');
-        Route::post('attendance/{attendanceLog}/review', [HrDashboardController::class, 'reviewAttendance'])->name('attendance.review');
-        Route::post('attendance/{attendanceLog}/correct', [HrDashboardController::class, 'correctAttendanceStatus'])->name('attendance.correct');
-        Route::post('visits/{salesVisit}/review', [HrDashboardController::class, 'reviewVisit'])->name('visits.review');
-        Route::post('visits/{salesVisit}/correct', [HrDashboardController::class, 'correctVisitStatus'])->name('visits.correct');
-        Route::post('reviews/bulk-approve', [HrDashboardController::class, 'bulkApprove'])->middleware('throttle:20,1')->name('reviews.bulk-approve');
-        Route::post('attendance/manual', [HrDashboardController::class, 'storeManualAttendance'])->name('attendance.manual');
+        Route::post('attendance/{attendanceLog}/review', [HrReviewController::class, 'reviewAttendance'])->name('attendance.review');
+        Route::post('attendance/{attendanceLog}/correct', [HrReviewController::class, 'correctAttendanceStatus'])->name('attendance.correct');
+        Route::post('visits/{salesVisit}/review', [HrReviewController::class, 'reviewVisit'])->name('visits.review');
+        Route::post('visits/{salesVisit}/correct', [HrReviewController::class, 'correctVisitStatus'])->name('visits.correct');
+        Route::post('reviews/bulk-approve', [HrReviewController::class, 'bulkApprove'])->middleware('throttle:20,1')->name('reviews.bulk-approve');
+        Route::post('attendance/manual', [HrManualAttendanceController::class, 'storeManualAttendance'])->name('attendance.manual');
 
         Route::get('exports/office-attendance', [ExportController::class, 'officeAttendance'])->middleware('throttle:10,1')->name('exports.office-attendance');
         Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:10,1')->name('exports.sales-visits');
@@ -87,42 +99,42 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('leaves/{leaveRequest}/partial-cancel', [LeaveApprovalController::class, 'partialCancel'])->name('leaves.partial-cancel');
 
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
-        Route::post('users', [MasterDataController::class, 'storeUser'])->name('users.store');
-        Route::patch('users/{user}', [MasterDataController::class, 'updateUser'])->name('users.update');
-        Route::post('users/{user}/reset-password', [MasterDataController::class, 'resetPassword'])->middleware('throttle:20,1')->name('users.reset-password');
-        Route::post('users/{user}/unlock', [MasterDataController::class, 'unlockUser'])->name('users.unlock');
-        Route::post('users/{user}/leave-balance', [MasterDataController::class, 'adjustLeaveBalance'])->name('users.leave-balance');
-        Route::post('users/leave-balances/import', [MasterDataController::class, 'importLeaveBalancesCsv'])->middleware('throttle:10,1')->name('users.leave-balances.import');
-        Route::post('users/{user}/schedule-override', [MasterDataController::class, 'overrideSchedule'])->name('users.schedule-override');
-        Route::post('users/{user}/schedule-override/cancel', [MasterDataController::class, 'cancelScheduleOverride'])->name('users.schedule-override.cancel');
+        Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
+        Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');
+        Route::post('users/{user}/reset-password', [UserAdminController::class, 'resetPassword'])->middleware('throttle:20,1')->name('users.reset-password');
+        Route::post('users/{user}/unlock', [UserAdminController::class, 'unlockUser'])->name('users.unlock');
+        Route::post('users/{user}/leave-balance', [LeaveBalanceAdminController::class, 'adjustLeaveBalance'])->name('users.leave-balance');
+        Route::post('users/leave-balances/import', [LeaveBalanceAdminController::class, 'importLeaveBalancesCsv'])->middleware('throttle:10,1')->name('users.leave-balances.import');
+        Route::post('users/{user}/schedule-override', [ScheduleOverrideController::class, 'overrideSchedule'])->name('users.schedule-override');
+        Route::post('users/{user}/schedule-override/cancel', [ScheduleOverrideController::class, 'cancelScheduleOverride'])->name('users.schedule-override.cancel');
 
-        Route::post('holidays', [MasterDataController::class, 'storeHoliday'])->name('holidays.store');
-        Route::patch('holidays/{holiday}', [MasterDataController::class, 'updateHoliday'])->name('holidays.update');
-        Route::delete('holidays/{holiday}', [MasterDataController::class, 'destroyHoliday'])->name('holidays.destroy');
+        Route::post('holidays', [HolidayController::class, 'storeHoliday'])->name('holidays.store');
+        Route::patch('holidays/{holiday}', [HolidayController::class, 'updateHoliday'])->name('holidays.update');
+        Route::delete('holidays/{holiday}', [HolidayController::class, 'destroyHoliday'])->name('holidays.destroy');
 
-        Route::post('locations', [MasterDataController::class, 'storeLocation'])->name('locations.store');
-        Route::patch('locations/{location}', [MasterDataController::class, 'updateLocation'])->name('locations.update');
-        Route::post('locations/outlets/import', [MasterDataController::class, 'importOutletsCsv'])->middleware('throttle:10,1')->name('locations.outlets.import');
-        Route::post('locations/{location}/verify-noo', [MasterDataController::class, 'verifyNooOutlet'])->name('locations.verify-noo');
-        Route::post('locations/{location}/deactivate', [MasterDataController::class, 'deactivateLocation'])->name('locations.deactivate');
+        Route::post('locations', [LocationController::class, 'storeLocation'])->name('locations.store');
+        Route::patch('locations/{location}', [LocationController::class, 'updateLocation'])->name('locations.update');
+        Route::post('locations/outlets/import', [LocationController::class, 'importOutletsCsv'])->middleware('throttle:10,1')->name('locations.outlets.import');
+        Route::post('locations/{location}/verify-noo', [LocationController::class, 'verifyNooOutlet'])->name('locations.verify-noo');
+        Route::post('locations/{location}/deactivate', [LocationController::class, 'deactivateLocation'])->name('locations.deactivate');
 
-        Route::post('shifts', [MasterDataController::class, 'storeShift'])->name('shifts.store');
-        Route::patch('shifts/{shift}', [MasterDataController::class, 'updateShift'])->name('shifts.update');
-        Route::post('shifts/{shift}/deactivate', [MasterDataController::class, 'deactivateShift'])->name('shifts.deactivate');
+        Route::post('shifts', [ShiftController::class, 'storeShift'])->name('shifts.store');
+        Route::patch('shifts/{shift}', [ShiftController::class, 'updateShift'])->name('shifts.update');
+        Route::post('shifts/{shift}/deactivate', [ShiftController::class, 'deactivateShift'])->name('shifts.deactivate');
 
-        Route::post('shift-patterns', [MasterDataController::class, 'storeShiftPattern'])->name('shift-patterns.store');
-        Route::patch('shift-patterns/{shiftPattern}', [MasterDataController::class, 'updateShiftPattern'])->name('shift-patterns.update');
-        Route::post('shift-patterns/{shiftPattern}/deactivate', [MasterDataController::class, 'deactivateShiftPattern'])->name('shift-patterns.deactivate');
+        Route::post('shift-patterns', [ShiftPatternController::class, 'storeShiftPattern'])->name('shift-patterns.store');
+        Route::patch('shift-patterns/{shiftPattern}', [ShiftPatternController::class, 'updateShiftPattern'])->name('shift-patterns.update');
+        Route::post('shift-patterns/{shiftPattern}/deactivate', [ShiftPatternController::class, 'deactivateShiftPattern'])->name('shift-patterns.deactivate');
 
-        Route::post('activity-categories', [MasterDataController::class, 'storeActivityCategory'])->name('activity-categories.store');
-        Route::patch('activity-categories/{activityCategory}', [MasterDataController::class, 'updateActivityCategory'])->name('activity-categories.update');
-        Route::post('activity-categories/{activityCategory}/deactivate', [MasterDataController::class, 'deactivateActivityCategory'])->name('activity-categories.deactivate');
+        Route::post('activity-categories', [ActivityCategoryController::class, 'storeActivityCategory'])->name('activity-categories.store');
+        Route::patch('activity-categories/{activityCategory}', [ActivityCategoryController::class, 'updateActivityCategory'])->name('activity-categories.update');
+        Route::post('activity-categories/{activityCategory}/deactivate', [ActivityCategoryController::class, 'deactivateActivityCategory'])->name('activity-categories.deactivate');
 
-        Route::get('export-mapping', [MasterDataController::class, 'exportMappingIndex'])->name('export-mapping.index');
-        Route::patch('export-mapping/{exportMapping}', [MasterDataController::class, 'updateExportMapping'])->name('export-mapping.update');
+        Route::get('export-mapping', [ExportMappingController::class, 'exportMappingIndex'])->name('export-mapping.index');
+        Route::patch('export-mapping/{exportMapping}', [ExportMappingController::class, 'updateExportMapping'])->name('export-mapping.update');
     });
 
-    Route::get('admin/audit-logs', [MasterDataController::class, 'auditLogsIndex'])->name('admin.audit-logs.index');
+    Route::get('admin/audit-logs', [AuditLogController::class, 'auditLogsIndex'])->name('admin.audit-logs.index');
 
     Route::post('api/tokens/gps', [TokenController::class, 'issueGps'])->middleware('throttle:30,1')->name('tokens.gps');
     Route::post('api/tokens/camera', [TokenController::class, 'issueCamera'])->middleware('throttle:30,1')->name('tokens.camera');
