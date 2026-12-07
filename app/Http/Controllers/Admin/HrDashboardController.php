@@ -30,8 +30,10 @@ use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
 use App\Services\ScheduleResolverService;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -379,62 +381,7 @@ class HrDashboardController extends Controller
                 && ($h->location_id === null || $h->location_id === $locationId)
         );
 
-        // Peers per pending date: 2 queries per date instead of 2 per review item.
-        $sharedPeerLookup = [];
-        $addPeer = function (string $date, ?string $device, int $userId, string $nik, string $name, ?string $time) use (&$sharedPeerLookup): void {
-            if ($device === null || $device === '') {
-                return;
-            }
-
-            $sharedPeerLookup["{$date}|{$device}"][] = ['user_id' => $userId, 'nik' => $nik, 'name' => $name, 'time' => $time];
-        };
-
-        if ($queueDates->isNotEmpty()) {
-            $peerFrom = $queueDates->min().' 00:00:00';
-            $peerTo = $queueDates->max().' 23:59:59';
-
-            foreach (AttendanceLog::query()
-                ->with(['user:id,nik,name', 'location:id,timezone'])
-                ->whereBetween('work_date', [$peerFrom, $peerTo])
-                ->where(fn ($q) => $q->whereNotNull('clock_in_device_id')->orWhereNotNull('clock_out_device_id'))
-                ->get() as $peer) {
-                $peerDate = $peer->work_date->toDateString();
-                if (! $queueDates->contains($peerDate)) {
-                    continue;
-                }
-
-                $addPeer($peerDate, $peer->clock_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_in_at?->setTimezone($peer->location->timezone)->format('H:i'));
-                $addPeer($peerDate, $peer->clock_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_out_at?->setTimezone($peer->location->timezone)->format('H:i'));
-            }
-
-            foreach (SalesVisit::query()
-                ->with(['user:id,nik,name', 'outletLocation:id,timezone'])
-                ->whereBetween('visit_date', [$peerFrom, $peerTo])
-                ->where(fn ($q) => $q->whereNotNull('visit_in_device_id')->orWhereNotNull('visit_out_device_id'))
-                ->get() as $peer) {
-                $peerDate = $peer->visit_date->toDateString();
-                if (! $queueDates->contains($peerDate)) {
-                    continue;
-                }
-
-                $addPeer($peerDate, $peer->visit_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_in_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
-                $addPeer($peerDate, $peer->visit_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_out_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
-            }
-        }
-
-        $sharedDevicePeers = function (array $flags, ?string $deviceId, string $date, int $excludeUserId) use ($sharedPeerLookup): array {
-            if (! in_array('SHARED_DEVICE', $flags, true) || $deviceId === null || $deviceId === '') {
-                return [];
-            }
-
-            return array_values(array_map(
-                fn (array $peer): array => ['nik' => $peer['nik'], 'name' => $peer['name'], 'time' => $peer['time']],
-                array_filter(
-                    $sharedPeerLookup["{$date}|{$deviceId}"] ?? [],
-                    fn (array $peer): bool => $peer['user_id'] !== $excludeUserId,
-                ),
-            ));
-        };
+        $sharedDevicePeers = $this->sharedDevicePeersResolver($queueDates);
 
         $pendingAttendance = $pendingAttendanceRecords->flatMap(function (AttendanceLog $log) use ($isCollectiveLeave, $sharedDevicePeers): array {
             $phases = [];
@@ -446,89 +393,18 @@ class HrDashboardController extends Controller
             }
 
             $date = $log->work_date->toDateString();
-            $dinasInfo = $log->leaveRequest !== null ? [
-                'destination_location' => $log->leaveRequest->destination_location,
-                'scheduled_start_time' => $log->leaveRequest->scheduled_start_time,
-                'status' => $log->leaveRequest->status->value,
-            ] : null;
             $collective = $isCollectiveLeave($date, $log->location_id);
 
-            return array_map(function (string $phase) use ($log, $date, $dinasInfo, $collective, $sharedDevicePeers): array {
-                $flags = $phase === 'clock_in' ? ($log->clock_in_anomaly_flags ?? []) : ($log->clock_out_anomaly_flags ?? []);
-                $photoPath = $phase === 'clock_in' ? $log->clock_in_photo_url : $log->clock_out_photo_url;
-                $deviceId = $phase === 'clock_in' ? $log->clock_in_device_id : $log->clock_out_device_id;
-
-                $defaultOutTime = null;
-                if (in_array('MISSED_CLOCK_OUT', $flags, true)) {
-                    $defaultOutTime = $this->effectiveEndForLog($log, $date, $log->location->timezone)?->format('H:i');
-                }
-
-                $retryWindow = $this->retryWindowForLog($log, $date);
-
-                return [
-                    'kind' => 'attendance',
-                    'id' => $log->id,
-                    'phase' => $phase,
-                    'user_id' => $log->user_id,
-                    'nik' => $log->user->nik,
-                    'name' => $log->user->name,
-                    'date' => $date,
-                    'location_name' => $log->location->name,
-                    'target_lat' => (float) ($log->office_lat ?? $log->location->latitude),
-                    'target_lng' => (float) ($log->office_lng ?? $log->location->longitude),
-                    'radius_m' => $log->office_radius_m ?? $log->location->radius_m,
-                    'user_lat' => $phase === 'clock_in' ? ($log->clock_in_lat !== null ? (float) $log->clock_in_lat : null) : ($log->clock_out_lat !== null ? (float) $log->clock_out_lat : null),
-                    'user_lng' => $phase === 'clock_in' ? ($log->clock_in_lng !== null ? (float) $log->clock_in_lng : null) : ($log->clock_out_lng !== null ? (float) $log->clock_out_lng : null),
-                    'accuracy_m' => $phase === 'clock_in' ? ($log->clock_in_accuracy_m !== null ? (float) $log->clock_in_accuracy_m : null) : ($log->clock_out_accuracy_m !== null ? (float) $log->clock_out_accuracy_m : null),
-                    'flags' => $flags,
-                    'notes' => $phase === 'clock_in' ? $log->clock_in_notes : $log->clock_out_notes,
-                    'photo_url' => $photoPath !== null ? $this->imageEvidence->signedUrl($photoPath) : null,
-                    'reference_photo_url' => $log->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($log->user->reference_photo_url) : null,
-                    'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
-                    'review_locked' => $log->leave_request_id !== null
-                        && $log->leaveRequest?->status === LeaveStatus::PENDING,
-                    'default_out_time' => $defaultOutTime,
-                    'retry_deadline' => $retryWindow['deadline'],
-                    'retry_remaining_minutes' => $retryWindow['remaining_minutes'],
-                    'dinas_info' => $dinasInfo,
-                    'is_collective_leave_date' => $collective,
-                    'shared_device_peers' => $sharedDevicePeers($flags, $deviceId, $date, $log->user_id),
-                ];
-            }, $phases);
+            return array_map(
+                fn (string $phase): array => $this->attendanceQueueItem($log, $phase, $collective, $sharedDevicePeers),
+                $phases,
+            );
         })->values();
 
         $pendingVisits = $pendingVisitRecords->map(function (SalesVisit $visit) use ($isCollectiveLeave, $sharedDevicePeers): array {
-            $flags = $visit->anomaly_flags ?? [];
             $date = $visit->visit_date->toDateString();
 
-            return [
-                'kind' => 'visit',
-                'id' => $visit->id,
-                'phase' => 'visit',
-                'user_id' => $visit->user_id,
-                'nik' => $visit->user->nik,
-                'name' => $visit->user->name,
-                'date' => $date,
-                'location_name' => $visit->outletLocation->name,
-                'target_lat' => (float) ($visit->outlet_lat ?? $visit->outletLocation->latitude),
-                'target_lng' => (float) ($visit->outlet_lng ?? $visit->outletLocation->longitude),
-                'radius_m' => $visit->outlet_radius_m ?? $visit->outletLocation->radius_m,
-                'user_lat' => $visit->visit_in_lat !== null ? (float) $visit->visit_in_lat : null,
-                'user_lng' => $visit->visit_in_lng !== null ? (float) $visit->visit_in_lng : null,
-                'accuracy_m' => $visit->visit_in_accuracy_m !== null ? (float) $visit->visit_in_accuracy_m : null,
-                'flags' => $flags,
-                'notes' => $visit->visit_in_notes ?? $visit->visit_notes,
-                'photo_url' => $visit->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($visit->visit_in_photo_url) : null,
-                'reference_photo_url' => $visit->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($visit->user->reference_photo_url) : null,
-                'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === []
-                    && $visit->visit_status !== VisitStatus::IN_PROGRESS,
-                'review_locked' => $visit->visit_status === VisitStatus::IN_PROGRESS,
-                'visit_status' => $visit->visit_status->value,
-                'default_out_time' => null,
-                'dinas_info' => null,
-                'is_collective_leave_date' => $isCollectiveLeave($date, $visit->outlet_location_id),
-                'shared_device_peers' => $sharedDevicePeers($flags, $visit->visit_in_device_id, $date, $visit->user_id),
-            ];
+            return $this->visitQueueItem($visit, $isCollectiveLeave($date, $visit->outlet_location_id), $sharedDevicePeers);
         });
 
         $pendingLeaveCount = LeaveRequest::query()
@@ -697,5 +573,222 @@ class HrDashboardController extends Controller
         ];
     }
 
-    /** PRD US-008: any HR decision touching a COLLECTIVE_LEAVE date refreshes the yearly deduction. */
+    public function recapDetail(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'integer', Rule::exists('users', 'id')],
+            'date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        $item = $this->recapItem((int) $validated['user_id'], (string) $validated['date']);
+
+        return response()->json(['found' => $item !== null, 'item' => $item]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function recapItem(int $userId, string $date): ?array
+    {
+        $log = AttendanceLog::query()
+            ->with(['user:id,nik,name,reference_photo_url', 'location:id,name,latitude,longitude,radius_m,timezone', 'shift:id,code,start_time,end_time', 'leaveRequest:id,type,status,destination_location,scheduled_start_time'])
+            ->where('user_id', $userId)
+            ->whereDate('work_date', $date)
+            ->orderByDesc('is_active_attempt')
+            ->orderByDesc('attempt_no')
+            ->first();
+
+        if ($log !== null) {
+            $phase = $log->clock_out_status === VerificationStatus::PENDING_REVIEW
+                ? 'clock_out'
+                : 'clock_in';
+
+            return $this->attendanceQueueItem(
+                $log,
+                $phase,
+                $this->isCollectiveLeaveDate($date, $log->location_id),
+                $this->sharedDevicePeersResolver(collect([$date])),
+            );
+        }
+
+        $visit = SalesVisit::query()
+            ->with(['user:id,nik,name,reference_photo_url', 'outletLocation:id,name,latitude,longitude,radius_m,timezone'])
+            ->where('user_id', $userId)
+            ->whereDate('visit_date', $date)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($visit === null) {
+            return null;
+        }
+
+        return $this->visitQueueItem(
+            $visit,
+            $this->isCollectiveLeaveDate($date, $visit->outlet_location_id),
+            $this->sharedDevicePeersResolver(collect([$date])),
+        );
+    }
+
+    private function isCollectiveLeaveDate(string $date, int $locationId): bool
+    {
+        return Holiday::query()
+            ->whereDate('holiday_date', $date)
+            ->where('holiday_type', HolidayType::COLLECTIVE_LEAVE)
+            ->where(fn ($query) => $query->whereNull('location_id')->orWhere('location_id', $locationId))
+            ->exists();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function attendanceQueueItem(AttendanceLog $log, string $phase, bool $collective, \Closure $sharedDevicePeers): array
+    {
+        $date = $log->work_date->toDateString();
+        $flags = $phase === 'clock_in' ? ($log->clock_in_anomaly_flags ?? []) : ($log->clock_out_anomaly_flags ?? []);
+        $photoPath = $phase === 'clock_in' ? $log->clock_in_photo_url : $log->clock_out_photo_url;
+        $deviceId = $phase === 'clock_in' ? $log->clock_in_device_id : $log->clock_out_device_id;
+        $dinasInfo = $log->leaveRequest !== null ? [
+            'destination_location' => $log->leaveRequest->destination_location,
+            'scheduled_start_time' => $log->leaveRequest->scheduled_start_time,
+            'status' => $log->leaveRequest->status->value,
+        ] : null;
+
+        $defaultOutTime = null;
+        if (in_array('MISSED_CLOCK_OUT', $flags, true)) {
+            $defaultOutTime = $this->effectiveEndForLog($log, $date, $log->location->timezone)?->format('H:i');
+        }
+
+        $retryWindow = $this->retryWindowForLog($log, $date);
+
+        return [
+            'kind' => 'attendance',
+            'id' => $log->id,
+            'phase' => $phase,
+            'user_id' => $log->user_id,
+            'nik' => $log->user->nik,
+            'name' => $log->user->name,
+            'date' => $date,
+            'location_name' => $log->location->name,
+            'target_lat' => (float) ($log->office_lat ?? $log->location->latitude),
+            'target_lng' => (float) ($log->office_lng ?? $log->location->longitude),
+            'radius_m' => $log->office_radius_m ?? $log->location->radius_m,
+            'user_lat' => $phase === 'clock_in' ? ($log->clock_in_lat !== null ? (float) $log->clock_in_lat : null) : ($log->clock_out_lat !== null ? (float) $log->clock_out_lat : null),
+            'user_lng' => $phase === 'clock_in' ? ($log->clock_in_lng !== null ? (float) $log->clock_in_lng : null) : ($log->clock_out_lng !== null ? (float) $log->clock_out_lng : null),
+            'accuracy_m' => $phase === 'clock_in' ? ($log->clock_in_accuracy_m !== null ? (float) $log->clock_in_accuracy_m : null) : ($log->clock_out_accuracy_m !== null ? (float) $log->clock_out_accuracy_m : null),
+            'flags' => $flags,
+            'notes' => $phase === 'clock_in' ? $log->clock_in_notes : $log->clock_out_notes,
+            'photo_url' => $photoPath !== null ? $this->imageEvidence->signedUrl($photoPath) : null,
+            'reference_photo_url' => $log->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($log->user->reference_photo_url) : null,
+            'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
+            'review_locked' => $log->leave_request_id !== null
+                && $log->leaveRequest?->status === LeaveStatus::PENDING,
+            'default_out_time' => $defaultOutTime,
+            'retry_deadline' => $retryWindow['deadline'],
+            'retry_remaining_minutes' => $retryWindow['remaining_minutes'],
+            'dinas_info' => $dinasInfo,
+            'is_collective_leave_date' => $collective,
+            'shared_device_peers' => $sharedDevicePeers($flags, $deviceId, $date, $log->user_id),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function visitQueueItem(SalesVisit $visit, bool $collective, \Closure $sharedDevicePeers): array
+    {
+        $flags = $visit->anomaly_flags ?? [];
+        $date = $visit->visit_date->toDateString();
+
+        return [
+            'kind' => 'visit',
+            'id' => $visit->id,
+            'phase' => 'visit',
+            'user_id' => $visit->user_id,
+            'nik' => $visit->user->nik,
+            'name' => $visit->user->name,
+            'date' => $date,
+            'location_name' => $visit->outletLocation->name,
+            'target_lat' => (float) ($visit->outlet_lat ?? $visit->outletLocation->latitude),
+            'target_lng' => (float) ($visit->outlet_lng ?? $visit->outletLocation->longitude),
+            'radius_m' => $visit->outlet_radius_m ?? $visit->outletLocation->radius_m,
+            'user_lat' => $visit->visit_in_lat !== null ? (float) $visit->visit_in_lat : null,
+            'user_lng' => $visit->visit_in_lng !== null ? (float) $visit->visit_in_lng : null,
+            'accuracy_m' => $visit->visit_in_accuracy_m !== null ? (float) $visit->visit_in_accuracy_m : null,
+            'flags' => $flags,
+            'notes' => $visit->visit_in_notes ?? $visit->visit_notes,
+            'photo_url' => $visit->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($visit->visit_in_photo_url) : null,
+            'reference_photo_url' => $visit->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($visit->user->reference_photo_url) : null,
+            'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === []
+                && $visit->visit_status !== VisitStatus::IN_PROGRESS,
+            'review_locked' => $visit->visit_status === VisitStatus::IN_PROGRESS,
+            'visit_status' => $visit->visit_status->value,
+            'default_out_time' => null,
+            'dinas_info' => null,
+            'is_collective_leave_date' => $collective,
+            'shared_device_peers' => $sharedDevicePeers($flags, $visit->visit_in_device_id, $date, $visit->user_id),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, string>  $queueDates
+     */
+    private function sharedDevicePeersResolver(Collection $queueDates): \Closure
+    {
+        // Peers per pending date: 2 queries per date instead of 2 per review item.
+        $sharedPeerLookup = [];
+        $addPeer = function (string $date, ?string $device, int $userId, string $nik, string $name, ?string $time) use (&$sharedPeerLookup): void {
+            if ($device === null || $device === '') {
+                return;
+            }
+
+            $sharedPeerLookup["{$date}|{$device}"][] = ['user_id' => $userId, 'nik' => $nik, 'name' => $name, 'time' => $time];
+        };
+
+        if ($queueDates->isNotEmpty()) {
+            $peerFrom = $queueDates->min().' 00:00:00';
+            $peerTo = $queueDates->max().' 23:59:59';
+
+            foreach (AttendanceLog::query()
+                ->with(['user:id,nik,name', 'location:id,timezone'])
+                ->whereBetween('work_date', [$peerFrom, $peerTo])
+                ->where(fn ($q) => $q->whereNotNull('clock_in_device_id')->orWhereNotNull('clock_out_device_id'))
+                ->get() as $peer) {
+                $peerDate = $peer->work_date->toDateString();
+                if (! $queueDates->contains($peerDate)) {
+                    continue;
+                }
+
+                $addPeer($peerDate, $peer->clock_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_in_at?->setTimezone($peer->location->timezone)->format('H:i'));
+                $addPeer($peerDate, $peer->clock_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->clock_out_at?->setTimezone($peer->location->timezone)->format('H:i'));
+            }
+
+            foreach (SalesVisit::query()
+                ->with(['user:id,nik,name', 'outletLocation:id,timezone'])
+                ->whereBetween('visit_date', [$peerFrom, $peerTo])
+                ->where(fn ($q) => $q->whereNotNull('visit_in_device_id')->orWhereNotNull('visit_out_device_id'))
+                ->get() as $peer) {
+                $peerDate = $peer->visit_date->toDateString();
+                if (! $queueDates->contains($peerDate)) {
+                    continue;
+                }
+
+                $addPeer($peerDate, $peer->visit_in_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_in_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
+                $addPeer($peerDate, $peer->visit_out_device_id, $peer->user_id, $peer->user->nik, $peer->user->name, $peer->visit_out_at?->setTimezone($peer->outletLocation->timezone)->format('H:i'));
+            }
+        }
+
+        return function (array $flags, ?string $deviceId, string $date, int $excludeUserId) use ($sharedPeerLookup): array {
+            if (! in_array('SHARED_DEVICE', $flags, true) || $deviceId === null || $deviceId === '') {
+                return [];
+            }
+
+            return array_values(array_map(
+                fn (array $peer): array => ['nik' => $peer['nik'], 'name' => $peer['name'], 'time' => $peer['time']],
+                array_filter(
+                    $sharedPeerLookup["{$date}|{$deviceId}"] ?? [],
+                    fn (array $peer): bool => $peer['user_id'] !== $excludeUserId,
+                ),
+            ));
+        };
+    }
 }
