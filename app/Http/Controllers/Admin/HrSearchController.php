@@ -38,7 +38,8 @@ class HrSearchController extends Controller
             ]);
         }
 
-        $like = '%'.$term.'%';
+        $escapedTerm = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+        $like = '%'.$escapedTerm.'%';
 
         $users = User::query()
             ->where(function ($query) use ($like): void {

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -123,15 +124,19 @@ class TokenGuardService
     {
         $key = $this->cacheKey($prefix, $userId, $token);
 
-        /** @var array{user_id: int, issued_at: int}|null $payload */
-        $payload = Cache::lock("lock:{$key}", 5)->block(5, static function () use ($key): mixed {
-            $value = Cache::get($key);
-            if ($value !== null) {
-                Cache::forget($key);
-            }
+        try {
+            /** @var array{user_id: int, issued_at: int}|null $payload */
+            $payload = Cache::lock("lock:{$key}", 5)->block(5, static function () use ($key): mixed {
+                $value = Cache::get($key);
+                if ($value !== null) {
+                    Cache::forget($key);
+                }
 
-            return $value;
-        });
+                return $value;
+            });
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages([$field => [$errorMessage]]);
+        }
         if ($payload === null || (int) $payload['user_id'] !== $userId) {
             throw ValidationException::withMessages([$field => [$errorMessage]]);
         }

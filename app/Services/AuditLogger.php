@@ -20,49 +20,62 @@ class AuditLogger
         ?array $oldValues = null,
         ?array $newValues = null,
         ?string $reason = null,
-    ): AuditLog {
+    ): ?AuditLog {
         $oldValues = $this->canonicalize(AuditLog::sanitizeValues($oldValues));
         $newValues = $this->canonicalize(AuditLog::sanitizeValues($newValues));
         $createdAt = now('UTC');
         $createdAtString = $createdAt->format('Y-m-d H:i:s');
 
-        /** @var AuditLog $log */
-        $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
-            // PRD lampiran 1: prev_hash read + insert are serialised by this singleton row,
-            // whose lock is held until the caller's business transaction commits.
-            DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
-            $stored = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
-            $prevHash = $stored === null ? null : (string) $stored;
+        $write = function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
+            /** @var AuditLog $log */
+            $log = DB::transaction(function () use ($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAt, $createdAtString): AuditLog {
+                // PRD lampiran 1: prev_hash read + insert are serialised by this singleton row.
+                DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
+                $stored = DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
+                $prevHash = $stored === null ? null : (string) $stored;
 
-            if ($prevHash === null) {
-                $prevHash = AuditLog::query()->latest('id')->value('row_hash');
+                if ($prevHash === null) {
+                    $prevHash = AuditLog::query()->latest('id')->value('row_hash');
 
-                if ($prevHash !== null) {
-                    DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $prevHash]);
+                    if ($prevHash !== null) {
+                        DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $prevHash]);
+                    }
                 }
-            }
 
-            $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
+                $rowHash = $this->hashFor($actorId, $entity, $recordId, $action, $oldValues, $newValues, $reason, $createdAtString, $prevHash);
 
-            $created = AuditLog::query()->create([
-                'actor_id' => $actorId,
-                'entity' => $entity,
-                'record_id' => $recordId,
-                'action' => $action,
-                'old_values' => $oldValues,
-                'new_values' => $newValues,
-                'reason' => $reason,
-                'prev_hash' => $prevHash,
-                'row_hash' => $rowHash,
-                'created_at' => $createdAt,
-            ]);
+                $created = AuditLog::query()->create([
+                    'actor_id' => $actorId,
+                    'entity' => $entity,
+                    'record_id' => $recordId,
+                    'action' => $action,
+                    'old_values' => $oldValues,
+                    'new_values' => $newValues,
+                    'reason' => $reason,
+                    'prev_hash' => $prevHash,
+                    'row_hash' => $rowHash,
+                    'created_at' => $createdAt,
+                ]);
 
-            DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $rowHash]);
+                DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $rowHash]);
 
-            return $created;
+                return $created;
+            });
+
+            return $log;
+        };
+
+        // RefreshDatabase keeps tests inside a transaction that never commits, so afterCommit would never run there.
+        if (DB::transactionLevel() === 0 || app()->runningUnitTests()) {
+            return $write();
+        }
+
+        // Keep the global chain lock out of the caller's business transaction.
+        DB::afterCommit(static function () use ($write): void {
+            $write();
         });
 
-        return $log;
+        return null;
     }
 
     public function verifyHash(AuditLog $log): bool

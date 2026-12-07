@@ -321,9 +321,9 @@ class HrDashboardController extends Controller
                 'attendance_status' => $status,
                 'verification_status' => $activeLog?->clock_in_status->value ?? ($lastRejectedLog?->clock_in_status->value ?? '-'),
                 'flags' => array_values(array_unique([
-                    ...($activeLog?->clock_in_anomaly_flags ?? []),
-                    ...($activeLog?->clock_out_anomaly_flags ?? []),
-                    ...($lastRejectedLog?->clock_in_anomaly_flags ?? []),
+                    ...($activeLog === null ? [] : ($activeLog->clock_in_anomaly_flags ?? [])),
+                    ...($activeLog === null ? [] : ($activeLog->clock_out_anomaly_flags ?? [])),
+                    ...($lastRejectedLog === null ? [] : ($lastRejectedLog->clock_in_anomaly_flags ?? [])),
                 ])),
                 'source' => $activeLog?->source->value ?? '-',
                 'manual_actor' => $activeLog?->source === AttendanceSource::MANUAL_HR

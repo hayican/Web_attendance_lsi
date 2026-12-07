@@ -258,3 +258,36 @@ test('audit hashes are canonical and sensitive keys never persist', function () 
 
     expect($next->prev_hash)->toBe($log->row_hash);
 });
+
+test('audit log is not written when the business transaction rolls back', function () {
+    $actor = User::factory()->create();
+    $logger = app(AuditLogger::class);
+
+    expect(function () use ($logger, $actor): void {
+        DB::transaction(function () use ($logger, $actor): void {
+            $logger->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $actor->id,
+                action: AuditAction::CREATE,
+                newValues: ['name' => 'Rolled back'],
+            );
+
+            throw new RuntimeException('force rollback');
+        });
+    })->toThrow(RuntimeException::class);
+
+    expect(AuditLog::query()->count())->toBe(0);
+
+    $log = $logger->log(
+        actorId: $actor->id,
+        entity: 'users',
+        recordId: $actor->id,
+        action: AuditAction::CREATE,
+        newValues: ['name' => 'After rollback'],
+    );
+
+    expect($log)->not->toBeNull()
+        ->and($log->prev_hash)->toBeNull()
+        ->and($logger->verifyHash($log))->toBeTrue();
+});

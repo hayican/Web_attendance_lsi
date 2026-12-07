@@ -5,8 +5,12 @@ use App\Http\Middleware\EnsureDeviceCookie;
 use App\Models\User;
 use App\Services\ImageEvidenceService;
 use App\Services\TokenGuardService;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -242,4 +246,24 @@ test('evidence PDF is served as a non-cacheable attachment', function () {
         ->and($cacheControl)->toContain('max-age=0')
         ->and($disposition)->toContain('attachment')
         ->and($disposition)->toContain("filename*=utf-8''");
+});
+
+test('cache lock timeout during token consume becomes a 422 validation error', function () {
+    $user = User::factory()->create();
+
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->once()->andReturn($lock);
+
+    Route::post('/__test/consume-gps-token', function (Request $request) {
+        app(TokenGuardService::class)->consumeGpsSessionToken(
+            (string) $request->input('token'),
+            (int) $request->input('user_id'),
+        );
+
+        return response()->noContent();
+    });
+
+    $this->postJson('/__test/consume-gps-token', ['token' => 'missing', 'user_id' => $user->id])
+        ->assertUnprocessable();
 });
