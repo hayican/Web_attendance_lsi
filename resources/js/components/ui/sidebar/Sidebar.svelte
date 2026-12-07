@@ -45,18 +45,20 @@
                 transition:fade={{ duration: 200 }}
             ></button>
             <div
-                data-sidebar="sidebar"
                 data-slot="sidebar"
                 data-mobile="true"
                 class={cn(
-                    'fixed inset-y-0 bg-sidebar text-sidebar-foreground h-svh w-(--sidebar-width) p-0',
-                    side === 'left' ? 'left-0 border-r' : 'right-0 border-l',
+                    'fixed inset-y-0 h-svh w-(--sidebar-width) p-0',
+                    side === 'left' ? 'left-0' : 'right-0',
                     className,
                 )}
                 style={`--sidebar-width: ${SIDEBAR_WIDTH_MOBILE};`}
                 transition:fly={{ x: side === 'left' ? -320 : 320, duration: 300, opacity: 1, easing: cubicOut }}
             >
-                <div class="flex h-full w-full flex-col">
+                <div
+                    data-sidebar="sidebar"
+                    class="bg-sidebar text-sidebar-foreground flex h-full w-full flex-col shadow-xl"
+                >
                     {@render children?.()}
                 </div>
             </div>
