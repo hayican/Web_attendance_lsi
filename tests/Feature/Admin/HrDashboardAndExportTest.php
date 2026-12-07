@@ -2561,3 +2561,115 @@ test('correction guards block inactive rows and rejected clock-in independently 
 
     CarbonImmutable::setTestNow();
 });
+
+test('recap detail returns the attendance queue item for an office user', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'nik' => 'RCP01',
+        'role' => UserRole::EMPLOYEE_OFFICE,
+        'office_location_id' => $office->id,
+    ]);
+
+    $log = AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_lat' => -7.25,
+        'clock_in_lng' => 112.75,
+        'clock_in_accuracy_m' => 12,
+        'clock_in_notes' => 'Catatan uji',
+        'clock_in_anomaly_flags' => ['OUT_OF_RADIUS'],
+        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->getJson("/admin/recap/detail?user_id={$employee->id}&date=2026-11-23")
+        ->assertOk()
+        ->assertJsonPath('found', true)
+        ->assertJsonPath('item.kind', 'attendance')
+        ->assertJsonPath('item.phase', 'clock_in')
+        ->assertJsonPath('item.id', $log->id)
+        ->assertJsonPath('item.user_id', $employee->id)
+        ->assertJsonPath('item.date', '2026-11-23')
+        ->assertJsonPath('item.flags', ['OUT_OF_RADIUS'])
+        ->assertJsonPath('item.notes', 'Catatan uji');
+
+    expect(array_keys($response->json('item')))->toEqualCanonicalizing([
+        'kind', 'id', 'phase', 'user_id', 'nik', 'name', 'date', 'location_name',
+        'target_lat', 'target_lng', 'radius_m', 'user_lat', 'user_lng', 'accuracy_m',
+        'flags', 'notes', 'photo_url', 'reference_photo_url', 'bulk_eligible',
+        'review_locked', 'default_out_time', 'retry_deadline', 'retry_remaining_minutes',
+        'dinas_info', 'is_collective_leave_date', 'shared_device_peers',
+    ]);
+});
+
+test('recap detail returns the visit queue item for a sales user', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create([
+        'nik' => 'RCP02',
+        'role' => UserRole::EMPLOYEE_SALES,
+        'office_location_id' => $office->id,
+    ]);
+
+    $visit = SalesVisit::query()->create([
+        'user_id' => $sales->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-11-23',
+        'visit_in_at' => CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_in_lat' => -7.25,
+        'visit_in_lng' => 112.75,
+        'visit_in_accuracy_m' => 10,
+        'visit_in_notes' => 'Catatan visit',
+        'visit_status' => VisitStatus::COMPLETED,
+        'verification_status' => VerificationStatus::PENDING_REVIEW,
+        'anomaly_flags' => ['UNVERIFIED_OUTLET'],
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->getJson("/admin/recap/detail?user_id={$sales->id}&date=2026-11-23")
+        ->assertOk()
+        ->assertJsonPath('found', true)
+        ->assertJsonPath('item.kind', 'visit')
+        ->assertJsonPath('item.phase', 'visit')
+        ->assertJsonPath('item.id', $visit->id)
+        ->assertJsonPath('item.visit_status', VisitStatus::COMPLETED->value)
+        ->assertJsonPath('item.flags', ['UNVERIFIED_OUTLET'])
+        ->assertJsonPath('item.notes', 'Catatan visit');
+
+    expect(array_keys($response->json('item')))->toEqualCanonicalizing([
+        'kind', 'id', 'phase', 'user_id', 'nik', 'name', 'date', 'location_name',
+        'target_lat', 'target_lng', 'radius_m', 'user_lat', 'user_lng', 'accuracy_m',
+        'flags', 'notes', 'photo_url', 'reference_photo_url', 'bulk_eligible',
+        'review_locked', 'visit_status', 'default_out_time', 'dinas_info',
+        'is_collective_leave_date', 'shared_device_peers',
+    ]);
+});
+
+test('recap detail returns not found when the user has no attendance or visit', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr)
+        ->getJson("/admin/recap/detail?user_id={$employee->id}&date=2026-11-23")
+        ->assertOk()
+        ->assertJsonPath('found', false)
+        ->assertJsonPath('item', null);
+});
+
+test('recap detail is forbidden for non-HR users', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+
+    $this->actingAs($employee)
+        ->getJson("/admin/recap/detail?user_id={$employee->id}&date=2026-11-23")
+        ->assertForbidden();
+});
