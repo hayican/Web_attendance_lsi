@@ -524,8 +524,7 @@ class OfficeAttendanceController extends Controller
                     'clock_in_anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-                $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], (string) $validated['camera_token'], $user->id);
 
                 return $created;
             });
@@ -800,8 +799,7 @@ class OfficeAttendanceController extends Controller
                     'clock_out_anomaly_flags' => $allFlags !== [] ? $allFlags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-                $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], (string) $validated['camera_token'], $user->id);
 
                 return $lockedLog->fresh();
             });

@@ -1601,7 +1601,13 @@ test('CsvSanitizer preserves negative coordinates and dash while neutralizing fo
         ->and($sanitizer->sanitizeCell('=SUM(A1)'))->toBe("'=SUM(A1)")
         ->and($sanitizer->sanitizeCell('-cmd'))->toBe("'-cmd")
         ->and($sanitizer->sanitizeCell("\t=SUM(A1)"))->toBe("'=SUM(A1)")
-        ->and($sanitizer->sanitizeCell("\r-1"))->toBe("'-1");
+        ->and($sanitizer->sanitizeCell("\r-1"))->toBe("'-1")
+        ->and($sanitizer->sanitizeCell('|cmd'))->toBe("'|cmd")
+        ->and($sanitizer->sanitizeCell("\tplain"))->toBe("'plain")
+        ->and($sanitizer->hasFormulaPrefix('|cmd'))->toBeTrue()
+        ->and($sanitizer->hasFormulaPrefix("\ncmd"))->toBeTrue()
+        ->and($sanitizer->hasFormulaPrefix('-6.2088000,106.8456000'))->toBeFalse()
+        ->and($sanitizer->hasFormulaPrefix('-cmd'))->toBeTrue();
 });
 
 test('officeAttendance export falls back to defaultShiftPattern when UserShiftSchedule row is missing', function () {

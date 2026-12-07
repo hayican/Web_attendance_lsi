@@ -10,18 +10,18 @@ class CsvSanitizer
             return '';
         }
 
-        $hasLeadingControl = $value !== '' && in_array($value[0], ["\t", "\r", "\n"], true);
+        $hasLeadingControl = $value !== '' && in_array($value[0], ["\t", "\r", "\n", '|'], true);
 
         $trimmed = trim($value);
         if ($trimmed === '') {
             return '';
         }
 
-        if (! $hasLeadingControl && ($trimmed === '-' || preg_match('/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)?$/', $trimmed) === 1)) {
+        if (! $hasLeadingControl && $this->isPlainNumber($trimmed)) {
             return $trimmed;
         }
 
-        if ($hasLeadingControl || in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
+        if ($hasLeadingControl || in_array($trimmed[0], ['=', '+', '-', '@', '|'], true)) {
             return "'".$trimmed;
         }
 
@@ -30,8 +30,24 @@ class CsvSanitizer
 
     public function hasFormulaPrefix(string $value): bool
     {
-        $trimmed = ltrim($value);
+        if ($value === '') {
+            return false;
+        }
 
-        return $trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true);
+        if (in_array($value[0], ["\t", "\r", "\n", '|'], true)) {
+            return true;
+        }
+
+        $trimmed = ltrim($value);
+        if ($trimmed === '' || $this->isPlainNumber($trimmed)) {
+            return false;
+        }
+
+        return in_array($trimmed[0], ['=', '+', '-', '@', '|'], true);
+    }
+
+    private function isPlainNumber(string $value): bool
+    {
+        return $value === '-' || preg_match('/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)?$/', $value) === 1;
     }
 }

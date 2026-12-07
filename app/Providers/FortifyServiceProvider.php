@@ -16,6 +16,7 @@ use Laravel\Fortify\Fortify;
 
 class FortifyServiceProvider extends ServiceProvider
 {
+    private const string DUMMY_HASH = '$2y$12$qRXxsBdchDmzZeRhqCXwQOlbGUbrvvgXPCGtq757uhUv/nS06vr3m';
     /**
      * Register any application services.
      */
@@ -71,9 +72,15 @@ class FortifyServiceProvider extends ServiceProvider
                 ]);
             }
 
-            if ($user === null || ! $user->is_active || ! Hash::check($password,
-                $user->password)) {
+            if ($user === null || ! $user->is_active) {
+                Hash::check($password, self::DUMMY_HASH);
                 $throttle->recordFailure($login, $ip, $user?->id);
+
+                return null;
+            }
+
+            if (! Hash::check($password, $user->password)) {
+                $throttle->recordFailure($login, $ip, $user->id);
 
                 return null;
             }
