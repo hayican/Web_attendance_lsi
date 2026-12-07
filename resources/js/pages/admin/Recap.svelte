@@ -11,6 +11,12 @@
 
 <script lang="ts">
     import { Link, router } from '@inertiajs/svelte';
+    import { onDestroy } from 'svelte';
+    import AttendanceDetailModal, {
+        fetchRecapDetail,
+        verificationLabel,
+        type AttendanceDetailItem,
+    } from '@/components/admin/AttendanceDetailModal.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import { Input } from '@/components/ui/input';
 
@@ -71,17 +77,6 @@
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap';
 
-    const verificationLabels: Record<string, string> = {
-        AUTO_APPROVED: 'Otomatis disetujui',
-        APPROVED: 'Disetujui',
-        PENDING_REVIEW: 'Perlu dicek',
-        REJECTED: 'Ditolak',
-    };
-
-    function verificationLabel(status: string): string {
-        return verificationLabels[status] ?? status;
-    }
-
     function statusBadgeClass(status: string): string {
         if (
             status === 'Hadir' ||
@@ -115,6 +110,63 @@
             router.get('/admin/rekap-harian', { date: filterDate });
         }
     }
+
+    let detailItem = $state<AttendanceDetailItem | null>(null);
+    let detailLoading = $state(false);
+    let detailNotFound = $state<string | null>(null);
+    let detailError = $state<string | null>(null);
+    let detailSubject = $state<string | null>(null);
+    let detailController: AbortController | null = null;
+
+    function closeDetailModal() {
+        detailController?.abort();
+        detailController = null;
+        detailLoading = false;
+        detailItem = null;
+        detailNotFound = null;
+        detailError = null;
+        detailSubject = null;
+    }
+
+    async function openRecapDetail(row: RecapRow) {
+        detailController?.abort();
+        const controller = new AbortController();
+        detailController = controller;
+
+        detailItem = null;
+        detailNotFound = null;
+        detailError = null;
+        detailSubject = `${row.nik} — ${row.name} (${selectedDate})`;
+        detailLoading = true;
+
+        try {
+            const result = await fetchRecapDetail(
+                row.user_id,
+                selectedDate,
+                controller.signal,
+            );
+            if (controller.signal.aborted) return;
+
+            if (result.status === 'found') {
+                detailItem = result.item;
+            } else if (result.status === 'not_found') {
+                detailNotFound = result.message;
+            } else {
+                detailError = result.message;
+            }
+        } catch (err) {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            detailError = 'Gagal memuat detail absensi.';
+        } finally {
+            if (detailController === controller) {
+                detailLoading = false;
+            }
+        }
+    }
+
+    onDestroy(() => {
+        detailController?.abort();
+    });
 </script>
 
 <AppHead title="Rekap Harian" />
@@ -271,8 +323,18 @@
                 </thead>
                 <tbody class="divide-y divide-border text-[13px] text-foreground">
                     {#each filteredRecap as row (row.user_id)}
-                        <tr class="hover:bg-background/60">
-                            <td class="sticky left-0 bg-card px-3 py-2.5 whitespace-nowrap">
+                        <tr
+                            class="group cursor-pointer transition-colors hover:bg-muted"
+                            tabindex="0"
+                            onclick={() => openRecapDetail(row)}
+                            onkeydown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    void openRecapDetail(row);
+                                }
+                            }}
+                        >
+                            <td class="sticky left-0 bg-card px-3 py-2.5 whitespace-nowrap transition-colors group-hover:bg-muted">
                                 <span class="text-xs tabular-nums text-muted-foreground">
                                     {row.nik}
                                 </span>
@@ -323,3 +385,13 @@
         {/if}
     </section>
 </div>
+
+<AttendanceDetailModal
+    item={detailItem}
+    readonly={true}
+    loading={detailLoading}
+    notFoundMessage={detailNotFound}
+    errorMessage={detailError}
+    subjectLabel={detailSubject}
+    onClose={closeDetailModal}
+/>

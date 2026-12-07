@@ -11,6 +11,7 @@
 
 <script lang="ts">
     import { Link, page, router } from '@inertiajs/svelte';
+    import { onDestroy } from 'svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import Calendar from '@lucide/svelte/icons/calendar';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
@@ -21,9 +22,15 @@
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import Store from '@lucide/svelte/icons/store';
-    import X from '@lucide/svelte/icons/x';
+    import AttendanceDetailModal, {
+        fetchRecapDetail,
+        flagBadgeClass,
+        flagLabel,
+        phaseLabel,
+        verificationLabel,
+        type AttendanceDetailItem,
+    } from '@/components/admin/AttendanceDetailModal.svelte';
     import AppHead from '@/components/AppHead.svelte';
-    import VerificationMap from '@/components/VerificationMap.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken, requestFreshGps, type FreshGpsResult } from '@/lib/gpsClient';
@@ -194,6 +201,63 @@
     let feedback = $state<string | null>(null);
     let busy = $state(false);
 
+    let detailItem = $state<AttendanceDetailItem | null>(null);
+    let detailLoading = $state(false);
+    let detailNotFound = $state<string | null>(null);
+    let detailError = $state<string | null>(null);
+    let detailSubject = $state<string | null>(null);
+    let detailController: AbortController | null = null;
+
+    function closeDetailModal() {
+        detailController?.abort();
+        detailController = null;
+        detailLoading = false;
+        detailItem = null;
+        detailNotFound = null;
+        detailError = null;
+        detailSubject = null;
+    }
+
+    async function openRecapDetail(row: RecapRow) {
+        detailController?.abort();
+        const controller = new AbortController();
+        detailController = controller;
+
+        detailItem = null;
+        detailNotFound = null;
+        detailError = null;
+        detailSubject = `${row.nik} — ${row.name} (${selectedDate})`;
+        detailLoading = true;
+
+        try {
+            const result = await fetchRecapDetail(
+                row.user_id,
+                selectedDate,
+                controller.signal,
+            );
+            if (controller.signal.aborted) return;
+
+            if (result.status === 'found') {
+                detailItem = result.item;
+            } else if (result.status === 'not_found') {
+                detailNotFound = result.message;
+            } else {
+                detailError = result.message;
+            }
+        } catch (err) {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            detailError = 'Gagal memuat detail absensi.';
+        } finally {
+            if (detailController === controller) {
+                detailLoading = false;
+            }
+        }
+    }
+
+    onDestroy(() => {
+        detailController?.abort();
+    });
+
     async function refreshAdminGps() {
         gpsLoading = true;
         try {
@@ -285,57 +349,11 @@
         return `${badgeBase} text-muted-foreground bg-muted border-border`;
     }
 
-    function flagBadgeClass(flag: string): string {
-        const critical = [
-            'SHARED_DEVICE',
-            'IMPOSSIBLE_TRAVEL',
-            'REPEATED_COORDS',
-            'CONSTANT_ACCURACY',
-            'STALE_TIMESTAMP',
-        ];
-        if (critical.includes(flag)) {
-            return `${badgeBase} text-rose-800 bg-rose-50 border-rose-300 dark:text-rose-300 dark:bg-rose-950/50 dark:border-rose-800/60`;
-        }
-        return `${badgeBase} text-amber-800 bg-amber-50 border-amber-300 dark:text-amber-300 dark:bg-amber-950/50 dark:border-amber-800/60`;
-    }
-
-    const flagLabels: Record<string, string> = {
-        OUT_OF_RADIUS: 'Di luar radius',
-        UNCERTAIN_ACCURACY: 'Akurasi GPS meragukan',
-        LOW_ACCURACY: 'Sinyal GPS lemah',
-        SHARED_DEVICE: 'Perangkat dipakai bersama',
-        IMPOSSIBLE_TRAVEL: 'Perpindahan lokasi terlalu cepat',
-        REPEATED_COORDS: 'Titik GPS berulang',
-        CONSTANT_ACCURACY: 'Akurasi GPS selalu sama',
-        STALE_TIMESTAMP: 'Data GPS kedaluwarsa',
-        EARLY_LEAVE: 'Pulang lebih awal',
-        LATE_PERMISSION: 'Izin masuk siang',
-        MISSED_CLOCK_OUT: 'Belum Clock-Out',
-        MISSED_VISIT_OUT: 'Belum Visit Out',
-        OFFSITE_DUTY: 'Dinas luar',
-        OFF_DAY_ATTENDANCE: 'Hadir di hari libur',
-        UNVERIFIED_OUTLET: 'Toko baru belum diverifikasi',
-        SHORT_DURATION: 'Kunjungan terlalu singkat',
-    };
-
-    const verificationLabels: Record<string, string> = {
-        AUTO_APPROVED: 'Otomatis disetujui',
-        APPROVED: 'Disetujui',
-        PENDING_REVIEW: 'Perlu dicek',
-        REJECTED: 'Ditolak',
-    };
-
     const visitStatusLabels: Record<string, string> = {
         IN_PROGRESS: 'Sedang berkunjung',
         COMPLETED: 'Selesai',
         AUTO_CLOSED: 'Ditutup otomatis',
         CANCELLED: 'Dibatalkan',
-    };
-
-    const phaseLabels: Record<string, string> = {
-        clock_in: 'Masuk',
-        clock_out: 'Pulang',
-        visit: 'Kunjungan',
     };
 
     const holidayTypeLabels: Record<string, string> = {
@@ -344,20 +362,8 @@
         COLLECTIVE_LEAVE: 'Cuti Bersama',
     };
 
-    function flagLabel(flag: string): string {
-        return flagLabels[flag] ?? flag;
-    }
-
-    function verificationLabel(status: string): string {
-        return verificationLabels[status] ?? status;
-    }
-
     function visitStatusLabel(status: string): string {
         return visitStatusLabels[status] ?? status;
-    }
-
-    function phaseLabel(phase: string): string {
-        return phaseLabels[phase] ?? phase;
     }
 
     function holidayTypeLabel(type: string): string {
@@ -380,7 +386,7 @@
         manualOutTime = item.default_out_time ?? '';
     }
 
-    async function reviewOne(item: QueueItem, decision: 'APPROVED' | 'REJECTED') {
+    async function reviewOne(item: AttendanceDetailItem, decision: 'APPROVED' | 'REJECTED') {
         if (decision === 'REJECTED' && !rejectReason.trim()) {
             feedback = 'Alasan penolakan wajib diisi.';
             return;
@@ -405,14 +411,14 @@
             if (
                 decision === 'APPROVED' &&
                 manualOutTime &&
-                item.flags.includes('MISSED_CLOCK_OUT')
+                (item.flags ?? []).includes('MISSED_CLOCK_OUT')
             ) {
                 payload.clock_out_at = `${item.date} ${manualOutTime}:00`;
             }
             if (
                 decision === 'APPROVED' &&
                 manualOutTime &&
-                item.flags.includes('MISSED_VISIT_OUT')
+                (item.flags ?? []).includes('MISSED_VISIT_OUT')
             ) {
                 payload.visit_out_at = `${item.date} ${manualOutTime}:00`;
             }
@@ -1232,8 +1238,23 @@
                     </thead>
                     <tbody class="divide-y divide-border text-[13px] text-foreground">
                         {#each filteredRecap.slice(0, 15) as row (row.user_id)}
-                            <tr class="hover:bg-background/60">
-                                <td class="sticky left-0 bg-card px-3 py-2.5 whitespace-nowrap">
+                            <tr
+                                class="group cursor-pointer transition-colors hover:bg-muted"
+                                tabindex="0"
+                                onclick={() => openRecapDetail(row)}
+                                onkeydown={(e) => {
+                                    if (
+                                        (e.target as HTMLElement | null)?.closest('button, a')
+                                    ) {
+                                        return;
+                                    }
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        void openRecapDetail(row);
+                                    }
+                                }}
+                            >
+                                <td class="sticky left-0 bg-card px-3 py-2.5 whitespace-nowrap transition-colors group-hover:bg-muted">
                                     <span class="text-xs tabular-nums text-muted-foreground">
                                         {row.nik}
                                     </span>
@@ -1273,7 +1294,8 @@
                                                 size="sm"
                                                 variant="outline"
                                                 class="h-6 border-amber-300 px-2 text-[11px] text-amber-800 hover:bg-amber-50 dark:border-amber-800/60 dark:text-amber-300 dark:hover:bg-amber-950/50"
-                                                onclick={() => {
+                                                onclick={(e: MouseEvent) => {
+                                                    e.stopPropagation();
                                                     correctTarget = row;
                                                     correctReason = '';
                                                     correctClockIn = '';
@@ -1508,206 +1530,35 @@
             {/if}
         </div>
 
-<!-- Verification Review Modal (max-w-5xl, 2-column desktop) -->
-{#if activeReview}
-    {@const isSelfReview = activeReview.user_id === currentUserId}
-    {@const isMissed =
-        activeReview.flags.includes('MISSED_CLOCK_OUT') ||
-        activeReview.flags.includes('MISSED_VISIT_OUT')}
-    <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        role="dialog"
-        aria-modal="true"
-    >
-        <div class="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <div class="mb-3 flex items-center justify-between border-b border-border pb-2">
-                <div>
-                    <h3 class="text-sm font-semibold text-foreground">
-                        Verifikasi: <span class="font-mono tabular-nums">{activeReview.nik}</span>
-                        {activeReview.name}
-                    </h3>
-                    <p class="text-xs text-muted-foreground">
-                        {activeReview.location_name} ({activeReview.date})
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    aria-label="Tutup modal"
-                    onclick={() => {
-                        activeReview = null;
-                    }}
-                >
-                    <X class="size-4 text-muted-foreground" />
-                </button>
-            </div>
+<!-- Verification Review Modal (extracted to AttendanceDetailModal) -->
+<AttendanceDetailModal
+    item={activeReview}
+    readonly={false}
+    {currentUserId}
+    {busy}
+    bind:rejectReason
+    bind:manualOutTime
+    onApprove={(item) => {
+        void reviewOne(item, 'APPROVED');
+    }}
+    onReject={(item) => {
+        void reviewOne(item, 'REJECTED');
+    }}
+    onClose={() => {
+        activeReview = null;
+    }}
+/>
 
-            <div class="grid gap-4 md:grid-cols-2">
-                <!-- Left Panel: Side-by-side Photos & Metadata -->
-                <div class="space-y-3">
-                    <div class="grid grid-cols-2 gap-2">
-                        <div class="rounded-md border border-border bg-muted/40 p-1.5">
-                            <p class="mb-1 text-[11px] font-medium text-muted-foreground">
-                                Foto Referensi
-                            </p>
-                            {#if activeReview.reference_photo_url}
-                                <img
-                                    src={activeReview.reference_photo_url}
-                                    alt="Foto referensi"
-                                    class="h-44 w-full rounded object-cover"
-                                />
-                            {:else}
-                                <div class="flex h-44 items-center justify-center text-xs text-muted-foreground">
-                                    Belum ada foto profil
-                                </div>
-                            {/if}
-                        </div>
-                        <div class="rounded-md border border-border bg-muted/40 p-1.5">
-                            <p class="mb-1 text-[11px] font-medium text-muted-foreground">
-                                Foto Bukti ({phaseLabel(activeReview.phase)})
-                            </p>
-                            {#if activeReview.photo_url}
-                                <img
-                                    src={activeReview.photo_url}
-                                    alt="Foto bukti"
-                                    class="h-44 w-full rounded object-cover"
-                                />
-                            {:else}
-                                <div class="flex h-44 items-center justify-center text-xs text-muted-foreground">
-                                    Tanpa foto
-                                </div>
-                            {/if}
-                        </div>
-                    </div>
-
-                    <div class="rounded-md border border-border bg-muted/40 p-2.5 text-xs">
-                        <p class="font-mono tabular-nums text-foreground">
-                            Akurasi: {activeReview.accuracy_m ?? '-'}m | Radius: {activeReview.radius_m}m
-                        </p>
-                        <p class="mt-1 text-foreground">
-                            Catatan: {activeReview.notes ?? '-'}
-                        </p>
-                        <div class="mt-1.5 flex flex-wrap gap-1">
-                            {#each activeReview.flags as fl (fl)}
-                                <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
-                            {/each}
-                        </div>
-                    </div>
-
-                    {#if activeReview.is_collective_leave_date && activeReview.flags.includes('OFF_DAY_ATTENDANCE')}
-                        <div class="rounded-xl border border-primary/25 bg-background px-3 py-2.5 text-xs text-primary">
-                            Kehadiran Cuti Bersama: saldo cuti dikembalikan (+1 hari) atau bebas potong gaji.
-                        </div>
-                    {/if}
-
-                    {#if activeReview.dinas_info}
-                        <div class="rounded-xl border border-primary/25 bg-background p-3 text-xs text-foreground">
-                            <p class="font-medium text-primary">Info Dinas Luar ({verificationLabel(activeReview.dinas_info.status)})</p>
-                            <p class="mt-0.5 text-muted-foreground">Tujuan: {activeReview.dinas_info.destination_location}</p>
-                            <p class="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                                Jam mulai terjadwal: {activeReview.dinas_info.scheduled_start_time ?? '-'}
-                            </p>
-                        </div>
-                    {/if}
-
-                    {#if activeReview.shared_device_peers && activeReview.shared_device_peers.length > 0}
-                        <div class="rounded-md border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-900 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
-                            <p class="font-semibold">Akun lain di perangkat yang sama</p>
-                            <ul class="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[11px] tabular-nums">
-                                {#each activeReview.shared_device_peers as peer (`${peer.nik}-${peer.time ?? ''}`)}
-                                    <li>
-                                        {peer.nik} - {peer.name} ({peer.time ?? '-'})
-                                    </li>
-                                {/each}
-                            </ul>
-                        </div>
-                    {/if}
-
-                    {#if isMissed}
-                        <div>
-                            <label class="text-xs font-medium text-foreground">
-                                Jam Pulang / Selesai (opsional ubah default)
-                                <Input
-                                    type="time"
-                                    bind:value={manualOutTime}
-                                    class="mt-1 h-8 border-input font-mono text-xs"
-                                />
-                            </label>
-                        </div>
-                    {/if}
-
-                    <div>
-                        <label class="text-xs font-medium text-foreground">
-                            Alasan Penolakan (wajib jika ditolak)
-                            <textarea
-                                bind:value={rejectReason}
-                                rows="2"
-                                class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
-                                placeholder="Tulis alasan penolakan..."
-                            ></textarea>
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Right Panel: Leaflet Map -->
-                <div>
-                    {#key `${activeReview.kind}-${activeReview.id}-${activeReview.phase}-${activeReview.target_lat}-${activeReview.target_lng}-${activeReview.user_lat ?? 'null'}-${activeReview.user_lng ?? 'null'}`}
-                        <VerificationMap
-                            targetLat={activeReview.target_lat}
-                            targetLng={activeReview.target_lng}
-                            radiusM={activeReview.radius_m}
-                            userLat={activeReview.user_lat}
-                            userLng={activeReview.user_lng}
-                            accuracyM={activeReview.accuracy_m}
-                            label={activeReview.location_name}
-                        />
-                    {/key}
-                </div>
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                {#if isSelfReview}
-                    <span class="mr-auto text-xs text-red-700 dark:text-red-400">
-                        Dilarang menyetujui atau menolak absensi milik sendiri.
-                    </span>
-                {:else if activeReview.review_locked}
-                    <span class="mr-auto text-xs text-amber-700 dark:text-amber-400">
-                        {activeReview.kind === 'visit'
-                            ? 'Kunjungan masih berlangsung. Tunggu Visit Out sebelum diverifikasi.'
-                            : 'Menunggu persetujuan Dinas Luar sebelum absensi ini dapat diverifikasi.'}
-                    </span>
-                {/if}
-                <Button
-                    size="sm"
-                    disabled={busy || isSelfReview || activeReview.review_locked}
-                    class="h-8 bg-green-700 px-3 text-xs text-white hover:bg-green-800"
-                    onclick={() =>
-                        activeReview && reviewOne(activeReview, 'APPROVED')}
-                >
-                    Setujui
-                </Button>
-                <Button
-                    size="sm"
-                    disabled={busy || isSelfReview || activeReview.review_locked}
-                    class="h-8 bg-red-700 px-3 text-xs text-white hover:bg-red-800"
-                    onclick={() =>
-                        activeReview && reviewOne(activeReview, 'REJECTED')}
-                >
-                    Tolak
-                </Button>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-8 px-3 text-xs"
-                    onclick={() => {
-                        activeReview = null;
-                    }}
-                >
-                    Tutup
-                </Button>
-            </div>
-        </div>
-    </div>
-{/if}
+<!-- Recap Row Read-only Detail Modal -->
+<AttendanceDetailModal
+    item={detailItem}
+    readonly={true}
+    loading={detailLoading}
+    notFoundMessage={detailNotFound}
+    errorMessage={detailError}
+    subjectLabel={detailSubject}
+    onClose={closeDetailModal}
+/>
 
 <!-- Modal Koreksi Status REJECTED -> APPROVED -->
 {#if correctTarget}
