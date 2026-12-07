@@ -10,6 +10,7 @@
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import Table2 from '@lucide/svelte/icons/table-2';
+    import X from '@lucide/svelte/icons/x';
     import type { Snippet } from 'svelte';
     import AppLogoIcon from '@/components/AppLogoIcon.svelte';
     import { Sidebar, useSidebar } from '@/components/ui/sidebar';
@@ -58,9 +59,9 @@
 <Sidebar
     collapsible="icon"
     variant="sidebar"
-    class="bg-transparent [&_[data-sidebar=sidebar]]:overflow-visible [&_[data-sidebar=sidebar]]:rounded-r-[28px] [&_[data-sidebar=sidebar]]:bg-[#8B5A2B] dark:[&_[data-sidebar=sidebar]]:bg-sidebar"
+    class="bg-transparent [&_[data-sidebar=sidebar]]:overflow-x-hidden [&_[data-sidebar=sidebar]]:overflow-y-auto [&_[data-sidebar=sidebar]]:rounded-r-[28px] [&_[data-sidebar=sidebar]]:bg-[#8B5A2B] dark:[&_[data-sidebar=sidebar]]:bg-sidebar"
 >
-    <div class="flex h-full w-full text-white">
+    <div class="flex min-h-full w-full text-white">
         <!-- Left lighter cassava icon rail -->
         <div
             class="flex shrink-0 flex-col items-center bg-[#9E6B3B] dark:bg-[#6E4621] py-5 {isCollapsed
@@ -126,20 +127,32 @@
         <!-- Right deeper cassava label column with merged concave active tab -->
         {#if !isCollapsed}
             <div class="flex min-w-0 flex-1 flex-col py-5">
-                <Link
-                    href={toUrl(dashboard())}
-                    class="flex h-10 items-center px-4"
-                    onclick={() => setOpenMobile(false)}
-                >
-                    <div class="min-w-0 leading-tight">
-                        <p class="truncate text-sm font-semibold text-white">
-                            Ladang Lima
-                        </p>
-                        <p class="truncate text-[11px] text-white/70">
-                            HR Attendance
-                        </p>
-                    </div>
-                </Link>
+                <div class="flex h-10 items-center justify-between gap-2 px-4">
+                    <Link
+                        href={toUrl(dashboard())}
+                        class="flex min-w-0 flex-1 items-center"
+                        onclick={() => setOpenMobile(false)}
+                    >
+                        <div class="min-w-0 leading-tight">
+                            <p class="truncate text-sm font-semibold text-white">
+                                Ladang Lima
+                            </p>
+                            <p class="truncate text-[11px] text-white/70">
+                                HR Attendance
+                            </p>
+                        </div>
+                    </Link>
+                    {#if $isMobile}
+                        <button
+                            type="button"
+                            aria-label="Tutup menu"
+                            onclick={() => setOpenMobile(false)}
+                            class="-mr-1.5 flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                        >
+                            <X class="size-4" strokeWidth={1.75} />
+                        </button>
+                    {/if}
+                </div>
 
                 <nav
                     class="mt-5 flex flex-1 flex-col pl-2"
