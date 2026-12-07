@@ -533,8 +533,7 @@ class SalesVisitController extends Controller
                     'anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-                $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], (string) $validated['camera_token'], $user->id);
 
                 return $created;
             });
@@ -811,7 +810,7 @@ class SalesVisitController extends Controller
                     'anomaly_flags' => $outFlags !== [] ? $outFlags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], null, $user->id);
 
                 return $lockedVisit->fresh();
             });

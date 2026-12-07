@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -67,6 +68,29 @@ class TokenGuardService
     public function consumeCameraToken(string $token, int $userId): array
     {
         return $this->consumeToken('camera_token', $token, $userId, 'camera_token', 'Sesi kamera tidak valid atau sudah kedaluwarsa. Silakan buka ulang kamera.');
+    }
+
+    /**
+     * Consume tokens only after the caller's DB transaction commits, so a rollback keeps them usable.
+     */
+    public function consumeAfterCommit(string $gpsToken, ?string $cameraToken, int $userId): void
+    {
+        $consume = function () use ($gpsToken, $cameraToken, $userId): void {
+            $this->consumeGpsSessionToken($gpsToken, $userId);
+
+            if ($cameraToken !== null) {
+                $this->consumeCameraToken($cameraToken, $userId);
+            }
+        };
+
+        // RefreshDatabase never commits its wrapping transaction, so afterCommit would never run in tests.
+        if (app()->runningUnitTests()) {
+            $consume();
+
+            return;
+        }
+
+        DB::afterCommit($consume);
     }
 
     /**
