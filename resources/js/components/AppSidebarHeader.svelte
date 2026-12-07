@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte';
+    import { Link, page, router } from '@inertiajs/svelte';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import Clock from '@lucide/svelte/icons/clock';
@@ -12,7 +12,16 @@
     import Users from '@lucide/svelte/icons/users';
     import X from '@lucide/svelte/icons/x';
     import Breadcrumbs from '@/components/Breadcrumbs.svelte';
+    import {
+        Avatar,
+        AvatarFallback,
+        AvatarImage,
+    } from '@/components/ui/avatar';
     import { SidebarTrigger } from '@/components/ui/sidebar';
+    import { currentUrlState } from '@/lib/currentUrl.svelte';
+    import { getInitials } from '@/lib/initials';
+    import { toUrl } from '@/lib/utils';
+    import { edit as editProfile } from '@/routes/profile';
     import type { BreadcrumbItem } from '@/types';
 
     let {
@@ -20,6 +29,18 @@
     }: {
         breadcrumbs?: BreadcrumbItem[];
     } = $props();
+
+    const url = currentUrlState();
+    const profileHref = toUrl(editProfile());
+    const authUser = $derived(page.props.auth?.user);
+    const profilePhotoUrl = $derived(
+        (page.props.profilePhotoUrl as string | null | undefined) ??
+            authUser?.avatar ??
+            null,
+    );
+    const userName = $derived(authUser?.name ?? 'HR Admin');
+    const userInitials = $derived(getInitials(userName));
+    const onProfilePage = $derived(url.currentUrl.startsWith('/settings/'));
 
     type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
 
@@ -202,7 +223,7 @@
             id: 'menu-profil-saya',
             title: 'Profil Saya',
             section: 'Pribadi & Audit',
-            href: '/settings/profile',
+            href: profileHref,
             keywords: 'profil saya profile pengaturan akun nama email',
         },
         {
@@ -773,7 +794,7 @@
 <svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
 
 <header
-    class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background px-6 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-6"
+    class="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 sm:gap-3 md:px-6"
 >
     <div class="flex min-w-0 items-center gap-2">
         <SidebarTrigger class="-ml-1 shrink-0" />
@@ -784,7 +805,8 @@
         {/if}
     </div>
 
-    <div bind:this={containerEl} class="relative ml-auto w-full max-w-md min-w-0">
+    <div class="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-3">
+        <div bind:this={containerEl} class="relative w-full max-w-md min-w-0">
         <div
             class="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
         >
@@ -994,5 +1016,26 @@
                 </div>
             </div>
         {/if}
+        </div>
+
+        <Link
+            href={profileHref}
+            aria-label="Profil Saya"
+            aria-current={onProfilePage ? 'page' : undefined}
+            title={`Profil Saya — ${userName}`}
+            class="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border p-1 pr-1 text-xs font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pr-3 {onProfilePage
+                ? 'border-primary/50 bg-muted/60'
+                : 'border-border bg-card hover:border-primary/40 hover:bg-muted/60'}"
+        >
+            <Avatar class="size-7 shrink-0 border border-border/60">
+                {#if profilePhotoUrl}
+                    <AvatarImage src={profilePhotoUrl} alt={userName} />
+                {/if}
+                <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary">
+                    {userInitials}
+                </AvatarFallback>
+            </Avatar>
+            <span class="hidden max-w-36 truncate md:inline">{userName}</span>
+        </Link>
     </div>
 </header>

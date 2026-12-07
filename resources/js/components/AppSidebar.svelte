@@ -10,6 +10,7 @@
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import Table2 from '@lucide/svelte/icons/table-2';
+    import User from '@lucide/svelte/icons/user';
     import X from '@lucide/svelte/icons/x';
     import type { Snippet } from 'svelte';
     import AppLogoIcon from '@/components/AppLogoIcon.svelte';
@@ -17,12 +18,21 @@
     import { currentUrlState } from '@/lib/currentUrl.svelte';
     import { toUrl } from '@/lib/utils';
     import { dashboard } from '@/routes';
+    import { edit as editProfile } from '@/routes/profile';
 
     let { children }: { children?: Snippet } = $props();
 
     const url = currentUrlState();
     const { state: sidebarState, isMobile, setOpenMobile } = useSidebar();
     const isCollapsed = $derived($sidebarState === 'collapsed' && !$isMobile);
+    const profileHref = toUrl(editProfile());
+
+    function isItemActive(href: string): boolean {
+        return (
+            url.isCurrentUrl(href, url.currentUrl) ||
+            (href === profileHref && url.currentUrl.startsWith('/settings/'))
+        );
+    }
 
     const sections = [
         {
@@ -47,6 +57,7 @@
                 { title: 'Riwayat Absensi', href: '/attendance/history', icon: Clock },
                 { title: 'Pengajuan Saya', href: '/admin/pengajuan-saya', icon: ClipboardList },
                 { title: 'Riwayat Audit', href: '/admin/audit-logs', icon: History },
+                { title: 'Profil Saya', href: profileHref, icon: User },
             ],
         },
     ];
@@ -89,7 +100,7 @@
                             {/if}
                         </div>
                         {#each section.items as item (item.href)}
-                            {@const active = url.isCurrentUrl(item.href, url.currentUrl)}
+                            {@const active = isItemActive(item.href)}
                             <Link
                                 href={toUrl(item.href)}
                                 title={item.title}
