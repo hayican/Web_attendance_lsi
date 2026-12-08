@@ -60,7 +60,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('attendance/office/clock-out', [OfficeAttendanceController::class, 'clockOut'])->name('attendance.office.clock-out');
     });
 
-    Route::middleware('role:EMPLOYEE')->group(function () {
+    Route::middleware('role:EMPLOYEE,HR_ADMIN')->group(function () {
         Route::get('attendance/sales', [SalesVisitController::class, 'index'])->name('attendance.sales');
         Route::get('attendance/sales/outlets', [SalesVisitController::class, 'searchOutlets'])->name('attendance.sales.outlets');
         Route::post('attendance/sales/noo', [SalesVisitController::class, 'storeNoo'])->name('attendance.sales.noo');

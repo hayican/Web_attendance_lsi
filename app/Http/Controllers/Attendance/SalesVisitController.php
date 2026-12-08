@@ -9,6 +9,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityCategory;
+use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
@@ -364,6 +365,25 @@ class SalesVisitController extends Controller
         $visitDate = $nowUtc->setTimezone($homeOffice->timezone)->toDateString();
         $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $visitDate);
 
+        $activeAttendance = AttendanceLog::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', $visitDate)
+            ->where('is_active_attempt', 1)
+            ->first();
+
+        if ($activeAttendance === null
+            || ! in_array($activeAttendance->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::PENDING_REVIEW, VerificationStatus::APPROVED], true)) {
+            throw ValidationException::withMessages([
+                'visit' => ['Clock-In aktif hari ini wajib dilakukan sebelum Visit-In.'],
+            ]);
+        }
+
+        if ($activeAttendance->clock_out_at !== null || $activeAttendance->clock_out_status !== null) {
+            throw ValidationException::withMessages([
+                'visit' => ['Anda sudah Clock-Out hari ini; Visit-In tidak dapat dilakukan.'],
+            ]);
+        }
+
         if ($this->scheduleResolver->hasApprovedTimeOff($user->id, $visitDate)) {
             throw ValidationException::withMessages([
                 'visit' => ['Anda tidak dapat berkunjung karena sedang dalam status Cuti/Izin/Sakit yang telah disetujui hari ini.'],
@@ -392,23 +412,11 @@ class SalesVisitController extends Controller
             distanceM: $distanceM,
             accuracyM: $accuracyM,
             radiusM: $outlet->radius_m,
-            isEntryPhase: true,
+            isEntryPhase: false,
         );
-
-        if ($geoEval['blocked']) {
-            throw ValidationException::withMessages([
-                'location' => [$geoEval['block_message'] ?? 'Jarak terlalu jauh dari toko.'],
-            ]);
-        }
 
         $isUnverifiedOutlet = $outlet->status === LocationStatus::PENDING_VERIFICATION;
         $notes = trim((string) ($validated['notes'] ?? ''));
-
-        if (($geoEval['requires_notes'] || $isUnverifiedOutlet || ! $isEffectiveWorkDay) && mb_strlen($notes) < 10) {
-            throw ValidationException::withMessages([
-                'notes' => ['Alasan Visit In wajib diisi minimal 10 karakter untuk toko NOO, luar radius, akurasi GPS rendah, atau hari libur/OFF.'],
-            ]);
-        }
 
         $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
         $this->tokenGuard->validateCameraToken((string) $validated['camera_token'], $user->id);
@@ -529,7 +537,7 @@ class SalesVisitController extends Controller
                     'visit_in_notes' => $notes !== '' ? $notes : null,
                     'visit_in_idempotency_key' => $idempotencyKey,
                     'visit_status' => VisitStatus::IN_PROGRESS,
-                    'verification_status' => $needsReview ? VerificationStatus::PENDING_REVIEW : VerificationStatus::AUTO_APPROVED,
+                    'verification_status' => VerificationStatus::AUTO_APPROVED,
                     'anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
@@ -566,7 +574,10 @@ class SalesVisitController extends Controller
             return response()->json(['visit' => $visit, 'idempotent_replay' => true]);
         }
 
-        return response()->json(['visit' => $visit], 201);
+        return response()->json(['visit' => [...$visit->toArray(),
+            'is_within_radius' => $distanceM <= $outlet->radius_m,
+            'radius_label' => $distanceM <= $outlet->radius_m ? 'Di dalam radius' : 'Di luar radius',
+        ]], 201);
     }
 
     public function cancelVisitIn(Request $request, SalesVisit $visit): JsonResponse
@@ -788,9 +799,7 @@ class SalesVisitController extends Controller
                 }
 
                 $outFlags = array_values(array_unique($outFlags));
-                $verificationStatus = $outFlags !== []
-                    ? VerificationStatus::PENDING_REVIEW
-                    : VerificationStatus::AUTO_APPROVED;
+                $verificationStatus = VerificationStatus::AUTO_APPROVED;
 
                 $lockedVisit->update([
                     'visit_out_at' => $nowUtc,
@@ -833,7 +842,12 @@ class SalesVisitController extends Controller
             return response()->json(['visit' => $updatedVisit, 'idempotent_replay' => true]);
         }
 
-        return response()->json(['visit' => $updatedVisit]);
+        $radius = $updatedVisit->outlet_radius_m ?? $updatedVisit->outletLocation->radius_m;
+
+        return response()->json(['visit' => [...$updatedVisit->toArray(),
+            'is_within_radius' => $distanceM <= $radius,
+            'radius_label' => $distanceM <= $radius ? 'Di dalam radius' : 'Di luar radius',
+        ]]);
     }
 
     private function autoCloseStaleVisits(int $userId, string $todayBranch): void
@@ -852,7 +866,7 @@ class SalesVisitController extends Controller
 
             $stale->update([
                 'visit_status' => VisitStatus::AUTO_CLOSED,
-                'verification_status' => VerificationStatus::PENDING_REVIEW,
+                'verification_status' => VerificationStatus::AUTO_APPROVED,
                 'anomaly_flags' => $flags,
             ]);
         }

@@ -155,7 +155,7 @@ test('role middleware allows unified employees on attendance routes and blocks a
 
     $this->actingAs($hr)->get('/admin/dashboard')->assertOk();
     $this->actingAs($hr)->get('/attendance/office')->assertOk();
-    $this->actingAs($hr)->get('/attendance/sales')->assertForbidden();
+    $this->actingAs($hr)->get('/attendance/sales')->assertOk();
 });
 
 test('first-time login enforces password change before UU PDP consent and office access', function () {

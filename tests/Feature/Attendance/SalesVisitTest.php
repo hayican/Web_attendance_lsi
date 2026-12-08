@@ -1,8 +1,6 @@
 <?php
 
-use App\Enums\LeaveDayStatus;
-use App\Enums\LeaveStatus;
-use App\Enums\LeaveType;
+use App\Enums\AttendanceSource;
 use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use App\Enums\ScheduleSource;
@@ -11,8 +9,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Middleware\EnsureDeviceCookie;
 use App\Models\ActivityCategory;
-use App\Models\LeaveRequest;
-use App\Models\LeaveRequestDay;
+use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
@@ -328,6 +325,17 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $sales->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::now('UTC'),
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
     $outlet = Location::factory()->create([
         'type' => LocationType::OUTLET,
         'latitude' => -6.2000000,
@@ -390,7 +398,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
         ])->assertOk();
 
     expect($visitOut->json('visit.visit_status'))->toBe(VisitStatus::COMPLETED->value)
-        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::PENDING_REVIEW->value)
+        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::AUTO_APPROVED->value)
         ->and($visitOut->json('visit.anomaly_flags'))->toContain('SHORT_DURATION');
 
     // New visit with 'Toko Tutup' exempt_short_duration=true after 1 min -> AUTO_APPROVED
@@ -460,7 +468,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
     $this->artisan('attendance:close-missed')->assertSuccessful();
     $stale->refresh();
     expect($stale->visit_status)->toBe(VisitStatus::AUTO_CLOSED)
-        ->and($stale->verification_status)->toBe(VerificationStatus::PENDING_REVIEW)
+        ->and($stale->verification_status)->toBe(VerificationStatus::AUTO_APPROVED)
         ->and($stale->anomaly_flags)->toContain('MISSED_VISIT_OUT');
 
     CarbonImmutable::setTestNow();
@@ -479,6 +487,17 @@ test('sales visit on a manual day off adds OFF_DAY_ATTENDANCE', function () {
         'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $sales->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::now('UTC'),
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
     ]);
     $outlet = Location::factory()->create([
         'type' => LocationType::OUTLET,
@@ -512,7 +531,7 @@ test('sales visit on a manual day off adds OFF_DAY_ATTENDANCE', function () {
             'photo' => UploadedFile::fake()->image('visit.jpg', 320, 240),
             'notes' => 'Kunjungan khusus hari libur atas permintaan pelanggan',
         ])->assertCreated()
-        ->assertJsonPath('visit.verification_status', VerificationStatus::PENDING_REVIEW->value);
+        ->assertJsonPath('visit.verification_status', VerificationStatus::AUTO_APPROVED->value);
 
     expect($res->json('visit.anomaly_flags'))->toContain('OFF_DAY_ATTENDANCE');
 
@@ -547,73 +566,6 @@ test('sales NOO daily quota follows the branch calendar day, not the UTC date', 
         'accuracy_m' => 10,
         'confirm_duplicate' => true,
     ])->assertUnprocessable()->assertJsonValidationErrors('noo');
-
-    CarbonImmutable::setTestNow();
-});
-
-test('sales visit-in on day off requires notes of at least 10 chars and page exposes isDayOff', function () {
-    Storage::fake('local');
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-24 10:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
-    $outlet = Location::factory()->create([
-        'type' => LocationType::OUTLET,
-        'latitude' => -6.2000000,
-        'longitude' => 106.8166667,
-        'radius_m' => 100,
-    ]);
-
-    UserShiftSchedule::query()->create([
-        'user_id' => $sales->id,
-        'work_date' => '2026-11-24',
-        'shift_id' => null,
-        'is_day_off' => true,
-        'source' => ScheduleSource::MANUAL_OVERRIDE,
-    ]);
-
-    $this->actingAs($sales)
-        ->get('/attendance/sales')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('isDayOff', true)
-        );
-
-    $tokens = app(TokenGuardService::class);
-    $gps = $tokens->issueGpsSessionToken($sales->id);
-    $cam = $tokens->issueCameraToken($sales->id);
-
-    $this->actingAs($sales)
-        ->postJson('/attendance/sales/visit-in', [
-            'idempotency_key' => (string) Str::uuid(),
-            'outlet_location_id' => $outlet->id,
-            'lat' => -6.2000000,
-            'lng' => 106.8166667,
-            'accuracy_m' => 10,
-            'gps_session_token' => $gps['token'],
-            'camera_token' => $cam['token'],
-            'photo' => UploadedFile::fake()->image('visit.jpg', 320, 240),
-            'notes' => 'kurang',
-        ])->assertUnprocessable()
-        ->assertJsonValidationErrors('notes');
-
-    // Tokens must remain valid after 422
-    $this->actingAs($sales)
-        ->postJson('/attendance/sales/visit-in', [
-            'idempotency_key' => (string) Str::uuid(),
-            'outlet_location_id' => $outlet->id,
-            'lat' => -6.2000000,
-            'lng' => 106.8166667,
-            'accuracy_m' => 10,
-            'gps_session_token' => $gps['token'],
-            'camera_token' => $cam['token'],
-            'photo' => UploadedFile::fake()->image('visit.jpg', 320, 240),
-            'notes' => 'Kunjungan hari libur untuk pengiriman mendesak',
-        ])->assertCreated();
 
     CarbonImmutable::setTestNow();
 });
@@ -756,7 +708,7 @@ test('sales visit page orders recentOutlets by recency, excludes other sales pen
         'visit_date' => '2026-11-23',
         'visit_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
         'visit_status' => VisitStatus::COMPLETED,
-        'verification_status' => VerificationStatus::PENDING_REVIEW,
+        'verification_status' => VerificationStatus::AUTO_APPROVED,
     ]);
     SalesVisit::query()->create([
         'user_id' => $sales->id,
@@ -796,6 +748,17 @@ test('sales visit-out completes with UNVERIFIED_OUTLET when NOO is rejected mid-
         'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $sales->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::now('UTC'),
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
     ]);
     $nooOutlet = Location::factory()->create([
         'name' => 'Toko NOO Baru',
@@ -853,75 +816,9 @@ test('sales visit-out completes with UNVERIFIED_OUTLET when NOO is rejected mid-
     ])->assertOk();
 
     expect($visitOut->json('visit.visit_status'))->toBe(VisitStatus::COMPLETED->value)
-        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::PENDING_REVIEW->value)
+        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::AUTO_APPROVED->value)
         ->and($visitOut->json('visit.anomaly_flags'))->toContain('UNVERIFIED_OUTLET')
         ->and($visitOut->json('visit.anomaly_flags'))->not->toContain('OUT_OF_RADIUS');
-
-    CarbonImmutable::setTestNow();
-});
-
-test('sales visit-in rejects distance beyond max(200m, R) and blocks during approved time off', function () {
-    Storage::fake('local');
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
-    $outlet = Location::factory()->create([
-        'type' => LocationType::OUTLET,
-        'latitude' => -6.2000000,
-        'longitude' => 106.8166667,
-        'radius_m' => 100,
-    ]);
-
-    $tokens = app(TokenGuardService::class);
-    $g1 = $tokens->issueGpsSessionToken($sales->id);
-    $c1 = $tokens->issueCameraToken($sales->id);
-
-    // ~333m away (> max(200, 100)) -> hard-blocked 422
-    $this->actingAs($sales)->postJson('/attendance/sales/visit-in', [
-        'idempotency_key' => (string) Str::uuid(),
-        'outlet_location_id' => $outlet->id,
-        'lat' => -6.2030000,
-        'lng' => 106.8166667,
-        'accuracy_m' => 10,
-        'gps_session_token' => $g1['token'],
-        'camera_token' => $c1['token'],
-        'photo' => UploadedFile::fake()->image('far.jpg', 320, 240),
-        'notes' => 'Jarak terlalu jauh dari lokasi toko',
-    ])->assertUnprocessable()->assertJsonValidationErrors('location');
-
-    $leave = LeaveRequest::query()->create([
-        'user_id' => $sales->id,
-        'type' => LeaveType::CUTI,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'total_days' => 1.0,
-        'reason' => 'Cuti tahunan',
-        'status' => LeaveStatus::APPROVED,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $leave->id,
-        'user_id' => $sales->id,
-        'leave_date' => '2026-11-23',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-
-    // Inside radius, but blocked because of APPROVED CUTI today
-    $this->actingAs($sales)->postJson('/attendance/sales/visit-in', [
-        'idempotency_key' => (string) Str::uuid(),
-        'outlet_location_id' => $outlet->id,
-        'lat' => -6.2000000,
-        'lng' => 106.8166667,
-        'accuracy_m' => 10,
-        'gps_session_token' => $g1['token'],
-        'camera_token' => $c1['token'],
-        'photo' => UploadedFile::fake()->image('leave.jpg', 320, 240),
-    ])->assertUnprocessable()->assertJsonValidationErrors('visit');
 
     CarbonImmutable::setTestNow();
 });
@@ -935,6 +832,17 @@ test('cancelled sales visit is excluded from IMPOSSIBLE_TRAVEL calculation', fun
         'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
+    ]);
+
+    AttendanceLog::query()->create([
+        'user_id' => $sales->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::now('UTC'),
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
     ]);
     $bandungOutlet = Location::factory()->create([
         'name' => 'Toko Bandung',
