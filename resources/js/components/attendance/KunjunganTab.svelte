@@ -26,8 +26,6 @@
             code: string | null;
             address: string;
             timezone: string;
-            latitude: number;
-            longitude: number;
             radius_m: number;
         } | null;
     };
