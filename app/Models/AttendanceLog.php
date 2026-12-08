@@ -35,6 +35,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $clock_in_device_id
  * @property Carbon|null $clock_out_at
  * @property string|null $clock_out_photo_url
+ * @property int|null $clock_out_location_id
  * @property string|null $clock_out_lat
  * @property string|null $clock_out_lng
  * @property string|null $clock_out_accuracy_m
@@ -80,6 +81,7 @@ use Illuminate\Support\Carbon;
     'late_minutes',
     'clock_out_at',
     'clock_out_photo_url',
+    'clock_out_location_id',
     'clock_out_lat',
     'clock_out_lng',
     'clock_out_accuracy_m',

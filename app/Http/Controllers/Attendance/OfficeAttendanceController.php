@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Attendance;
 
 use App\Enums\AttendanceSource;
+use App\Enums\LocationStatus;
+use App\Enums\LocationType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
+use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
 use App\Models\Location;
+use App\Models\SalesVisit;
 use App\Models\User;
 use App\Services\AntiFraudService;
 use App\Services\AttendanceHelperService;
@@ -294,21 +298,24 @@ class OfficeAttendanceController extends Controller
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
         $accuracyM = (float) $validated['accuracy_m'];
+        $matchedLocation = $this->matchActiveLocation($lat, $lng);
+        $insideRadius = $matchedLocation !== null;
+        if ($matchedLocation !== null) {
+            $office = $matchedLocation;
+        }
         $distanceM = $this->geo->haversineMeters($lat, $lng, (float) $office->latitude, (float) $office->longitude);
 
-        $geoEval = $this->geo->evaluate(
-            distanceM: $distanceM,
-            accuracyM: $accuracyM,
-            radiusM: $office->radius_m,
-            isEntryPhase: true,
-            bypassRadius: $dinasLuar !== null,
-        );
-
-        if ($geoEval['blocked']) {
-            throw ValidationException::withMessages([
-                'location' => [$geoEval['block_message'] ?? 'Lokasi terlalu jauh dari kantor.'],
-            ]);
+        $geoFlags = $insideRadius ? [] : ['OUT_OF_RADIUS'];
+        if ($accuracyM > 100.0) {
+            $geoFlags[] = 'LOW_ACCURACY';
+        } elseif ($accuracyM > $office->radius_m) {
+            $geoFlags[] = 'UNCERTAIN_ACCURACY';
         }
+        $geoEval = [
+            'blocked' => false,
+            'flags' => $geoFlags,
+            'requires_notes' => ! $insideRadius || $accuracyM > $office->radius_m || $accuracyM > 100.0,
+        ];
 
         $notes = trim((string) ($validated['notes'] ?? ''));
         $isRetryAfterEnd = $isRetry && $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
@@ -612,6 +619,16 @@ class OfficeAttendanceController extends Controller
         $nowLocal = $nowUtc->setTimezone($timezone);
         $workDate = $log->work_date->toDateString();
 
+        if (SalesVisit::query()
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->where('visit_status', VisitStatus::IN_PROGRESS)
+            ->exists()) {
+            throw ValidationException::withMessages([
+                'attendance' => ['Selesaikan Visit-Out terlebih dahulu sebelum Clock-Out.'],
+            ]);
+        }
+
         $shift = $log->shift;
         $dinasLuar = $log->leaveRequest;
         $isHoliday = $this->scheduleResolver->isHoliday($workDate, $lockedLocation->id);
@@ -647,15 +664,25 @@ class OfficeAttendanceController extends Controller
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
         $accuracyM = (float) $validated['accuracy_m'];
+        $matchedOut = $this->matchActiveLocation($lat, $lng);
+        if ($matchedOut !== null) {
+            $officeLat = (float) $matchedOut->latitude;
+            $officeLng = (float) $matchedOut->longitude;
+            $officeRadius = $matchedOut->radius_m;
+        }
         $distanceM = $this->geo->haversineMeters($lat, $lng, $officeLat, $officeLng);
 
-        $geoEval = $this->geo->evaluate(
-            distanceM: $distanceM,
-            accuracyM: $accuracyM,
-            radiusM: $officeRadius,
-            isEntryPhase: false,
-            bypassRadius: $dinasLuar !== null,
-        );
+        $geoFlags = $matchedOut === null ? ['OUT_OF_RADIUS'] : [];
+        if ($accuracyM > 100.0) {
+            $geoFlags[] = 'LOW_ACCURACY';
+        } elseif ($accuracyM > $officeRadius) {
+            $geoFlags[] = 'UNCERTAIN_ACCURACY';
+        }
+        $geoEval = [
+            'blocked' => false,
+            'flags' => $geoFlags,
+            'requires_notes' => $matchedOut === null || $accuracyM > $officeRadius || $accuracyM > 100.0,
+        ];
 
         $earlyLeaveMinutes = 0;
         $flags = [...($log->clock_out_anomaly_flags ?? []), ...$geoEval['flags']];
@@ -729,6 +756,7 @@ class OfficeAttendanceController extends Controller
                 $earlyLeaveMinutes,
                 $validated,
                 $user,
+                $matchedOut,
                 &$idempotentReplay,
             ): AttendanceLog {
                 $lockedLog = AttendanceLog::query()
@@ -783,6 +811,7 @@ class OfficeAttendanceController extends Controller
                 $lockedLog->update([
                     'clock_out_at' => $nowUtc,
                     'clock_out_photo_url' => $photoPath,
+                    'clock_out_location_id' => $matchedOut?->id,
                     'clock_out_lat' => $lat,
                     'clock_out_lng' => $lng,
                     'clock_out_accuracy_m' => $accuracyM,
@@ -831,5 +860,25 @@ class OfficeAttendanceController extends Controller
         }
 
         return response()->json(['attendance' => $updatedLog]);
+    }
+
+    private function matchActiveLocation(float $lat, float $lng): ?Location
+    {
+        $best = null;
+        $bestDistance = INF;
+
+        foreach (Location::query()
+            ->where('status', LocationStatus::ACTIVE)
+            ->whereIn('type', [LocationType::OFFICE, LocationType::OUTLET])
+            ->get() as $location) {
+            $distance = $this->geo->haversineMeters($lat, $lng, (float) $location->latitude, (float) $location->longitude);
+
+            if ($distance <= $location->radius_m && $distance < $bestDistance) {
+                $best = $location;
+                $bestDistance = $distance;
+            }
+        }
+
+        return $best;
     }
 }
