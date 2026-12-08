@@ -7,7 +7,7 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
 2. **Profil Read-Only**: Nonaktifkan edit `name`/`email` mandiri di `/settings/profile` (hanya ganti password mandiri di `/settings/security` sesuai US-002; perubahan data karyawan hanya melalui HR Master Data).
 3. **Hardening Docker & MySQL 8.4**: Hardening penuh pada `docker-compose.yml`, pisahkan dev-only services (`mailpit`, port host publik) ke `docker-compose.override.yml`, wajibkan `REDIS_PASSWORD`, batasi mount Nginx ke `./public`, dan perbaiki `docker/mysql/init.sql` agar hak akses `audit_logs` benar-benar `SELECT, INSERT` saja di MySQL 8.4.
 4. **Canonical Audit Hash**: Belum ada data produksi *live* — langsung terapkan canonical recursive `ksort` pada `AuditLogger::hashFor()` serta filter blacklist case-insensitive di level model `AuditLog::creating`.
-5. **Ketegasan File 1 Talenta**: Tegakkan penuh PRD v10 US-008 (hanya `AUTO_APPROVED`/`APPROVED` diekspor sebagai `H`; `PENDING_REVIEW` tidak jadi `H`; hari ini setelah `effective_end_time` jadi `A`; tampilkan warning modal bila rentang mencakup hari berjalan).
+5. **Ketegasan File 1 Ekspor**: Tegakkan penuh PRD v10 US-008 (hanya `AUTO_APPROVED`/`APPROVED` diekspor sebagai `H`; `PENDING_REVIEW` tidak jadi `H`; hari ini setelah `effective_end_time` jadi `A`; tampilkan warning modal bila rentang mencakup hari berjalan).
 6. **Enkripsi Cookie `lsi_device_id`**: Aktifkan enkripsi/HMAC Laravel pada `lsi_device_id` (hapus dari `encryptCookies(except: ...)`) dan paksa flag `Secure` aktif di environment produksi.
 
 ---
@@ -38,25 +38,25 @@ Plan ini disusun berdasarkan audit menyeluruh terhadap codebase aktual terhadap 
   - Pastikan jika `audit_chain_state` kosong sementara `audit_logs` sudah memiliki baris, inisialisasi mengambil `last_hash` dari `AuditLog::latest('id')->value('row_hash')` bukan `null`.
 
 ### 1B. Critical/High Functional & Data Integrity Bugs (Non-MVP)
-- [ ] **1.6 Tutup Bypass Horizon 90 Hari di `LeaveController::store()` (`app/Http/Controllers/Leave/LeaveController.php`)**
+- [x] **1.6 Tutup Bypass Horizon 90 Hari di `LeaveController::store()` (`app/Http/Controllers/Leave/LeaveController.php`)**
   - Jangan memanggil `LeaveBalanceService::isEffectiveWorkDay()` (yang menulis ke `user_shift_schedules` via `resolveOrCreateSchedule()`) sebelum cek horizon 90 hari selesai.
   - Pastikan pengecekan H-3 (`isAtLeastThreeEffectiveWorkDaysAhead`) dan backdate H-2 (`findMinBackdateDate`) bersifat **read-only** (tidak menyisipkan baris `user_shift_schedules` ke DB saat validasi).
-- [ ] **1.7 Lengkapi Indikator Wajib Antrean HR `/admin/leaves` (`app/Http/Controllers/Admin/LeaveApprovalController.php`, `resources/js/pages/admin/Leaves.svelte`)**
+- [x] **1.7 Lengkapi Indikator Wajib Antrean HR `/admin/leaves` (`app/Http/Controllers/Admin/LeaveApprovalController.php`, `resources/js/pages/admin/Leaves.svelte`)**
   - Kirim & tampilkan:
     1. Badge peringatan keras `"Ada absen/kunjungan REJECTED pada tanggal ini"` untuk `SAKIT` susulan di tanggal yang memiliki absen/kunjungan `REJECTED`.
     2. Label `"Sakit (Susulan)"` / `"Izin (Susulan)"` beserta status hari itu (`ALPA`) untuk pengajuan backdate.
     3. Label soft-warning `CUTI > 2 hari/bulan` di antrean `/admin/leaves` sebelum HR menekan Approve.
-- [ ] **1.8 Panggil `recalculateLeaveRequestDays()` pada Mutasi Jadwal User/Pola (`app/Http/Controllers/Admin/MasterDataController.php`)**
+- [x] **1.8 Panggil `recalculateLeaveRequestDays()` pada Mutasi Jadwal User/Pola (`app/Http/Controllers/Admin/MasterDataController.php`)**
   - Panggil `$this->balanceService->recalculateLeaveRequestDays($todayLocal, $lockedUser->id)` saat `updateUser()` mengubah `role`, `default_shift_pattern_id`, atau `office_location_id`.
   - Panggil `recalculateLeaveRequestDays()` untuk seluruh user aktif terdampak di `updateShiftPattern()`.
-- [ ] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**
+- [x] **1.9 Tutup Race Condition `ShiftScheduleGeneratorService::generateForUser()` (`app/Services/ShiftScheduleGeneratorService.php`)**
   - Bungkus pembacaan `user_shift_schedules` + `upsert` dalam `DB::transaction` dengan `lockForUpdate()` (lock baris user / jadwal tanggal target) agar tidak pernah menimpa baris `MANUAL_OVERRIDE` / Ganti Hari yang dibuat bersamaan.
   - Set `created_by => null` untuk baris `source = PATTERN` sesuai PRD US-001.
-- [ ] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Talenta (`app/Http/Controllers/Admin/ExportController.php`)**
+- [x] **1.10 Perbaiki 3 Bug High pada Ekspor File 1 Ekspor (`app/Http/Controllers/Admin/ExportController.php`)**
   - Prioritas 5: Hanya ekspor sebagai Hadir (`H`) jika `in_array($log->clock_in_status, [AUTO_APPROVED, APPROVED], true)` — jangan ekspor `PENDING_REVIEW` sebagai `H`.
   - Prioritas 2 (`COLLECTIVE_LEAVE` dengan kehadiran sah utuh): Restorasi `Shift`, `Schedule In`, dan `Schedule Out` dari snapshot `attendance_logs` (`shift_id`, `schedule_start_time`, `schedule_end_time`), bukan `'dayoff'` / `'00:00'`.
   - Hari berjalan (`$dateStr === $todayLocal`): Jika waktu cabang sudah `>= effective_end_time` tanpa absensi sah, ekspor sebagai Alpa (`A`); jika rentang ekspor menyertakan `$todayLocal` yang jendelanya masih terbuka, sertakan peringatan pada response 409 warning modal.
-- [ ] **1.11 Perbaiki `correctAttendanceStatus()` (`app/Http/Controllers/Admin/HrDashboardController.php`)**
+- [x] **1.11 Perbaiki `correctAttendanceStatus()` (`app/Http/Controllers/Admin/HrDashboardController.php`)**
   - Tolak koreksi `phase = clock_out` (HTTP 409/422) jika baris `attendance_logs` tidak aktif (`is_active_attempt !== 1`) atau `clock_in_status === REJECTED`.
   - Hapus `clock_in_reject_reason` / `clock_out_reject_reason` menjadi `null` saat fase terkait dikoreksi ke `APPROVED` agar banner penolakan merah di `office/Riwayat.svelte` hilang.
 - [ ] **1.12 Verifikasi Fase 1**

@@ -210,8 +210,8 @@
                 {#if capturedSizeKb !== null}
                     <p
                         class="text-right font-mono text-[11px] tabular-nums {capturedSizeKb < 300
-                            ? 'text-green-700'
-                            : 'text-yellow-800'}"
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-800 dark:text-amber-300'}"
                     >
                         {#if capturedSizeKb < 300}
                             Ukuran berkas: {capturedSizeKb} KB (&lt; 300 KB)

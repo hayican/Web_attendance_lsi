@@ -3,11 +3,16 @@
 namespace App\Http\Controllers\Attendance;
 
 use App\Enums\AttendanceSource;
+use App\Enums\LocationStatus;
+use App\Enums\LocationType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
+use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
+use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\Location;
+use App\Models\SalesVisit;
 use App\Models\User;
 use App\Services\AntiFraudService;
 use App\Services\AttendanceHelperService;
@@ -48,7 +53,7 @@ class OfficeAttendanceController extends Controller
             ? 'admin/AbsenSayaMobile'
             : 'office/Absen';
 
-        return $this->renderAttendancePage($user, $component);
+        return $this->renderAttendancePage($request, $user, $component);
     }
 
     public function adminIndex(Request $request): Response
@@ -56,10 +61,10 @@ class OfficeAttendanceController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return $this->renderAttendancePage($user, 'admin/AbsenSaya');
+        return $this->renderAttendancePage($request, $user, 'admin/AbsenSaya');
     }
 
-    private function renderAttendancePage(User $user, string $component): Response
+    private function renderAttendancePage(Request $request, User $user, string $component): Response
     {
         $user->load(['officeLocation', 'defaultShiftPattern']);
 
@@ -131,6 +136,61 @@ class OfficeAttendanceController extends Controller
                 'clock_out_flags' => $log->clock_out_anomaly_flags ?? [],
             ]);
 
+        $activeVisit = SalesVisit::query()
+            ->with('outletLocation:id,name,code,address,timezone,radius_m')
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->where('visit_status', VisitStatus::IN_PROGRESS)
+            ->first();
+
+        $todayVisits = SalesVisit::query()
+            ->with('outletLocation:id,name,code,address,timezone,radius_m')
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->orderByDesc('visit_in_at')
+            ->get()
+            ->map(fn (SalesVisit $visit): array => [
+                'id' => $visit->id,
+                'outlet_name' => $visit->outletLocation->name,
+                'outlet_code' => $visit->outletLocation->code,
+                'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
+                'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
+                'visit_status' => $visit->visit_status->value,
+                'verification_status' => $visit->verification_status->value,
+                'is_within_radius' => (float) ($visit->visit_in_distance_m ?? 0) <= ($visit->outlet_radius_m ?? $visit->outletLocation->radius_m),
+                'radius_label' => (float) ($visit->visit_in_distance_m ?? 0) <= ($visit->outlet_radius_m ?? $visit->outletLocation->radius_m) ? 'Di dalam radius' : 'Di luar radius',
+            ])->values();
+
+        $recentOutlets = SalesVisit::query()
+            ->with('outletLocation:id,name,code')
+            ->where('user_id', $user->id)
+            ->latest('visit_date')
+            ->limit(5)
+            ->get()
+            ->pluck('outletLocation')
+            ->filter()
+            ->unique('id')
+            ->values()
+            ->map(fn ($outlet): array => ['id' => $outlet->id, 'name' => $outlet->name, 'code' => $outlet->code]);
+
+        $activityCategories = ActivityCategory::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $canVisitIn = $activeLog !== null
+            && $activeLog->clock_out_at === null
+            && $activeLog->clock_out_status === null
+            && in_array($activeLog->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::PENDING_REVIEW, VerificationStatus::APPROVED], true);
+
+        $cancelQuotaRemaining = max(0, SalesVisitController::MAX_CANCELS_PER_DAY - SalesVisit::query()
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->where('visit_status', VisitStatus::CANCELLED)
+            ->count());
+
+        $activeTab = $request->query('tab') === 'kunjungan' ? 'kunjungan' : 'absensi';
+
         return Inertia::render($component, [
             'office' => [
                 'id' => $office->id,
@@ -165,6 +225,17 @@ class OfficeAttendanceController extends Controller
             'rejectedLog' => $rejectedLog !== null ? $this->summarizeAttendanceLog($rejectedLog) : null,
             'canRetryRejected' => $canRetryRejected,
             'recentLogs' => $recentLogs,
+            'activeTab' => $activeTab,
+            'visitData' => [
+                'activeVisit' => $activeVisit,
+                'todayVisits' => $todayVisits,
+                'recentOutlets' => $recentOutlets,
+                'activityCategories' => $activityCategories,
+                'cancelQuotaRemaining' => $cancelQuotaRemaining,
+                'canVisitIn' => $canVisitIn,
+                'visitInBlockedReason' => $canVisitIn ? null : 'Clock-In aktif hari ini wajib dilakukan sebelum Visit-In.',
+                'hasInProgressVisit' => $activeVisit !== null,
+            ],
         ]);
     }
 
@@ -294,21 +365,24 @@ class OfficeAttendanceController extends Controller
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
         $accuracyM = (float) $validated['accuracy_m'];
+        $matchedLocation = $this->matchActiveLocation($lat, $lng);
+        $insideRadius = $matchedLocation !== null;
+        if ($matchedLocation !== null) {
+            $office = $matchedLocation;
+        }
         $distanceM = $this->geo->haversineMeters($lat, $lng, (float) $office->latitude, (float) $office->longitude);
 
-        $geoEval = $this->geo->evaluate(
-            distanceM: $distanceM,
-            accuracyM: $accuracyM,
-            radiusM: $office->radius_m,
-            isEntryPhase: true,
-            bypassRadius: $dinasLuar !== null,
-        );
-
-        if ($geoEval['blocked']) {
-            throw ValidationException::withMessages([
-                'location' => [$geoEval['block_message'] ?? 'Lokasi terlalu jauh dari kantor.'],
-            ]);
+        $geoFlags = $insideRadius ? [] : ['OUT_OF_RADIUS'];
+        if ($accuracyM > 100.0) {
+            $geoFlags[] = 'LOW_ACCURACY';
+        } elseif ($accuracyM > $office->radius_m) {
+            $geoFlags[] = 'UNCERTAIN_ACCURACY';
         }
+        $geoEval = [
+            'blocked' => false,
+            'flags' => $geoFlags,
+            'requires_notes' => ! $insideRadius || $accuracyM > $office->radius_m || $accuracyM > 100.0,
+        ];
 
         $notes = trim((string) ($validated['notes'] ?? ''));
         $isRetryAfterEnd = $isRetry && $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
@@ -468,8 +542,7 @@ class OfficeAttendanceController extends Controller
                     isStaleTimestamp: $gpsTokenResult['stale'],
                 );
 
-                $isOfficeCompliant = $dinasLuar === null
-                    && ! $isDayOff
+                $isOfficeCompliant = ! $isDayOff
                     && $distanceM <= $office->radius_m
                     && $accuracyM <= $office->radius_m
                     && $accuracyM <= 100.0;
@@ -483,7 +556,6 @@ class OfficeAttendanceController extends Controller
                     $flags[] = 'OFF_DAY_ATTENDANCE';
                 }
                 if ($dinasLuar !== null) {
-                    $flags[] = 'OFFSITE_DUTY';
                 }
                 if ($isLatePermission) {
                     $flags[] = 'LATE_PERMISSION';
@@ -524,8 +596,7 @@ class OfficeAttendanceController extends Controller
                     'clock_in_anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-                $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], (string) $validated['camera_token'], $user->id);
 
                 return $created;
             });
@@ -607,18 +678,30 @@ class OfficeAttendanceController extends Controller
             ]);
         }
 
+        $user->loadMissing('officeLocation');
+        /** @var Location $homeOffice */
+        $homeOffice = $user->officeLocation;
+        $timezone = $homeOffice->timezone;
         /** @var Location $lockedLocation */
         $lockedLocation = $log->location;
-        $timezone = $lockedLocation->timezone;
         $nowUtc = CarbonImmutable::now('UTC');
         $nowLocal = $nowUtc->setTimezone($timezone);
         $workDate = $log->work_date->toDateString();
 
+        if (SalesVisit::query()
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->where('visit_status', VisitStatus::IN_PROGRESS)
+            ->exists()) {
+            throw ValidationException::withMessages([
+                'attendance' => ['Selesaikan Visit-Out terlebih dahulu sebelum Clock-Out.'],
+            ]);
+        }
+
         $shift = $log->shift;
-        $dinasLuar = $log->leaveRequest;
-        $isHoliday = $this->scheduleResolver->isHoliday($workDate, $lockedLocation->id);
+        $isHoliday = $this->scheduleResolver->isHoliday($workDate, $homeOffice->id);
         $schedule = $user->shiftSchedules()->whereDate('work_date', $workDate)->first();
-        $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($user, $workDate, $isHoliday, $schedule, $lockedLocation);
+        $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($user, $workDate, $isHoliday, $schedule, $homeOffice);
         $isDayOff = ! $isEffectiveWorkDay || $shift === null;
         $officeLat = $log->office_lat !== null ? (float) $log->office_lat : (float) $lockedLocation->latitude;
         $officeLng = $log->office_lng !== null ? (float) $log->office_lng : (float) $lockedLocation->longitude;
@@ -626,10 +709,10 @@ class OfficeAttendanceController extends Controller
 
         $effectiveEnd = $log->schedule_end_time !== null
             ? CarbonImmutable::parse("{$workDate} {$log->schedule_end_time}", $timezone)
-            : $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, $dinasLuar);
+            : $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, null);
 
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
-        $closeCap = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $closeCap = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd !== null ? $effectiveEnd->addHours($log->auto_close_hours ?? 5) : $endOfDay);
         $closeCap = $closeCap->greaterThan($endOfDay) ? $endOfDay : $closeCap;
@@ -649,15 +732,25 @@ class OfficeAttendanceController extends Controller
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
         $accuracyM = (float) $validated['accuracy_m'];
+        $matchedOut = $this->matchActiveLocation($lat, $lng);
+        if ($matchedOut !== null) {
+            $officeLat = (float) $matchedOut->latitude;
+            $officeLng = (float) $matchedOut->longitude;
+            $officeRadius = $matchedOut->radius_m;
+        }
         $distanceM = $this->geo->haversineMeters($lat, $lng, $officeLat, $officeLng);
 
-        $geoEval = $this->geo->evaluate(
-            distanceM: $distanceM,
-            accuracyM: $accuracyM,
-            radiusM: $officeRadius,
-            isEntryPhase: false,
-            bypassRadius: $dinasLuar !== null,
-        );
+        $geoFlags = $matchedOut === null ? ['OUT_OF_RADIUS'] : [];
+        if ($accuracyM > 100.0) {
+            $geoFlags[] = 'LOW_ACCURACY';
+        } elseif ($accuracyM > $officeRadius) {
+            $geoFlags[] = 'UNCERTAIN_ACCURACY';
+        }
+        $geoEval = [
+            'blocked' => false,
+            'flags' => $geoFlags,
+            'requires_notes' => $matchedOut === null || $accuracyM > $officeRadius || $accuracyM > 100.0,
+        ];
 
         $earlyLeaveMinutes = 0;
         $flags = [...($log->clock_out_anomaly_flags ?? []), ...$geoEval['flags']];
@@ -665,11 +758,7 @@ class OfficeAttendanceController extends Controller
         if ($isDayOff) {
             $flags[] = 'OFF_DAY_ATTENDANCE';
         }
-        if ($dinasLuar !== null) {
-            $flags[] = 'OFFSITE_DUTY';
-        }
-
-        if ((! $isDayOff || $dinasLuar !== null) && $effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
+        if (! $isDayOff && $effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
             $earlyLeaveMinutes = max(1, (int) ceil($nowLocal->diffInSeconds($effectiveEnd) / 60));
             $flags[] = 'EARLY_LEAVE';
         }
@@ -679,7 +768,7 @@ class OfficeAttendanceController extends Controller
             && CarbonImmutable::parse($log->clock_in_at)->setTimezone($timezone)->greaterThanOrEqualTo($effectiveEnd);
 
         $notes = trim((string) ($validated['notes'] ?? ''));
-        $requiresNotes = $geoEval['requires_notes'] || $earlyLeaveMinutes > 0 || ($isDayOff && $dinasLuar === null) || $isRetryAfterEnd;
+        $requiresNotes = $geoEval['requires_notes'] || $earlyLeaveMinutes > 0 || $isDayOff || $isRetryAfterEnd;
 
         if ($requiresNotes && mb_strlen($notes) < 10) {
             throw ValidationException::withMessages([
@@ -697,7 +786,7 @@ class OfficeAttendanceController extends Controller
             file: $photo,
             userId: $user->id,
             nik: $user->nik,
-            locationLabel: $dinasLuar !== null ? "Dinas: {$dinasLuar->destination_location}" : $lockedLocation->name,
+            locationLabel: $lockedLocation->name,
             lat: $lat,
             lng: $lng,
             accuracyM: $accuracyM,
@@ -714,7 +803,6 @@ class OfficeAttendanceController extends Controller
                 $log,
                 $workDate,
                 $officeRadius,
-                $dinasLuar,
                 $isDayOff,
                 $isRetryAfterEnd,
                 $flags,
@@ -732,6 +820,7 @@ class OfficeAttendanceController extends Controller
                 $earlyLeaveMinutes,
                 $validated,
                 $user,
+                $matchedOut,
                 &$idempotentReplay,
             ): AttendanceLog {
                 $lockedLog = AttendanceLog::query()
@@ -743,6 +832,18 @@ class OfficeAttendanceController extends Controller
                     $idempotentReplay = true;
 
                     return $lockedLog;
+                }
+
+                User::query()->whereKey($user->id)->lockForUpdate()->first();
+
+                if (SalesVisit::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('visit_date', $workDate)
+                    ->where('visit_status', VisitStatus::IN_PROGRESS)
+                    ->exists()) {
+                    throw ValidationException::withMessages([
+                        'attendance' => ['Selesaikan Visit-Out terlebih dahulu sebelum Clock-Out.'],
+                    ]);
                 }
 
                 if (
@@ -770,8 +871,7 @@ class OfficeAttendanceController extends Controller
                     isStaleTimestamp: $gpsTokenResult['stale'],
                 );
 
-                $isOfficeCompliant = $dinasLuar === null
-                    && ! $isDayOff
+                $isOfficeCompliant = ! $isDayOff
                     && $distanceM <= $officeRadius
                     && $accuracyM <= $officeRadius
                     && $accuracyM <= 100.0;
@@ -786,6 +886,7 @@ class OfficeAttendanceController extends Controller
                 $lockedLog->update([
                     'clock_out_at' => $nowUtc,
                     'clock_out_photo_url' => $photoPath,
+                    'clock_out_location_id' => $matchedOut?->id,
                     'clock_out_lat' => $lat,
                     'clock_out_lng' => $lng,
                     'clock_out_accuracy_m' => $accuracyM,
@@ -800,8 +901,7 @@ class OfficeAttendanceController extends Controller
                     'clock_out_anomaly_flags' => $allFlags !== [] ? $allFlags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-                $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], (string) $validated['camera_token'], $user->id);
 
                 return $lockedLog->fresh();
             });
@@ -835,5 +935,28 @@ class OfficeAttendanceController extends Controller
         }
 
         return response()->json(['attendance' => $updatedLog]);
+    }
+
+    private function matchActiveLocation(float $lat, float $lng): ?Location
+    {
+        $best = null;
+        $bestDistance = INF;
+
+        foreach (Location::query()
+            ->select(['id', 'name', 'latitude', 'longitude', 'radius_m', 'timezone'])
+            ->where('status', LocationStatus::ACTIVE)
+            ->whereIn('type', [LocationType::OFFICE, LocationType::OUTLET])
+            ->whereBetween('latitude', [$lat - 0.01, $lat + 0.01])
+            ->whereBetween('longitude', [$lng - 0.01, $lng + 0.01])
+            ->get() as $location) {
+            $distance = $this->geo->haversineMeters($lat, $lng, (float) $location->latitude, (float) $location->longitude);
+
+            if ($distance <= $location->radius_m && $distance < $bestDistance) {
+                $best = $location;
+                $bestDistance = $distance;
+            }
+        }
+
+        return $best;
     }
 }

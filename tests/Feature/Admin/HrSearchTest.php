@@ -15,7 +15,7 @@ use App\Models\ShiftPattern;
 use App\Models\User;
 
 test('non-HR users cannot access global search', function () {
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($employee)
         ->getJson('/admin/search?q=budi')
@@ -121,7 +121,7 @@ test('HR search limits each result group to five', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 
@@ -178,5 +178,21 @@ test('HR search limits each result group to five', function () {
 
     foreach (['users', 'locations', 'shifts', 'holidays', 'categories', 'leaves'] as $group) {
         expect($results[$group])->toHaveCount(5);
+    }
+});
+
+test('LIKE wildcards in the search term do not match every row', function () {
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
+    User::factory()->count(3)->create();
+
+    foreach (['%%', '__'] as $term) {
+        $results = $this->actingAs($hr)
+            ->getJson('/admin/search?q='.urlencode($term))
+            ->assertOk()
+            ->json('results');
+
+        foreach (['users', 'locations', 'shifts', 'holidays', 'categories', 'leaves'] as $group) {
+            expect($results[$group])->toBe([]);
+        }
     }
 });

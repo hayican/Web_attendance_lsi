@@ -1,0 +1,465 @@
+<?php
+
+namespace App\Http\Controllers\Admin\MasterData;
+
+use App\Enums\AuditAction;
+use App\Enums\LocationStatus;
+use App\Enums\LocationType;
+use App\Enums\UserRole;
+use App\Enums\VisitStatus;
+use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureSingleSession;
+use App\Models\AttendanceLog;
+use App\Models\Division;
+use App\Models\Location;
+use App\Models\SalesVisit;
+use App\Models\ShiftPattern;
+use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\ImageEvidenceService;
+use App\Services\LeaveBalanceService;
+use App\Services\LoginThrottleService;
+use App\Services\ShiftScheduleGeneratorService;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
+
+class UserAdminController extends Controller
+{
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly LeaveBalanceService $balanceService,
+        private readonly ShiftScheduleGeneratorService $scheduleGenerator,
+        private readonly LoginThrottleService $loginThrottle,
+        private readonly ImageEvidenceService $imageEvidence,
+    ) {}
+
+    public function storeUser(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'nik' => ['required', 'string', 'max:50', 'unique:users,nik'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['required', 'string', 'max:30'],
+            'nik_ktp' => ['required', 'digits:16', 'unique:users,nik_ktp'],
+            'birth_date' => ['required', 'date', 'before:today'],
+            'marital_status' => ['required', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
+            'religion' => ['required', Rule::in(['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'])],
+            'ktp_address' => ['required', 'string', 'max:1000'],
+            'current_address' => ['required', 'string', 'max:1000'],
+            'password' => ['required', 'confirmed', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
+            'role' => ['required', Rule::enum(UserRole::class)],
+            'office_location_id' => [
+                'required',
+                'integer',
+                Rule::exists('locations', 'id')
+                    ->where('type', LocationType::OFFICE->value)
+                    ->where('status', LocationStatus::ACTIVE->value),
+            ],
+            'default_shift_pattern_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('shift_patterns', 'id')->where('is_active', true),
+            ],
+            'join_date' => ['required', 'date'],
+            'employment_status' => ['required', Rule::in(['KONTRAK', 'TETAP'])],
+            'contract_end_date' => ['nullable', 'date', 'required_if:employment_status,KONTRAK', 'after_or_equal:join_date'],
+            'bank_account_number' => ['required', 'string', 'max:50'],
+            'bank_name' => ['nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
+            'organization' => ['nullable', 'string', 'max:150'],
+            'job_position' => ['nullable', 'string', 'max:150'],
+            'division_id' => ['nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
+            'reference_photo' => ['nullable', 'file', 'max:2048'],
+        ]);
+
+        $role = UserRole::from((string) $validated['role']);
+        $office = Location::query()->findOrFail((int) $validated['office_location_id']);
+        $patternId = isset($validated['default_shift_pattern_id'])
+            ? (int) $validated['default_shift_pattern_id']
+            : ($office->default_shift_pattern_id ?? ShiftPattern::query()->where('is_active', true)->orderBy('id')->value('id'));
+
+        if ($patternId === null) {
+            throw ValidationException::withMessages([
+                'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih atau diatur pada kantor cabang.'],
+            ]);
+        }
+
+        $division = isset($validated['division_id'])
+            ? Division::query()->where('is_active', true)->findOrFail((int) $validated['division_id'])
+            : null;
+
+        $user = DB::transaction(function () use ($request, $validated, $actor, $role, $patternId, $division): User {
+            $created = User::query()->create([
+                'nik' => strtoupper(trim((string) $validated['nik'])),
+                'email' => mb_strtolower(trim((string) $validated['email'])),
+                'name' => trim((string) $validated['name']),
+                'password' => Hash::make((string) $validated['password']),
+                'must_change_password' => true,
+                'role' => $role,
+                'office_location_id' => (int) $validated['office_location_id'],
+                'default_shift_pattern_id' => $patternId,
+                'join_date' => (string) $validated['join_date'],
+                'phone' => (string) $validated['phone'],
+                'nik_ktp' => (string) $validated['nik_ktp'],
+                'birth_date' => (string) $validated['birth_date'],
+                'marital_status' => (string) $validated['marital_status'],
+                'religion' => (string) $validated['religion'],
+                'ktp_address' => (string) $validated['ktp_address'],
+                'current_address' => (string) $validated['current_address'],
+                'employment_status' => (string) $validated['employment_status'],
+                'contract_end_date' => $validated['employment_status'] === 'KONTRAK' ? (string) $validated['contract_end_date'] : null,
+                'bank_account_number' => (string) $validated['bank_account_number'],
+                'bank_name' => $validated['bank_name'] ?? null,
+                'organization' => $division !== null ? $division->name : ($validated['organization'] ?? null),
+                'job_position' => $validated['job_position'] ?? null,
+                'division_id' => $division !== null ? $division->id : null,
+                'is_active' => true,
+            ]);
+
+            $created->forceFill(['email_verified_at' => now('UTC')])->save();
+
+            if ($request->hasFile('reference_photo')) {
+                $photoPath = $this->imageEvidence->storeReferencePhoto($request->file('reference_photo'), $created->id);
+                $created->update(['reference_photo_url' => $photoPath]);
+            }
+
+            $nowJakarta = CarbonImmutable::now('Asia/Jakarta');
+            $this->balanceService->ensureBalanceForYear($created, $nowJakarta->year, $nowJakarta);
+            $this->scheduleGenerator->generateForUser($created);
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $created->id,
+                action: AuditAction::CREATE,
+                newValues: ['nik' => $created->nik, 'role' => $created->role->value, 'office_location_id' => $created->office_location_id],
+            );
+
+            return $created;
+        });
+
+        return response()->json(['user' => $user->fresh()], 201);
+    }
+
+    public function updateUser(Request $request, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:255'],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'nik_ktp' => ['sometimes', 'nullable', 'digits:16', Rule::unique('users', 'nik_ktp')->ignore($user->id)],
+            'birth_date' => ['sometimes', 'nullable', 'date', 'before:today'],
+            'marital_status' => ['sometimes', 'nullable', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
+            'religion' => ['sometimes', 'nullable', Rule::in(['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'])],
+            'ktp_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'current_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'role' => ['sometimes', Rule::enum(UserRole::class)],
+            'office_location_id' => [
+                'sometimes',
+                'integer',
+                Rule::exists('locations', 'id')
+                    ->where('type', LocationType::OFFICE->value)
+                    ->where('status', LocationStatus::ACTIVE->value),
+            ],
+            'default_shift_pattern_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('shift_patterns', 'id')->where('is_active', true),
+            ],
+            'join_date' => ['sometimes', 'date'],
+            'is_active' => ['sometimes', 'boolean'],
+            'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
+            'contract_end_date' => ['sometimes', 'nullable', 'date'],
+            'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'bank_name' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
+            'organization' => ['nullable', 'string', 'max:150'],
+            'job_position' => ['nullable', 'string', 'max:150'],
+            'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
+            'reference_photo' => ['nullable', 'file', 'max:2048'],
+        ]);
+
+        $isSelf = $user->id === $actor->id;
+        $touchesProtected = isset($validated['role'])
+            || isset($validated['join_date'])
+            || array_key_exists('is_active', $validated)
+            || isset($validated['office_location_id'])
+            || array_key_exists('default_shift_pattern_id', $validated)
+            || $request->hasFile('reference_photo');
+
+        if ($isSelf && $touchesProtected) {
+            abort(403, 'Dilarang mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.');
+        }
+
+        $finalRole = isset($validated['role'])
+            ? UserRole::from((string) $validated['role'])
+            : $user->role;
+
+        $finalEmployment = array_key_exists('employment_status', $validated)
+            ? $validated['employment_status']
+            : $user->employment_status;
+        $finalJoinDate = isset($validated['join_date']) ? (string) $validated['join_date'] : $user->join_date->toDateString();
+
+        if ($finalEmployment === 'TETAP') {
+            $validated['contract_end_date'] = null;
+        } elseif ($finalEmployment === 'KONTRAK') {
+            $contractEnd = array_key_exists('contract_end_date', $validated)
+                ? $validated['contract_end_date']
+                : $user->contract_end_date?->toDateString();
+
+            if ($contractEnd === null) {
+                throw ValidationException::withMessages([
+                    'contract_end_date' => ['Tanggal berakhir kontrak wajib diisi untuk status KONTRAK.'],
+                ]);
+            }
+
+            if ($contractEnd < $finalJoinDate) {
+                throw ValidationException::withMessages([
+                    'contract_end_date' => ['Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.'],
+                ]);
+            }
+
+            $validated['contract_end_date'] = $contractEnd;
+        }
+
+        $deactivatedUser = false;
+
+        DB::transaction(function () use ($request, $user, $validated, $actor, &$deactivatedUser): void {
+            $lockedUser = User::query()
+                ->with('officeLocation')
+                ->whereKey($user->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $oldRole = $lockedUser->role;
+            $newRole = isset($validated['role']) ? UserRole::from((string) $validated['role']) : $lockedUser->role;
+            $newActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $lockedUser->is_active;
+
+            if (isset($validated['office_location_id'])
+                && (int) $validated['office_location_id'] !== (int) $lockedUser->office_location_id
+                && ! array_key_exists('default_shift_pattern_id', $validated)) {
+                $newOffice = Location::query()->findOrFail((int) $validated['office_location_id']);
+                $resolvedPattern = $newOffice->default_shift_pattern_id
+                    ?? ShiftPattern::query()->where('is_active', true)->orderBy('id')->value('id');
+
+                if ($resolvedPattern !== null) {
+                    $validated['default_shift_pattern_id'] = $resolvedPattern;
+                }
+            }
+
+            if (array_key_exists('division_id', $validated)) {
+                $division = $validated['division_id'] !== null
+                    ? Division::query()->where('is_active', true)->findOrFail((int) $validated['division_id'])
+                    : null;
+                $validated['organization'] = $division?->name;
+            }
+
+            $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)
+                ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
+                : $lockedUser->default_shift_pattern_id;
+
+            if ($finalPatternId === null
+                && (array_key_exists('default_shift_pattern_id', $validated) || $newRole !== $oldRole)) {
+                throw ValidationException::withMessages([
+                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk semua role.'],
+                ]);
+            }
+
+            // Protect minimum 2 active HR_ADMINs atomically under row locks
+            if ($lockedUser->role === UserRole::HR_ADMIN && ($newRole !== UserRole::HR_ADMIN || ! $newActive)) {
+                $remainingHrIds = User::query()
+                    ->where('role', UserRole::HR_ADMIN)
+                    ->where('is_active', true)
+                    ->where('id', '!=', $lockedUser->id)
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
+
+                if (count($remainingHrIds) < 2) {
+                    throw ValidationException::withMessages([
+                        'role' => ['Gagal mengubah status akun. Sistem mewajibkan minimal 2 HR Admin aktif agar proses saling verifikasi (peer review) tetap berjalan. Silakan tunjuk atau aktifkan HR Admin pengganti terlebih dahulu.'],
+                    ]);
+                }
+            }
+
+            $timezone = $lockedUser->officeLocation->timezone ?? 'Asia/Jakarta';
+            $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
+
+            // Prevent role change while an active session exists
+            if ($newRole !== $oldRole) {
+                $hasOpenVisit = SalesVisit::query()
+                    ->where('user_id', $lockedUser->id)
+                    ->where('visit_status', VisitStatus::IN_PROGRESS)
+                    ->lockForUpdate()
+                    ->exists();
+
+                $hasOpenAttendance = AttendanceLog::query()
+                    ->where('user_id', $lockedUser->id)
+                    ->where('is_active_attempt', 1)
+                    ->whereNull('clock_out_at')
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($hasOpenVisit || $hasOpenAttendance) {
+                    throw ValidationException::withMessages([
+                        'role' => ['Tidak dapat mengubah role saat karyawan masih memiliki sesi absensi atau kunjungan berjalan.'],
+                    ]);
+                }
+
+                if ($newRole === UserRole::EMPLOYEE) {
+                }
+            }
+
+            $oldValues = [
+                'role' => $lockedUser->role->value,
+                'office_location_id' => $lockedUser->office_location_id,
+                'default_shift_pattern_id' => $lockedUser->default_shift_pattern_id,
+                'join_date' => $lockedUser->join_date->toDateString(),
+                'is_active' => $lockedUser->is_active,
+            ];
+
+            $attributes = collect($validated)->except('reference_photo')->all();
+
+            $patternChanged = array_key_exists('default_shift_pattern_id', $attributes)
+                && (int) ($attributes['default_shift_pattern_id'] ?? 0) !== (int) ($lockedUser->default_shift_pattern_id ?? 0);
+            $officeChanged = array_key_exists('office_location_id', $attributes)
+                && (int) $attributes['office_location_id'] !== (int) $lockedUser->office_location_id;
+            $joinDateChanged = isset($attributes['join_date'])
+                && $attributes['join_date'] !== $lockedUser->join_date->toDateString();
+
+            if (array_key_exists('is_active', $attributes)) {
+                $attributes['deactivated_at'] = $newActive
+                    ? null
+                    : ($lockedUser->deactivated_at ?? now('UTC'));
+            }
+
+            $lockedUser->update($attributes);
+
+            if ($request->hasFile('reference_photo')) {
+                $photoPath = $this->imageEvidence->storeReferencePhoto($request->file('reference_photo'), $lockedUser->id);
+                $lockedUser->update(['reference_photo_url' => $photoPath]);
+            }
+
+            if ($joinDateChanged) {
+                $nowJakarta = CarbonImmutable::now('Asia/Jakarta');
+                $this->balanceService->ensureBalanceForYear($lockedUser->fresh(), $nowJakarta->year, $nowJakarta);
+            }
+
+            if ($patternChanged) {
+                $this->scheduleGenerator->generateForUser($lockedUser->fresh());
+            }
+
+            if ($newRole !== $oldRole || $patternChanged || $officeChanged) {
+                $this->balanceService->recalculateLeaveRequestDays($todayLocal, $lockedUser->id);
+            }
+
+            if (! $newActive) {
+                $lockedUser->forceFill(['remember_token' => Str::random(60)])->save();
+                if (config('session.driver') === 'database') {
+                    DB::table((string) config('session.table', 'sessions'))
+                        ->where('user_id', $lockedUser->id)
+                        ->delete();
+                }
+                $deactivatedUser = true;
+            }
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $lockedUser->id,
+                action: $newActive ? AuditAction::UPDATE : AuditAction::SOFT_DELETE,
+                oldValues: $oldValues,
+                newValues: [
+                    'role' => $lockedUser->role->value,
+                    'office_location_id' => $lockedUser->office_location_id,
+                    'default_shift_pattern_id' => $lockedUser->default_shift_pattern_id,
+                    'join_date' => $lockedUser->join_date->toDateString(),
+                    'is_active' => $lockedUser->is_active,
+                ],
+            );
+        });
+
+        if ($deactivatedUser) {
+            Cache::put(
+                EnsureSingleSession::key($user->id),
+                'revoked:'.Str::uuid(),
+                now()->addMinutes((int) config('session.lifetime', 120)),
+            );
+        }
+
+        return response()->json(['user' => $user->fresh()]);
+    }
+
+    public function resetPassword(Request $request, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($user->id === $actor->id) {
+            abort(403, 'Dilarang mereset password akun sendiri lewat panel admin.');
+        }
+
+        $validated = $request->validate([
+            'new_password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
+        ]);
+
+        $user->forceFill([
+            'password' => Hash::make((string) $validated['new_password']),
+            'must_change_password' => true,
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        if (config('session.driver') === 'database') {
+            DB::table((string) config('session.table', 'sessions'))
+                ->where('user_id', $user->id)
+                ->delete();
+        }
+
+        Cache::put(
+            EnsureSingleSession::key($user->id),
+            'revoked:'.Str::uuid(),
+            now()->addMinutes((int) config('session.lifetime', 120)),
+        );
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'users',
+            recordId: $user->id,
+            action: AuditAction::RESET_PASSWORD,
+            newValues: ['must_change_password' => true],
+        );
+
+        return response()->json(['message' => 'Password direset. Karyawan wajib mengganti password saat login berikutnya.']);
+    }
+
+    public function unlockUser(Request $request, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($user->id === $actor->id) {
+            abort(403, 'Dilarang membuka kunci akun sendiri.');
+        }
+
+        $newVersion = $this->loginThrottle->unlockUser($user->id);
+
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'users',
+            recordId: $user->id,
+            action: AuditAction::UNLOCK_ACCOUNT,
+            newValues: ['user_lock_version' => $newVersion],
+        );
+
+        return response()->json(['lock_version' => $newVersion]);
+    }
+}

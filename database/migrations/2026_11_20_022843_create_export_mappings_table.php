@@ -8,7 +8,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('talenta_mappings', function (Blueprint $table) {
+        Schema::create('export_mappings', function (Blueprint $table) {
             $table->id();
             $table->string('mapping_key', 100)->unique();
             $table->string('mapping_value', 100);
@@ -20,6 +20,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('talenta_mappings');
+        Schema::dropIfExists('export_mappings');
     }
 };

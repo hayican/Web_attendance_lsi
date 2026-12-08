@@ -14,12 +14,12 @@ use App\Enums\VisitStatus;
 use App\Exports\TabularReportExport;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
 use App\Models\SalesVisit;
 use App\Models\Shift;
-use App\Models\TalentaMapping;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
@@ -45,15 +45,14 @@ class ExportController extends Controller
         private readonly ScheduleResolverService $scheduleResolver,
     ) {}
 
-    public function talentaOffice(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
+    public function officeAttendance(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
     {
         [$start, $end, $actor, $format] = $this->validateExportRange($request);
 
-        $mappings = TalentaMapping::query()->pluck('mapping_value', 'mapping_key');
+        $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
         $presentCode = (string) ($mappings['attendance_present'] ?? 'H');
         $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
-        $useOffsiteSchedule = (bool) filter_var($mappings['use_offsite_schedule_for_talenta'] ?? 'true', FILTER_VALIDATE_BOOLEAN);
-        $exportOffdayOvertime = (bool) filter_var($mappings['export_offday_overtime_to_talenta'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
+        $exportOffdayOvertime = (bool) filter_var($mappings['export_offday_overtime_to_export'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
 
         /** @var Collection<string, Collection<int, Holiday>> $holidaysByDate */
         $holidaysByDate = Holiday::query()
@@ -64,7 +63,7 @@ class ExportController extends Controller
 
         $officeUsers = User::query()
             ->with(['officeLocation', 'defaultShiftPattern'])
-            ->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN])
+            ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
             ->orderBy('nik')
             ->get();
 
@@ -159,9 +158,7 @@ class ExportController extends Controller
             }
 
             $todayLeave = $leaveDaysByUserDate->get($user->id.'|'.$todayLocal);
-            $dinasLeave = $todayLeave?->leaveRequest?->type === LeaveType::DINAS_LUAR
-                ? $todayLeave->leaveRequest
-                : null;
+            $dinasLeave = null;
 
             $todayHolidays = $holidaysByDate->get($todayLocal, Collection::empty())
                 ->filter(fn (Holiday $holiday): bool => $holiday->location_id === null
@@ -173,11 +170,11 @@ class ExportController extends Controller
                 $schedule,
             );
 
-            if (! $isEffectiveWorkDay && $dinasLeave === null) {
+            if (! $isEffectiveWorkDay) {
                 continue;
             }
 
-            if ($schedule === null && $shift === null && $dinasLeave === null) {
+            if ($schedule === null && $shift === null) {
                 continue;
             }
 
@@ -193,7 +190,7 @@ class ExportController extends Controller
         if (! $request->boolean('confirm_pending')) {
             $pendingCount = LeaveRequest::query()
                 ->where('status', LeaveStatus::PENDING)
-                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN]))
+                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN]))
                 ->whereDate('start_date', '<=', $endDate)
                 ->whereDate('end_date', '>=', $startDate)
                 ->count();
@@ -280,9 +277,7 @@ class ExportController extends Controller
                 $isDayOff = ! $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $isHoliday, $schedule) || $shift === null;
 
                 $approvedLeave = $leaveDaysByUserDate->get($key);
-                $dinasLeave = $approvedLeave?->leaveRequest?->type === LeaveType::DINAS_LUAR
-                    ? $approvedLeave->leaveRequest
-                    : null;
+                $dinasLeave = null;
 
                 $dayLogs = $logsByUserDate->get($key, Collection::empty());
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
@@ -311,20 +306,6 @@ class ExportController extends Controller
                     }
                 }
 
-                if (! $isDayOff && $useOffsiteSchedule && $dinasLeave?->scheduled_start_time !== null) {
-                    $shiftStart = CarbonImmutable::parse("{$dateStr} {$shift->start_time}", $tz);
-                    $shiftEnd = CarbonImmutable::parse("{$dateStr} {$shift->end_time}", $tz);
-                    $dinasStart = CarbonImmutable::parse("{$dateStr} {$dinasLeave->scheduled_start_time}", $tz);
-                    $dinasEnd = $dinasStart->addSeconds(max(3600, (int) $shiftStart->diffInSeconds($shiftEnd)));
-
-                    if ($dinasEnd->lessThan($shiftEnd)) {
-                        $dinasEnd = $shiftEnd;
-                    }
-
-                    $schedIn = $dinasStart->format('H:i');
-                    $schedOut = $dinasEnd->format('H:i');
-                }
-
                 $attCode = '';
                 $checkIn = '';
                 $checkOut = '';
@@ -332,7 +313,7 @@ class ExportController extends Controller
                 $overtimeOut = '';
                 $timeOffCode = '';
 
-                if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null && $approvedLeave->leaveRequest->type !== LeaveType::DINAS_LUAR) {
+                if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null) {
                     $timeOffCode = match ($approvedLeave->leaveRequest->type) {
                         LeaveType::CUTI => (string) ($mappings['timeoff_annual'] ?? 'CT'),
                         LeaveType::IZIN => (string) ($mappings['timeoff_izin'] ?? 'IZ'),
@@ -394,10 +375,10 @@ class ExportController extends Controller
             entity: 'attendance_logs',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'talenta_office', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
+            newValues: ['file' => 'office_attendance', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
         );
 
-        return $this->downloadReport('talenta-office-'.$start->toDateString(), 'Sheet1', $headers, $rows, $format);
+        return $this->downloadReport('office-attendance-'.$start->toDateString(), 'Sheet1', $headers, $rows, $format);
     }
 
     public function salesVisits(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
@@ -416,7 +397,7 @@ class ExportController extends Controller
 
         $salesUsers = User::query()
             ->with(['officeLocation:id,name,address,timezone,work_days'])
-            ->where('role', UserRole::EMPLOYEE_SALES)
+            ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
             ->whereDate('join_date', '<=', $endDate)
             ->where(function ($query) use ($startDate): void {
                 $query->whereNull('deactivated_at')
@@ -518,7 +499,7 @@ class ExportController extends Controller
             }
         }
 
-        $mappings = TalentaMapping::query()->pluck('mapping_value', 'mapping_key');
+        $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
         $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
 
         $holidaysByDate = Holiday::query()
@@ -582,73 +563,6 @@ class ExportController extends Controller
                     continue;
                 }
 
-                $schedule = $schedulesByUserDate->get($key);
-                $dayHolidays = $holidaysByDate->get($dateStr, Collection::empty());
-                $hasHoliday = $dayHolidays->contains(
-                    fn (Holiday $holiday): bool => $holiday->location_id === null
-                        || $holiday->location_id === $user->office_location_id
-                );
-                $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $hasHoliday, $schedule);
-                $isGantiHari = $schedule !== null
-                    && $schedule->source === ScheduleSource::MANUAL_OVERRIDE
-                    && $schedule->is_day_off;
-                $isCollectiveLeave = $dayHolidays->contains(
-                    fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
-                );
-
-                /** @var LeaveRequestDay|null $leaveDay */
-                $leaveDay = $leaveDaysByUserDate->get($key);
-                /** @var LeaveRequest|null $leave */
-                $leave = $leaveDay?->leaveRequest;
-
-                $shiftName = 'MKT';
-                $shiftCode = 'MKT';
-                $shiftLabel = 'MKT';
-
-                if ($leave !== null) {
-                    $type = 'Time Off';
-                    $description = match ($leave->type) {
-                        LeaveType::CUTI => 'Cuti Tahunan ('.(string) ($mappings['timeoff_annual'] ?? 'CT').')',
-                        LeaveType::IZIN => 'Izin ('.(string) ($mappings['timeoff_izin'] ?? 'IZ').')',
-                        LeaveType::SAKIT => 'Sakit ('.(string) ($mappings['timeoff_sakit'] ?? 'SK').')',
-                        LeaveType::DINAS_LUAR => 'Dinas Luar',
-                    };
-                    $statusLabel = 'Approved';
-                } elseif ($isCollectiveLeave) {
-                    $type = 'Time Off';
-                    $collectiveCode = $this->balanceService->isEligibleForAnnualLeave($user, $cursor)
-                        ? (string) ($mappings['timeoff_collective'] ?? 'CB')
-                        : (string) ($mappings['timeoff_collective_unpaid'] ?? 'CBU');
-                    $description = "Cuti Bersama ({$collectiveCode})";
-                    $statusLabel = 'Approved';
-                } elseif (! $isEffectiveWorkDay) {
-                    $type = 'Day Off';
-                    $shiftName = 'dayoff';
-                    $shiftCode = 'dayoff';
-                    $shiftLabel = 'dayoff';
-                    $description = $isGantiHari ? 'Libur (Ganti Hari)' : 'Libur Nasional/Mingguan';
-                    $statusLabel = 'Approved';
-                } elseif ($dateStr < ($todayLocalByUser[$user->id] ?? $dateStr)) {
-                    $allRejected = $nonCancelled->isNotEmpty()
-                        && $nonCancelled->every(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::REJECTED);
-                    $type = 'Absent';
-                    $description = $allRejected
-                        ? "Alpa - Ditolak HR ({$absentCode})"
-                        : "Alpa ({$absentCode})";
-                    $statusLabel = $allRejected ? 'Rejected' : 'Absent';
-                } else {
-                    continue;
-                }
-
-                $rows[] = [
-                    $dateStr, '00:00:00', $type,
-                    $user->nik, $user->name, $user->job_position ?? '',
-                    '', '',
-                    $shiftName, $shiftCode, $shiftLabel,
-                    $user->officeLocation->name, $user->officeLocation->name, $user->officeLocation->address,
-                    '',
-                    $description, 'System', $statusLabel,
-                ];
             }
 
             /** @var Collection<int, SalesVisit> $dayExportRows */
@@ -660,6 +574,11 @@ class ExportController extends Controller
                     ? "{$visit->visit_in_lat},{$visit->visit_in_lng}"
                     : '';
                 $flag = $visit->source->value === 'MANUAL_HR' ? 'Manual HR' : 'Mobile App';
+                $inDistance = (float) ($visit->visit_in_distance_m ?? 0);
+                $inRadius = (float) ($visit->outlet_radius_m ?? $visit->outletLocation->radius_m);
+                $inLabel = $inDistance <= $inRadius ? 'Di dalam radius' : 'Di luar radius';
+                $outDistance = (float) ($visit->visit_out_distance_m ?? 0);
+                $outLabel = $outDistance <= $inRadius ? 'Di dalam radius' : 'Di luar radius';
                 $statusLabel = match ($visit->verification_status) {
                     VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED => 'Approved',
                     VerificationStatus::PENDING_REVIEW => 'Pending',
@@ -673,7 +592,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $coord, $visit->outletLocation->name, $flag, $statusLabel,
+                        $coord, $visit->outletLocation->name.' - '.$inLabel, $flag, $statusLabel,
                     ];
                 }
 
@@ -687,7 +606,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $outCoord, trim($visit->outletLocation->name.' - '.($visit->visit_notes ?? '')), $flag, $statusLabel,
+                        $outCoord, trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $flag, $statusLabel,
                     ];
                 }
             }
@@ -814,7 +733,7 @@ class ExportController extends Controller
                     '-', '-', '-', '', '', '-', '-', '-', '', '', '',
                 ];
 
-                if ($user->role === UserRole::EMPLOYEE_SALES) {
+                if ($user->role === UserRole::EMPLOYEE && $visitsByUserDate->has($key)) {
                     $dayVisits = $visitsByUserDate->get($key, Collection::empty());
 
                     if ($leaveLabel !== null) {
@@ -898,16 +817,6 @@ class ExportController extends Controller
                     $row[11] = ! $isEffectiveWorkDay
                         ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
                         : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
-                    $rows[] = $row;
-
-                    continue;
-                }
-
-                if ($leave !== null && $leaveLabel !== null && $leave->type !== LeaveType::DINAS_LUAR) {
-                    $row = $baseRow;
-                    $row[11] = $leaveLabel;
-                    $row[16] = $leave->reason;
-                    $row[17] = $leave->reject_reason ?? '';
                     $rows[] = $row;
 
                     continue;

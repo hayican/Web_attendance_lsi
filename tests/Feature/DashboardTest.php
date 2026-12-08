@@ -9,7 +9,7 @@ test('guests are redirected to the login page', function () {
 });
 
 test('authenticated users are redirected from dashboard based on role', function () {
-    $officeUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $officeUser = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($officeUser)
         ->get(route('dashboard'))

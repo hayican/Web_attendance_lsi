@@ -11,7 +11,7 @@ test('users can login using NIK or email and are redirected by role', function (
     $office = User::factory()->create([
         'nik' => 'OFF100',
         'email' => 'off100@lsi.co.id',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
     ]);
 
     $this->post('/login', [
@@ -25,13 +25,13 @@ test('users can login using NIK or email and are redirected by role', function (
     $sales = User::factory()->create([
         'nik' => 'SLS100',
         'email' => 'sls100@lsi.co.id',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
     ]);
 
     $this->post('/login', [
         'email' => 'sls100@lsi.co.id',
         'password' => 'password',
-    ])->assertRedirect('/attendance/sales');
+    ])->assertRedirect('/attendance/office');
 
     $this->assertAuthenticatedAs($sales);
     $this->post('/logout');
@@ -113,7 +113,7 @@ test('inactive user cannot login and is logged out on active request', function 
 test('user with must_change_password is forced to security page', function () {
     $user = User::factory()->create([
         'must_change_password' => true,
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
     ]);
 
     $this->actingAs($user)
@@ -124,7 +124,7 @@ test('user with must_change_password is forced to security page', function () {
 test('user without consent is redirected to UU PDP consent page and decline logs out', function () {
     $user = User::factory()->create([
         'consent_accepted_at' => null,
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
     ]);
 
     $this->actingAs($user)
@@ -145,28 +145,23 @@ test('user without consent is redirected to UU PDP consent page and decline logs
     expect($user->fresh()?->consent_accepted_at)->not->toBeNull();
 });
 
-test('role middleware strictly separates office, sales, and HR routes', function () {
-    $office = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES]);
+test('role middleware allows unified employees on attendance routes and blocks admin', function () {
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
 
-    $this->actingAs($office)->get('/attendance/office')->assertOk();
-    $this->actingAs($office)->get('/attendance/sales')->assertForbidden();
-    $this->actingAs($office)->get('/admin/dashboard')->assertForbidden();
-
-    $this->actingAs($sales)->get('/attendance/sales')->assertOk();
-    $this->actingAs($sales)->get('/attendance/office')->assertForbidden();
-    $this->actingAs($sales)->get('/admin/dashboard')->assertForbidden();
+    $this->actingAs($employee)->get('/attendance/office')->assertOk();
+    $this->actingAs($employee)->get('/attendance/sales')->assertRedirect('/attendance/office?tab=kunjungan');
+    $this->actingAs($employee)->get('/admin/dashboard')->assertForbidden();
 
     $this->actingAs($hr)->get('/admin/dashboard')->assertOk();
     $this->actingAs($hr)->get('/attendance/office')->assertOk();
-    $this->actingAs($hr)->get('/attendance/sales')->assertForbidden();
+    $this->actingAs($hr)->get('/attendance/sales')->assertRedirect('/attendance/office?tab=kunjungan');
 });
 
 test('first-time login enforces password change before UU PDP consent and office access', function () {
     $user = User::factory()->create([
         'nik' => 'OFF901',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'must_change_password' => true,
         'consent_accepted_at' => null,
     ]);
@@ -233,7 +228,7 @@ test('public registration and self-service password reset routes return 404', fu
 
 test('EnsureSingleSession returns JSON 401 on API endpoints when session is replaced or revoked', function () {
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
     ]);
 
     Cache::put(EnsureSingleSession::key($user->id), 'other-session-id', now()->addMinutes(30));

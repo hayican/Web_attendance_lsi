@@ -45,51 +45,6 @@ class HistoryController extends Controller
             $endDate = $monthStart->endOfMonth()->toDateString();
         }
 
-        if ($user->role === UserRole::EMPLOYEE_SALES) {
-            $items = SalesVisit::query()
-                ->with(['outletLocation:id,name,code,address,timezone', 'activityCategory:id,name'])
-                ->where('user_id', $user->id)
-                ->whereDate('visit_date', '>=', $startDate)
-                ->whereDate('visit_date', '<=', $endDate)
-                ->orderByDesc('visit_date')
-                ->orderByDesc('visit_in_at')
-                ->get()
-                ->map(fn (SalesVisit $visit): array => [
-                    'id' => $visit->id,
-                    'date' => $visit->visit_date->toDateString(),
-                    'outlet_name' => $visit->outletLocation->name,
-                    'outlet_code' => $visit->outletLocation->code,
-                    'outlet_address' => $visit->outletLocation->address,
-                    'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
-                    'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
-                    'duration_minutes' => $visit->duration_minutes,
-                    'category' => $visit->activityCategory?->name,
-                    'visit_notes' => $visit->visit_notes,
-                    'visit_in_notes' => $visit->visit_in_notes,
-                    'visit_status' => $visit->visit_status->value,
-                    'verification_status' => $visit->verification_status->value,
-                    'anomaly_flags' => $visit->anomaly_flags ?? [],
-                    'reject_reason' => $visit->reject_reason,
-                    'source' => $visit->source->value,
-                    'photo_url' => $visit->visit_in_photo_url !== null
-                        ? $this->imageEvidence->signedUrl($visit->visit_in_photo_url)
-                        : null,
-                    'photo_expired_notice' => $visit->visit_in_photo_url === null
-                        ? ($visit->source === AttendanceSource::MANUAL_HR
-                            ? 'Tanpa foto (input manual HR)'
-                            : 'Berkas melewati retensi 12 bulan')
-                        : null,
-                ]);
-
-            return Inertia::render('sales/Riwayat', [
-                'mode' => 'sales',
-                'range' => $range,
-                'month' => $month,
-                'todayDate' => $todayDate,
-                'items' => $items,
-            ]);
-        }
-
         $items = AttendanceLog::query()
             ->with(['location:id,name,timezone', 'shift:id,code'])
             ->where('user_id', $user->id)
@@ -134,6 +89,31 @@ class HistoryController extends Controller
                     : null,
             ]);
 
+        $salesVisits = SalesVisit::query()
+            ->with('outletLocation:id,name,code,timezone,radius_m')
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', '>=', $startDate)
+            ->whereDate('visit_date', '<=', $endDate)
+            ->orderByDesc('visit_in_at')
+            ->get()
+            ->map(function (SalesVisit $visit): array {
+                $radius = $visit->outlet_radius_m ?? $visit->outletLocation->radius_m;
+                $distance = (float) ($visit->visit_in_distance_m ?? 0);
+
+                return [
+                    'id' => $visit->id,
+                    'date' => $visit->visit_date->toDateString(),
+                    'outlet_name' => $visit->outletLocation->name,
+                    'outlet_code' => $visit->outletLocation->code,
+                    'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
+                    'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
+                    'visit_status' => $visit->visit_status->value,
+                    'verification_status' => $visit->verification_status->value,
+                    'is_within_radius' => $distance <= $radius,
+                    'radius_label' => $distance <= $radius ? 'Di dalam radius' : 'Di luar radius',
+                ];
+            });
+
         $component = $user->role === UserRole::HR_ADMIN
             ? 'admin/RiwayatSaya'
             : 'office/Riwayat';
@@ -144,6 +124,8 @@ class HistoryController extends Controller
             'month' => $month,
             'todayDate' => $todayDate,
             'items' => $items,
+            'attendanceLogs' => $items,
+            'salesVisits' => $salesVisits,
         ]);
     }
 }

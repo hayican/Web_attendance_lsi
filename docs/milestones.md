@@ -27,7 +27,7 @@ Milestone 4: ESS (Cuti/Izin/Sakit/Dinas) &           │  (bergantung pada kehad
           │                                          │
           ▼                                          │
 Milestone 5: Dashboard HR, Verifikasi Side-by-Side,  │  (agregasi M2, M3, M4 + ekspor
-             Input Manual, Ekspor 3 Format & Audit   │   Talenta 26/18 kolom & Audit)
+             Input Manual, Ekspor 3 Format & Audit   │   Ekspor 26/18 kolom & Audit)
           │                                          │
           ▼                                          │
 Milestone 6: QA Menyeluruh (SQLite + MySQL),         │
@@ -62,7 +62,7 @@ Memastikan seluruh fondasi 14 tabel ERD PRD v8, keamanan autentikasi (single ses
 
 ### Status Eksisting di Codebase
 
-- `[DONE]` 14 tabel utama + `notifications` (termasuk migrasi `2026_11_27_000001_align_schema_with_prd_v8.php`), seluruh Eloquent model & Enum, `DatabaseSeeder` (5 cabang LSI, shift, pola, kategori, mapping Talenta).
+- `[DONE]` 14 tabel utama + `notifications` (termasuk migrasi `2026_11_27_000001_align_schema_with_prd_v8.php`), seluruh Eloquent model & Enum, `DatabaseSeeder` (5 cabang LSI, shift, pola, kategori, mapping Ekspor).
 - `[DONE]` Fortify login NIK/Email, `LoginThrottleService` (Redis/Cache `user_lock_version` + batas IP 30x/15m), middleware `EnsureSingleSession`, `EnsureUserIsActive`, `EnsurePasswordChanged`, `EnsureConsentAccepted`, `EnsureRole`, `EnsureDeviceCookie`.
 - `[DONE]` `ConsentController`, `TokenController` (`/api/tokens/gps`, `/api/tokens/camera`), `EvidenceController` (Signed URL), `AuditLogger` (hash chain SHA-256 + blacklist), `AuditLog` model guard, Docker Compose + `docker/mysql/init.sql` (`REVOKE UPDATE, DELETE` pada `audit_logs`).
 - `[DONE]` Token warna Corporate Brown (`resources/css/app.css`), `auth/Login.svelte`, `auth/Consent.svelte`, `EmployeeLayout.svelte`, `AppSidebar.svelte`.
@@ -193,8 +193,8 @@ Menyelesaikan seluruh fitur Employee Self-Service (`US-009`) dan pusat kendali M
 ### Status Eksisting di Codebase
 
 - `[DONE]` `LeaveController` (`/leave`), `LeaveApprovalController` (`/admin/leaves`), `LeaveBalanceService`, `ShiftScheduleGeneratorService`, `GenerateShiftSchedulesCommand`, `AnnualLeaveMaintenanceCommand`.
-- `[DONE]` CRUD Master Data di `MasterDataController` (karyawan, reset password, unlock, saldo cuti, shift, pola shift, lokasi kantor & toko, verifikasi NOO, kategori aktivitas, hari libur, mapping Talenta).
-- `[DONE]` Halaman `office/Pengajuan.svelte`, `sales/Pengajuan.svelte`, `admin/PengajuanSaya.svelte`, `admin/Leaves.svelte`, `admin/MasterData.svelte`, `admin/TalentaMapping.svelte`.
+- `[DONE]` CRUD Master Data di `MasterDataController` (karyawan, reset password, unlock, saldo cuti, shift, pola shift, lokasi kantor & toko, verifikasi NOO, kategori aktivitas, hari libur, mapping Ekspor).
+- `[DONE]` Halaman `office/Pengajuan.svelte`, `sales/Pengajuan.svelte`, `admin/PengajuanSaya.svelte`, `admin/Leaves.svelte`, `admin/MasterData.svelte`, `admin/ExportMapping.svelte`.
 - `[PARTIAL]` **Gap teridentifikasi pada audit kode:**
     - `MasterDataController::overrideSchedule` belum menerapkan batas tanggal 25, belum menolak `COLLECTIVE_LEAVE`, belum mewajibkan 2 fase `APPROVED` + `clock_out_at IS NOT NULL` untuk `ATTENDANCE_LOG` & `COMPLETED/AUTO_CLOSED` + `APPROVED` untuk `SALES_VISIT`, belum mengecek kunjungan sales aktif hari ini, dan belum memiliki endpoint batal/reschedule Ganti Hari.
     - `MasterDataController::importLeaveBalancesCsv` belum memakai header wajib `nik,year,adjustment_days,notes` dan belum menolak baris saldo positif untuk karyawan bermasa kerja `< 1 tahun`.
@@ -209,7 +209,7 @@ Menyelesaikan seluruh fitur Employee Self-Service (`US-009`) dan pusat kendali M
 - `[TODO]` **Tambah endpoint Batal / Reschedule Ganti Hari** (`POST /admin/users/{user}/schedule-override/cancel`): hanya HR Admin lain (`actor_id != user_id`), syarat `work_date >= todayLocal` dan belum ada kehadiran aktif di tanggal tersebut, mengembalikan baris `user_shift_schedules` ke jadwal `PATTERN` (atau menghapus override untuk sales) sehingga `compensation_source_*` terlepas dan tanggal asal bisa dijadwalkan ulang dalam batas tanggal 25, memanggil `recalculateLeaveRequestDays()`, dan mencatat `audit_logs`.
 - `[PARTIAL]` **Perbaiki `MasterDataController::importLeaveBalancesCsv`:**
     - Dukung header resmi `nik,year,adjustment_days,notes`, simpan `notes` ke `audit_logs.reason`, dan tolak (HTTP 422 / rollback atomik) baris yang mencoba memberi penyesuaian/saldo positif bagi karyawan dengan masa kerja `< 1 tahun` pada tahun target.
-- `[PARTIAL]` Audit `MasterDataController` (karyawan, shift, lokasi, libur, mapping Talenta):
+- `[PARTIAL]` Audit `MasterDataController` (karyawan, shift, lokasi, libur, mapping Ekspor):
     - Pastikan aturan minimal 2 `HR_ADMIN` aktif, anti self-manipulation (`target_user_id != actor_id`), blokir pindah role ke `EMPLOYEE_SALES` jika ada `DINAS_LUAR` `PENDING`/`APPROVED` `>= hari_ini` atau sesi absen/kunjungan berjalan, blokir nonaktifkan kantor `OFFICE` yang masih punya user aktif, dan `recalculateLeaveRequestDays()` mengecualikan `DINAS_LUAR` dari auto-cancel saat `total_days = 0.0`.
 - `[PARTIAL]` Audit `LeaveController` & `LeaveApprovalController` (US-009):
     - Verifikasi batas H-3 hari kerja efektif (`CUTI`), maks 2 hari kerja/bulan (`IZIN`), backdate H-2 hari kerja dari `end_date` (`SAKIT`/`IZIN`), validasi `DINAS_LUAR` (`start_date > today`, `scheduled_start_time <= shifts.end_time`, `+ durasi <= 23:59`, larangan `EMPLOYEE_SALES` HTTP 403, larangan batal tanggal yang sudah punya `attendance_logs` tertaut), validasi magic-bytes SKD `JPG/PNG/PDF <= 2 MB`, cuti lintas tahun (lazy init `Y+1`), email penolakan saat `DINAS_LUAR` `PENDING` hari-H ditolak, dan `AuditAction::OVERRIDE_LIMIT` pada override `> 2 hari/bulan`.
@@ -264,7 +264,7 @@ Menuntaskan pusat kendali operasional HR (`US-008` & `Lampiran 1`): tabel rekap 
 - `[PARTIAL]` **Perluas `storeManualAttendance` (atau tambah `storeManualVisit`):**
     - Dukung input manual darurat untuk `EMPLOYEE_SALES` (`sales_visits` dengan `source = MANUAL_HR`, pilih `outlet_location_id`, `visit_in_time`, opsional `visit_out_time` & `activity_category_id` — bila `visit_out_time` kosong simpan `visit_status = AUTO_CLOSED`, alasan min 10 karakter, non-self, `syncCollectiveLeaveFor`, `AuditAction::MANUAL_ATTENDANCE`).
 - `[PARTIAL]` **Audit ketat `ExportController` (File 1, File 2, File 3):**
-    - Verifikasi 26 header File 1 Talenta (Sheet `Sheet1`), urutan prioritas 1–6 per `(user_id, work_date)`, `use_offsite_schedule_for_talenta`, `export_offday_overtime_to_talenta` (dikecualikan bila sudah ditukar Ganti Hari via `compensation_source_type`/`compensation_source_id`), dan warning pra-ekspor bila ada `PENDING`/`PENDING_REVIEW` atau rentang mencakup `hari_ini`.
+    - Verifikasi 26 header File 1 Ekspor (Sheet `Sheet1`), urutan prioritas 1–6 per `(user_id, work_date)`, `use_offsite_schedule_for_export`, `export_offday_overtime_to_export` (dikecualikan bila sudah ditukar Ganti Hari via `compensation_source_type`/`compensation_source_id`), dan warning pra-ekspor bila ada `PENDING`/`PENDING_REVIEW` atau rentang mencakup `hari_ini`.
     - Verifikasi 18 header File 2 Sales (Sheet `Worksheet`), baris status harian (`Time Off`/`Absent`/`Day Off`), larangan menyisipkan `Absent` palsu saat masih ada kunjungan `PENDING_REVIEW`/`IN_PROGRESS` ketika checkbox unverified tidak dicentang, serta konsistensi baris `Absent` saat seluruh kunjungan `REJECTED` dan checkbox dicentang.
     - Verifikasi File 3 Audit Internal (grid seluruh karyawan aktif termasuk baris `CANCELLED` & ringkasan rentang lapangan harian sales) + sanitasi formula injection + audit log `EXPORT_ATTENDANCE`.
 - `[PARTIAL]` Audit `MasterDataController::auditLogsIndex`: pastikan dukungan filter (entity, action, actor, rentang tanggal) dan akses read-only untuk akun non-HR dengan `users.can_view_audit_logs = true`.

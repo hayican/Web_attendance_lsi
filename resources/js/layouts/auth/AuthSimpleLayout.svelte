@@ -80,7 +80,7 @@
     </aside>
 
     <main
-        class="relative -mt-6 flex flex-col justify-center rounded-t-3xl bg-white px-6 py-10 lg:mt-0 lg:rounded-none lg:bg-transparent lg:p-12"
+        class="relative -mt-6 flex flex-col justify-center rounded-t-3xl bg-card px-6 py-10 lg:mt-0 lg:rounded-none lg:bg-transparent lg:p-12"
     >
         <div class="mx-auto w-full max-w-sm">
             <div class="flex flex-col gap-2">

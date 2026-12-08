@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte';
+    import { Link, page, router } from '@inertiajs/svelte';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import Clock from '@lucide/svelte/icons/clock';
@@ -12,7 +12,16 @@
     import Users from '@lucide/svelte/icons/users';
     import X from '@lucide/svelte/icons/x';
     import Breadcrumbs from '@/components/Breadcrumbs.svelte';
+    import {
+        Avatar,
+        AvatarFallback,
+        AvatarImage,
+    } from '@/components/ui/avatar';
     import { SidebarTrigger } from '@/components/ui/sidebar';
+    import { currentUrlState } from '@/lib/currentUrl.svelte';
+    import { getInitials } from '@/lib/initials';
+    import { toUrl } from '@/lib/utils';
+    import { edit as editProfile } from '@/routes/profile';
     import type { BreadcrumbItem } from '@/types';
 
     let {
@@ -20,6 +29,18 @@
     }: {
         breadcrumbs?: BreadcrumbItem[];
     } = $props();
+
+    const url = currentUrlState();
+    const profileHref = toUrl(editProfile());
+    const authUser = $derived(page.props.auth?.user);
+    const profilePhotoUrl = $derived(
+        (page.props.profilePhotoUrl as string | null | undefined) ??
+            authUser?.avatar ??
+            null,
+    );
+    const userName = $derived(authUser?.name ?? 'HR Admin');
+    const userInitials = $derived(getInitials(userName));
+    const onProfilePage = $derived(url.currentUrl.startsWith('/settings/'));
 
     type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
 
@@ -167,7 +188,7 @@
             title: 'Mapping Kode Ekspor',
             section: 'Master Data',
             href: '/admin/export-mapping',
-            keywords: 'mapping kode ekspor export talenta payroll',
+            keywords: 'mapping kode ekspor export payroll',
         },
         // Pribadi & Audit
         {
@@ -202,7 +223,7 @@
             id: 'menu-profil-saya',
             title: 'Profil Saya',
             section: 'Pribadi & Audit',
-            href: '/settings/profile',
+            href: profileHref,
             keywords: 'profil saya profile pengaturan akun nama email',
         },
         {
@@ -257,10 +278,8 @@
         switch (role.toUpperCase()) {
             case 'HR_ADMIN':
                 return { label: 'HR Admin', tone: 'primary' };
-            case 'EMPLOYEE_SALES':
-                return { label: 'Tim Sales', tone: 'primary' };
-            case 'EMPLOYEE_OFFICE':
-                return { label: 'Staf Kantor', tone: 'primary' };
+            case 'EMPLOYEE':
+                return { label: 'Karyawan', tone: 'primary' };
             default:
                 return { label: role, tone: 'neutral' };
         }
@@ -761,10 +780,10 @@
 
         const toneMap: Record<BadgeTone, string> = {
             neutral: 'border-border bg-muted text-muted-foreground',
-            primary: 'border-[#8B5A2B]/25 bg-[#F0EFEC] text-[#4E2E17]',
-            success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-            warning: 'border-amber-200 bg-amber-50 text-amber-800',
-            danger: 'border-red-200 bg-red-50 text-red-700',
+            primary: 'border-primary/25 bg-muted text-primary',
+            success: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
+            warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
+            danger: 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300',
         };
         return `${base} ${toneMap[badge.tone ?? 'neutral']}`;
     }
@@ -773,7 +792,7 @@
 <svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
 
 <header
-    class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background px-6 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-6"
+    class="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 sm:gap-3 md:px-6"
 >
     <div class="flex min-w-0 items-center gap-2">
         <SidebarTrigger class="-ml-1 shrink-0" />
@@ -784,9 +803,10 @@
         {/if}
     </div>
 
-    <div bind:this={containerEl} class="relative ml-auto w-full max-w-md min-w-0">
+    <div class="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-3">
+        <div bind:this={containerEl} class="relative w-full max-w-md min-w-0">
         <div
-            class="flex h-9 items-center gap-2 rounded-full border border-border bg-white px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
+            class="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
         >
             {#if isLoading}
                 <LoaderCircle class="size-4 shrink-0 animate-spin text-primary" strokeWidth={1.5} />
@@ -844,7 +864,7 @@
                 id={LISTBOX_ID}
                 role="listbox"
                 aria-label="Hasil pencarian HR"
-                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-white text-foreground shadow-xl shadow-black/10"
+                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10"
             >
                 <div
                     bind:this={listboxEl}
@@ -879,8 +899,8 @@
                                                 }}
                                                 onclick={() => navigateTo(entry.item.href)}
                                                 class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors {isActive
-                                                    ? 'bg-[#8B5A2B] text-white'
-                                                    : 'text-foreground hover:bg-background'}"
+                                                    ? 'bg-primary text-primary-foreground'
+                                                    : 'text-foreground hover:bg-muted/70'}"
                                             >
                                                 <div class="flex min-w-0 flex-1 items-center gap-3">
                                                     <span
@@ -976,15 +996,15 @@
                 >
                     <div class="flex items-center gap-3">
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">↑↓</kbd>
+                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">↑↓</kbd>
                             <span>Navigasi</span>
                         </span>
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">Enter</kbd>
+                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">Enter</kbd>
                             <span>Buka</span>
                         </span>
                         <span class="inline-flex items-center gap-1">
-                            <kbd class="rounded border border-border bg-white px-1 py-0.5 text-[10px]">Esc</kbd>
+                            <kbd class="rounded border border-border bg-card px-1 py-0.5 text-[10px]">Esc</kbd>
                             <span>Tutup</span>
                         </span>
                     </div>
@@ -994,5 +1014,26 @@
                 </div>
             </div>
         {/if}
+        </div>
+
+        <Link
+            href={profileHref}
+            aria-label="Profil Saya"
+            aria-current={onProfilePage ? 'page' : undefined}
+            title={`Profil Saya — ${userName}`}
+            class="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border p-1 pr-1 text-xs font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pr-3 {onProfilePage
+                ? 'border-primary/50 bg-muted/60'
+                : 'border-border bg-card hover:border-primary/40 hover:bg-muted/60'}"
+        >
+            <Avatar class="size-7 shrink-0 border border-border/60">
+                {#if profilePhotoUrl}
+                    <AvatarImage src={profilePhotoUrl} alt={userName} />
+                {/if}
+                <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary">
+                    {userInitials}
+                </AvatarFallback>
+            </Avatar>
+            <span class="hidden max-w-36 truncate md:inline">{userName}</span>
+        </Link>
     </div>
 </header>

@@ -9,6 +9,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityCategory;
+use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
@@ -28,13 +29,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 use Throwable;
 
 class SalesVisitController extends Controller
 {
-    private const MAX_CANCELS_PER_DAY = 3;
+    public const MAX_CANCELS_PER_DAY = 3;
 
     public function __construct(
         private readonly GeoLocationService $geo,
@@ -45,133 +44,6 @@ class SalesVisitController extends Controller
         private readonly AttendanceHelperService $helper,
         private readonly LeaveBalanceService $balanceService,
     ) {}
-
-    public function index(Request $request): Response
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $user->load('officeLocation');
-
-        /** @var Location $homeOffice */
-        $homeOffice = $user->officeLocation;
-        $nowUtc = CarbonImmutable::now('UTC');
-        $todayBranch = $nowUtc->setTimezone($homeOffice->timezone)->toDateString();
-
-        // On-the-fly auto-close stale IN_PROGRESS visits from prior dates (US-005)
-        $this->autoCloseStaleVisits($user->id, $todayBranch);
-
-        $activeVisit = SalesVisit::query()
-            ->with('outletLocation')
-            ->where('user_id', $user->id)
-            ->where('visit_status', VisitStatus::IN_PROGRESS)
-            ->first();
-
-        $recentOutletIds = SalesVisit::query()
-            ->where('user_id', $user->id)
-            ->where('visit_status', '!=', VisitStatus::CANCELLED)
-            ->latest('visit_in_at')
-            ->limit(30)
-            ->pluck('outlet_location_id')
-            ->unique()
-            ->take(5)
-            ->values();
-
-        $recentOutlets = Location::query()
-            ->whereIn('id', $recentOutletIds)
-            ->where(function ($query) use ($user): void {
-                $query->where('status', LocationStatus::ACTIVE)
-                    ->orWhere(function ($sub) use ($user): void {
-                        $sub->where('status', LocationStatus::PENDING_VERIFICATION)
-                            ->where('created_by', $user->id);
-                    });
-            })
-            ->get()
-            ->sortBy(fn (Location $loc): int => (int) $recentOutletIds->search($loc->id))
-            ->map(fn (Location $loc): array => $this->serializeOutlet($loc, null))
-            ->values();
-
-        $cancelledTodayCount = SalesVisit::query()
-            ->where('user_id', $user->id)
-            ->whereDate('visit_date', $todayBranch)
-            ->where('visit_status', VisitStatus::CANCELLED)
-            ->count();
-
-        $cancelRemainingToday = max(0, self::MAX_CANCELS_PER_DAY - $cancelledTodayCount);
-
-        $todayVisits = SalesVisit::query()
-            ->with(['outletLocation', 'activityCategory'])
-            ->where('user_id', $user->id)
-            ->whereDate('visit_date', $todayBranch)
-            ->orderBy('visit_in_at')
-            ->get()
-            ->map(fn (SalesVisit $visit): array => [
-                'id' => $visit->id,
-                'outlet_name' => $visit->outletLocation->name,
-                'outlet_code' => $visit->outletLocation->code,
-                'outlet_address' => $visit->outletLocation->address,
-                'outlet_timezone' => $visit->outletLocation->timezone,
-                'visit_in_time' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
-                'visit_out_time' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
-                'duration_minutes' => $visit->duration_minutes,
-                'activity_category_name' => $visit->activityCategory?->name,
-                'visit_notes' => $visit->visit_notes,
-                'visit_in_notes' => $visit->visit_in_notes,
-                'cancel_reason' => $visit->cancel_reason,
-                'visit_status' => $visit->visit_status->value,
-                'verification_status' => $visit->verification_status->value,
-                'source' => $visit->source->value,
-                'reject_reason' => $visit->reject_reason,
-            ])
-            ->values();
-
-        $categories = ActivityCategory::query()
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name', 'exempt_short_duration']);
-
-        $rejectedOutlets = Location::query()
-            ->where('type', LocationType::OUTLET)
-            ->where('created_by', $user->id)
-            ->where('status', LocationStatus::INACTIVE)
-            ->latest('updated_at')
-            ->limit(5)
-            ->get()
-            ->map(fn (Location $loc): array => [
-                'id' => $loc->id,
-                'name' => $loc->name,
-                'address' => $loc->address,
-                'reject_reason' => $loc->reject_reason,
-            ])
-            ->values();
-
-        return Inertia::render('sales/Kunjungan', [
-            'homeTimezone' => $homeOffice->timezone,
-            'todayDate' => $todayBranch,
-            'serverTimeIso' => $nowUtc->toIso8601String(),
-            'isDayOff' => ! $this->balanceService->isEffectiveWorkDay($user, $todayBranch),
-            'hasApprovedTimeOff' => $this->scheduleResolver->hasApprovedTimeOff($user->id, $todayBranch),
-            'rejectedOutlets' => $rejectedOutlets,
-            'activeVisit' => $activeVisit !== null ? [
-                'id' => $activeVisit->id,
-                'outlet_name' => $activeVisit->outletLocation->name,
-                'outlet_code' => $activeVisit->outletLocation->code,
-                'outlet_address' => $activeVisit->outletLocation->address,
-                'outlet_radius_m' => $activeVisit->outlet_radius_m ?? $activeVisit->outletLocation->radius_m,
-                'outlet_timezone' => $activeVisit->outletLocation->timezone,
-                'visit_in_at' => $activeVisit->visit_in_at?->toIso8601String(),
-                'visit_in_time' => $activeVisit->visit_in_at?->setTimezone($activeVisit->outletLocation->timezone)->format('H:i'),
-                'verification_status' => $activeVisit->verification_status->value,
-                'reject_reason' => $activeVisit->reject_reason,
-                'can_cancel' => $cancelRemainingToday > 0
-                    && $activeVisit->visit_in_at !== null
-                    && $activeVisit->visit_in_at->diffInSeconds($nowUtc) <= 300,
-                'cancel_remaining_today' => $cancelRemainingToday,
-            ] : null,
-            'recentOutlets' => $recentOutlets,
-            'todayVisits' => $todayVisits,
-            'categories' => $categories,
-        ]);
-    }
 
     public function searchOutlets(Request $request): JsonResponse
     {
@@ -364,6 +236,25 @@ class SalesVisitController extends Controller
         $visitDate = $nowUtc->setTimezone($homeOffice->timezone)->toDateString();
         $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $visitDate);
 
+        $activeAttendance = AttendanceLog::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', $visitDate)
+            ->where('is_active_attempt', 1)
+            ->first();
+
+        if ($activeAttendance === null
+            || ! in_array($activeAttendance->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::PENDING_REVIEW, VerificationStatus::APPROVED], true)) {
+            throw ValidationException::withMessages([
+                'visit' => ['Clock-In aktif hari ini wajib dilakukan sebelum Visit-In.'],
+            ]);
+        }
+
+        if ($activeAttendance->clock_out_at !== null || $activeAttendance->clock_out_status !== null) {
+            throw ValidationException::withMessages([
+                'visit' => ['Anda sudah Clock-Out hari ini; Visit-In tidak dapat dilakukan.'],
+            ]);
+        }
+
         if ($this->scheduleResolver->hasApprovedTimeOff($user->id, $visitDate)) {
             throw ValidationException::withMessages([
                 'visit' => ['Anda tidak dapat berkunjung karena sedang dalam status Cuti/Izin/Sakit yang telah disetujui hari ini.'],
@@ -392,23 +283,11 @@ class SalesVisitController extends Controller
             distanceM: $distanceM,
             accuracyM: $accuracyM,
             radiusM: $outlet->radius_m,
-            isEntryPhase: true,
+            isEntryPhase: false,
         );
-
-        if ($geoEval['blocked']) {
-            throw ValidationException::withMessages([
-                'location' => [$geoEval['block_message'] ?? 'Jarak terlalu jauh dari toko.'],
-            ]);
-        }
 
         $isUnverifiedOutlet = $outlet->status === LocationStatus::PENDING_VERIFICATION;
         $notes = trim((string) ($validated['notes'] ?? ''));
-
-        if (($geoEval['requires_notes'] || $isUnverifiedOutlet || ! $isEffectiveWorkDay) && mb_strlen($notes) < 10) {
-            throw ValidationException::withMessages([
-                'notes' => ['Alasan Visit In wajib diisi minimal 10 karakter untuk toko NOO, luar radius, akurasi GPS rendah, atau hari libur/OFF.'],
-            ]);
-        }
 
         $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
         $this->tokenGuard->validateCameraToken((string) $validated['camera_token'], $user->id);
@@ -529,12 +408,11 @@ class SalesVisitController extends Controller
                     'visit_in_notes' => $notes !== '' ? $notes : null,
                     'visit_in_idempotency_key' => $idempotencyKey,
                     'visit_status' => VisitStatus::IN_PROGRESS,
-                    'verification_status' => $needsReview ? VerificationStatus::PENDING_REVIEW : VerificationStatus::AUTO_APPROVED,
+                    'verification_status' => VerificationStatus::AUTO_APPROVED,
                     'anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
-                $this->tokenGuard->consumeCameraToken((string) $validated['camera_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], (string) $validated['camera_token'], $user->id);
 
                 return $created;
             });
@@ -567,7 +445,10 @@ class SalesVisitController extends Controller
             return response()->json(['visit' => $visit, 'idempotent_replay' => true]);
         }
 
-        return response()->json(['visit' => $visit], 201);
+        return response()->json(['visit' => [...$visit->toArray(),
+            'is_within_radius' => $distanceM <= $outlet->radius_m,
+            'radius_label' => $distanceM <= $outlet->radius_m ? 'Di dalam radius' : 'Di luar radius',
+        ]], 201);
     }
 
     public function cancelVisitIn(Request $request, SalesVisit $visit): JsonResponse
@@ -789,9 +670,7 @@ class SalesVisitController extends Controller
                 }
 
                 $outFlags = array_values(array_unique($outFlags));
-                $verificationStatus = $outFlags !== []
-                    ? VerificationStatus::PENDING_REVIEW
-                    : VerificationStatus::AUTO_APPROVED;
+                $verificationStatus = VerificationStatus::AUTO_APPROVED;
 
                 $lockedVisit->update([
                     'visit_out_at' => $nowUtc,
@@ -811,7 +690,7 @@ class SalesVisitController extends Controller
                     'anomaly_flags' => $outFlags !== [] ? $outFlags : null,
                 ]);
 
-                $this->tokenGuard->consumeGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+                $this->tokenGuard->consumeAfterCommit((string) $validated['gps_session_token'], null, $user->id);
 
                 return $lockedVisit->fresh();
             });
@@ -834,7 +713,12 @@ class SalesVisitController extends Controller
             return response()->json(['visit' => $updatedVisit, 'idempotent_replay' => true]);
         }
 
-        return response()->json(['visit' => $updatedVisit]);
+        $radius = $updatedVisit->outlet_radius_m ?? $updatedVisit->outletLocation->radius_m;
+
+        return response()->json(['visit' => [...$updatedVisit->toArray(),
+            'is_within_radius' => $distanceM <= $radius,
+            'radius_label' => $distanceM <= $radius ? 'Di dalam radius' : 'Di luar radius',
+        ]]);
     }
 
     private function autoCloseStaleVisits(int $userId, string $todayBranch): void
@@ -853,7 +737,7 @@ class SalesVisitController extends Controller
 
             $stale->update([
                 'visit_status' => VisitStatus::AUTO_CLOSED,
-                'verification_status' => VerificationStatus::PENDING_REVIEW,
+                'verification_status' => VerificationStatus::AUTO_APPROVED,
                 'anomaly_flags' => $flags,
             ]);
         }

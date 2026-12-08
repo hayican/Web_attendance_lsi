@@ -29,7 +29,6 @@ class LoginResponse implements LoginResponseContract
 
         $target = match ($user?->role) {
             UserRole::HR_ADMIN => '/admin/dashboard',
-            UserRole::EMPLOYEE_SALES => '/attendance/sales',
             default => '/attendance/office',
         };
 

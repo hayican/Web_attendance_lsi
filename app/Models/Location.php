@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property int $radius_m
  * @property string $timezone
  * @property array<int, int> $work_days
+ * @property int|null $default_shift_pattern_id
  * @property LocationStatus $status
  * @property string|null $reject_reason
  * @property int|null $created_by
@@ -39,6 +40,7 @@ use Illuminate\Support\Carbon;
     'radius_m',
     'timezone',
     'work_days',
+    'default_shift_pattern_id',
     'status',
     'reject_reason',
     'created_by',
@@ -67,6 +69,12 @@ class Location extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return BelongsTo<ShiftPattern, $this> */
+    public function defaultShiftPattern(): BelongsTo
+    {
+        return $this->belongsTo(ShiftPattern::class, 'default_shift_pattern_id');
     }
 
     /** @return HasMany<User, $this> */

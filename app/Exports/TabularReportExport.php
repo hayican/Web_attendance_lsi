@@ -13,7 +13,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
  * One sheet, string-typed cells: keeps NIK leading zeros, HH:mm values, dates and
- * "lat,lng" intact for Mekari Talenta import, and keeps sanitised cells literal.
+ * "lat,lng" intact for spreadsheet export, and keeps sanitised cells literal.
  */
 class TabularReportExport extends StringValueBinder implements FromArray, ShouldAutoSize, WithCustomValueBinder, WithHeadings, WithStyles, WithTitle
 {

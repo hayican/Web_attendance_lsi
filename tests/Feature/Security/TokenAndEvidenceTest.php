@@ -5,8 +5,12 @@ use App\Http\Middleware\EnsureDeviceCookie;
 use App\Models\User;
 use App\Services\ImageEvidenceService;
 use App\Services\TokenGuardService;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -53,7 +57,7 @@ test('gps_session_token and camera_token are single-use, user-bound, and enforce
 });
 
 test('token API endpoints require authenticated consented user and issue valid tokens', function () {
-    $user = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $user = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->postJson('/api/tokens/gps')->assertUnauthorized();
 
@@ -71,8 +75,8 @@ test('token API endpoints require authenticated consented user and issue valid t
 test('image evidence service rejects fake images, watermarks valid photos, and protects signed URLs by owner or HR', function () {
     Storage::fake('local');
 
-    $owner = User::factory()->create(['nik' => 'OFF500', 'role' => UserRole::EMPLOYEE_OFFICE]);
-    $otherEmployee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $owner = User::factory()->create(['nik' => 'OFF500', 'role' => UserRole::EMPLOYEE]);
+    $otherEmployee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
 
     $service = app(ImageEvidenceService::class);
@@ -156,7 +160,7 @@ test('failed token consume attempt by another user does not destroy the owner to
 test('image evidence service rejects decompression-bomb images exceeding 6000px or 25MP', function () {
     Storage::fake('local');
 
-    $owner = User::factory()->create(['nik' => 'OFF501', 'role' => UserRole::EMPLOYEE_OFFICE]);
+    $owner = User::factory()->create(['nik' => 'OFF501', 'role' => UserRole::EMPLOYEE]);
     $service = app(ImageEvidenceService::class);
 
     $makePngHeader = static function (int $width, int $height): string {
@@ -242,4 +246,24 @@ test('evidence PDF is served as a non-cacheable attachment', function () {
         ->and($cacheControl)->toContain('max-age=0')
         ->and($disposition)->toContain('attachment')
         ->and($disposition)->toContain("filename*=utf-8''");
+});
+
+test('cache lock timeout during token consume becomes a 422 validation error', function () {
+    $user = User::factory()->create();
+
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->once()->andReturn($lock);
+
+    Route::post('/__test/consume-gps-token', function (Request $request) {
+        app(TokenGuardService::class)->consumeGpsSessionToken(
+            (string) $request->input('token'),
+            (int) $request->input('user_id'),
+        );
+
+        return response()->noContent();
+    });
+
+    $this->postJson('/__test/consume-gps-token', ['token' => 'missing', 'user_id' => $user->id])
+        ->assertUnprocessable();
 });

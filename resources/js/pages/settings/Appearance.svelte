@@ -4,7 +4,7 @@
     export const layout = {
         breadcrumbs: [
             {
-                title: 'Appearance settings',
+                title: 'Tampilan',
                 href: editAppearance(),
             },
         ],
@@ -25,7 +25,7 @@
     <Heading
         variant="small"
         title="Tampilan"
-        description="Aplikasi ini menggunakan Mode Terang sebagai standar tampilan corporate PT. LSI."
+        description="Pilih tema tampilan Terang, Gelap, atau ikuti pengaturan Sistem perangkat Anda."
     />
     <AppearanceTabs />
 </div>

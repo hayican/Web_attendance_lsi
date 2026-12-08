@@ -43,10 +43,10 @@ test('audit logs are hash-chained and append-only', function () {
 test('audit logs are readable by HR admins and flagged users only', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
     $viewer = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'can_view_audit_logs' => true,
     ]);
-    $plain = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $plain = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($hr)->get('/admin/audit-logs')->assertOk();
     $this->actingAs($viewer)->get('/admin/audit-logs')->assertOk();
@@ -113,7 +113,7 @@ test('audit page marks pre-hash logs as legacy', function () {
 
 test('deactivating and reactivating a user stamps and clears deactivated_at', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($hr)
         ->patchJson("/admin/users/{$employee->id}", ['is_active' => false])
@@ -257,4 +257,37 @@ test('audit hashes are canonical and sensitive keys never persist', function () 
     );
 
     expect($next->prev_hash)->toBe($log->row_hash);
+});
+
+test('audit log is not written when the business transaction rolls back', function () {
+    $actor = User::factory()->create();
+    $logger = app(AuditLogger::class);
+
+    expect(function () use ($logger, $actor): void {
+        DB::transaction(function () use ($logger, $actor): void {
+            $logger->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $actor->id,
+                action: AuditAction::CREATE,
+                newValues: ['name' => 'Rolled back'],
+            );
+
+            throw new RuntimeException('force rollback');
+        });
+    })->toThrow(RuntimeException::class);
+
+    expect(AuditLog::query()->count())->toBe(0);
+
+    $log = $logger->log(
+        actorId: $actor->id,
+        entity: 'users',
+        recordId: $actor->id,
+        action: AuditAction::CREATE,
+        newValues: ['name' => 'After rollback'],
+    );
+
+    expect($log)->not->toBeNull()
+        ->and($log->prev_hash)->toBeNull()
+        ->and($logger->verifyHash($log))->toBeTrue();
 });

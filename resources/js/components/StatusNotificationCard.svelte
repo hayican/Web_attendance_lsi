@@ -33,7 +33,7 @@
     aria-live={isSuccess ? 'polite' : 'assertive'}
 >
     <div
-        class="absolute top-0 left-1/2 z-10 flex size-14 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white shadow-md {isSuccess
+        class="absolute top-0 left-1/2 z-10 flex size-14 -translate-x-1/2 items-center justify-center rounded-full border-4 border-card shadow-md {isSuccess
             ? 'animate-check-pop bg-[var(--notif-success)] text-white'
             : 'animate-cross-pop bg-[var(--notif-error)] text-white'}"
         aria-hidden="true"
@@ -46,16 +46,16 @@
     </div>
 
     <div
-        class="rounded-2xl border bg-white text-center shadow-lg {compact
+        class="rounded-2xl border bg-card text-center shadow-lg {compact
             ? 'px-3.5 pt-9 pb-3.5'
             : 'px-4 pt-9 pb-4'} {isSuccess
             ? 'border-[var(--notif-success-border)]'
             : 'border-[var(--notif-error-border)]'}"
     >
-        <p class="text-sm font-semibold text-stone-900">
+        <p class="text-sm font-semibold text-foreground">
             {title}
         </p>
-        <p class="mt-1 text-xs leading-relaxed text-stone-600">
+        <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
             {message}
         </p>
 
@@ -75,7 +75,7 @@
                     <Button
                         type="button"
                         variant="outline"
-                        class="min-h-11 w-full cursor-pointer rounded-xl border-stone-300 text-stone-700"
+                        class="min-h-11 w-full cursor-pointer rounded-xl"
                         disabled={actionBusy}
                         onclick={onDismiss}
                     >

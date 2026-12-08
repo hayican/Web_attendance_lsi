@@ -56,7 +56,7 @@ test('attendance:generate-schedules generates 90-day horizon, is idempotent, and
     ]);
 
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => $pattern->id,
         'is_active' => true,
@@ -181,7 +181,7 @@ test('attendance:prune-retention, leave:annual-maintenance, and attendance:close
         'timezone' => 'Asia/Jakarta',
     ]);
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'is_active' => true,
         'join_date' => '2024-01-10',
@@ -296,7 +296,7 @@ test('attendance:prune-retention prunes attendance logs with only clock_out_lat/
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 

@@ -7,8 +7,6 @@ use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
-use App\Enums\ScheduleSource;
-use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Models\AttendanceLog;
@@ -270,9 +268,7 @@ class LeaveBalanceService
     public function isEffectiveWorkDay(User $user, string $date): bool
     {
         $isHoliday = $this->scheduleResolver->isHoliday($date, $user->office_location_id);
-        $schedule = $user->role === UserRole::EMPLOYEE_SALES
-            ? $user->shiftSchedules()->whereDate('work_date', $date)->first()
-            : $this->scheduleResolver->resolveOrCreateSchedule($user, $date);
+        $schedule = $this->scheduleResolver->resolveOrCreateSchedule($user, $date);
 
         return $this->isEffectiveWorkDayFrom($user, $date, $isHoliday, $schedule);
     }
@@ -301,13 +297,6 @@ class LeaveBalanceService
 
         $dayIso = CarbonImmutable::parse($date)->dayOfWeekIso;
         $workDays = ($location ?? $user->officeLocation)->work_days;
-        if ($user->role === UserRole::EMPLOYEE_SALES) {
-            $manualDayOff = $schedule !== null
-                && $schedule->is_day_off
-                && $schedule->source === ScheduleSource::MANUAL_OVERRIDE;
-
-            return ! $manualDayOff && in_array($dayIso, $workDays, true);
-        }
 
         return $schedule !== null
             ? ! $schedule->is_day_off
@@ -397,7 +386,7 @@ class LeaveBalanceService
                         ->sum('day_value');
 
                     $updates = ['total_days' => $newTotal];
-                    if ($newTotal <= 0.0 && $leaveRequest->type !== LeaveType::DINAS_LUAR) {
+                    if ($newTotal <= 0.0) {
                         $updates['status'] = LeaveStatus::CANCELLED;
                         $leaveRequest->days()
                             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])

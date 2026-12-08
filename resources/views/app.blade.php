@@ -4,6 +4,24 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
+        <script>
+            (function () {
+                try {
+                    var stored = window.localStorage.getItem('appearance');
+                    if (stored !== 'light' && stored !== 'dark' && stored !== 'system') {
+                        var match = document.cookie.match(/(?:^|; )appearance=(light|dark|system)(?:;|$)/);
+                        stored = match ? match[1] : 'system';
+                    }
+                    var prefersDark =
+                        typeof window.matchMedia === 'function' &&
+                        window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    var isDark = stored === 'dark' || (stored === 'system' && prefersDark);
+                    document.documentElement.classList.toggle('dark', isDark);
+                    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+                } catch (e) {}
+            })();
+        </script>
+
         <link
             rel="icon"
             href="/images/logo-ladang-lima.svg"

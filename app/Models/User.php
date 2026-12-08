@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,6 +18,16 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property string $nik
+ * @property string|null $nik_ktp
+ * @property string|null $phone
+ * @property Carbon|null $birth_date
+ * @property string|null $marital_status
+ * @property string|null $religion
+ * @property string|null $ktp_address
+ * @property string|null $current_address
+ * @property Carbon|null $contract_end_date
+ * @property string|null $bank_account_number
+ * @property string|null $bank_name
  * @property string $email
  * @property string $name
  * @property string $password
@@ -30,6 +41,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $organization
  * @property string|null $job_position
  * @property string|null $job_level
+ * @property int|null $division_id
  * @property string|null $employment_status
  * @property bool $is_active
  * @property bool $can_view_audit_logs
@@ -41,6 +53,16 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'nik',
+    'nik_ktp',
+    'phone',
+    'birth_date',
+    'marital_status',
+    'religion',
+    'ktp_address',
+    'current_address',
+    'contract_end_date',
+    'bank_account_number',
+    'bank_name',
     'email',
     'name',
     'password',
@@ -54,6 +76,7 @@ use Illuminate\Support\Carbon;
     'organization',
     'job_position',
     'job_level',
+    'division_id',
     'employment_status',
     'is_active',
     'can_view_audit_logs',
@@ -77,6 +100,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'can_view_audit_logs' => 'boolean',
             'deactivated_at' => 'datetime',
             'join_date' => 'date',
+            'birth_date' => 'date',
+            'contract_end_date' => 'date',
             'consent_accepted_at' => 'datetime',
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
@@ -101,6 +126,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(UserShiftSchedule::class, 'user_id');
     }
 
+    /** @return BelongsTo<Division, $this> */
+    public function division(): BelongsTo
+    {
+        return $this->belongsTo(Division::class);
+    }
+
     /** @return HasMany<AttendanceLog, $this> */
     public function attendanceLogs(): HasMany
     {
@@ -123,5 +154,29 @@ class User extends Authenticatable implements MustVerifyEmail
     public function leaveBalances(): HasMany
     {
         return $this->hasMany(LeaveBalance::class, 'user_id');
+    }
+
+    public static function maskLastFour(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return str_repeat('*', max(0, strlen($value) - 4)).substr($value, -4);
+    }
+
+    public function contractAlert(CarbonImmutable $today): ?string
+    {
+        if ($this->contract_end_date === null) {
+            return null;
+        }
+
+        $start = $today->startOfDay();
+
+        if ($this->contract_end_date->lt($start)) {
+            return 'EXPIRED';
+        }
+
+        return $this->contract_end_date->lte($start->addDays(30)) ? 'EXPIRING_SOON' : null;
     }
 }

@@ -11,31 +11,34 @@
 
 <script lang="ts">
     import { Link, page, router } from '@inertiajs/svelte';
+    import { onDestroy } from 'svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import Calendar from '@lucide/svelte/icons/calendar';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
-    import Check from '@lucide/svelte/icons/check';
-    import Clock from '@lucide/svelte/icons/clock';
     import Database from '@lucide/svelte/icons/database';
     import Download from '@lucide/svelte/icons/download';
     import FileCheck from '@lucide/svelte/icons/file-check';
     import History from '@lucide/svelte/icons/history';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-    import ShieldAlert from '@lucide/svelte/icons/shield-alert';
     import Store from '@lucide/svelte/icons/store';
-    import Users from '@lucide/svelte/icons/users';
-    import X from '@lucide/svelte/icons/x';
+    import AttendanceDetailModal, {
+        fetchRecapDetail,
+        flagBadgeClass,
+        flagLabel,
+        phaseLabel,
+        verificationLabel,
+        type AttendanceDetailItem,
+    } from '@/components/admin/AttendanceDetailModal.svelte';
     import AppHead from '@/components/AppHead.svelte';
-    import VerificationMap from '@/components/VerificationMap.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken, requestFreshGps, type FreshGpsResult } from '@/lib/gpsClient';
 
     type QueueItem = {
-        kind: 'attendance' | 'visit';
+        kind: 'attendance';
         id: number;
-        phase: 'clock_in' | 'clock_out' | 'visit';
+        phase: 'clock_in' | 'clock_out';
         user_id: number;
         nik: string;
         name: string;
@@ -55,11 +58,6 @@
         review_locked: boolean;
         visit_status?: 'IN_PROGRESS' | 'COMPLETED' | 'AUTO_CLOSED' | 'CANCELLED';
         default_out_time?: string | null;
-        dinas_info?: {
-            destination_location: string;
-            scheduled_start_time: string | null;
-            status: string;
-        } | null;
         is_collective_leave_date?: boolean;
         shared_device_peers?: { nik: string; name: string; time: string | null }[];
     };
@@ -77,6 +75,7 @@
         visit_count: number;
         attendance_status: string;
         verification_status: string;
+        flags: string[];
         source: string;
         rejected_log_id: number | null;
         rejected_phase: 'clock_in' | 'clock_out' | null;
@@ -104,6 +103,8 @@
         verification_status: string;
         anomaly_flags: string[];
         notes: string | null;
+        is_within_radius?: boolean;
+        radius_label?: string;
     };
 
     type RecentManualEntry = {
@@ -133,8 +134,6 @@
         employees: { id: number; nik: string; name: string; role: string }[];
         shifts: { id: number; code: string; name: string }[];
         recentManualEntries?: RecentManualEntry[];
-        outlets?: { id: number; code: string; name: string }[];
-        categories?: { id: number; name: string }[];
     };
 
     let {
@@ -152,8 +151,6 @@
         employees,
         shifts,
         recentManualEntries = [],
-        outlets = [],
-        categories = [],
     }: DashboardProps = $props();
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
@@ -166,6 +163,7 @@
     let filterSource = $state('');
 
     let activeReview = $state<QueueItem | null>(null);
+    let reviewError = $state<string | null>(null);
     let rejectReason = $state('');
     let manualOutTime = $state('');
     let selectedKeys = $state<string[]>([]);
@@ -173,8 +171,6 @@
     let manualUserId = $state<number | ''>('');
     let manualDate = $state('');
     let manualShiftId = $state<number | ''>('');
-    let manualOutletId = $state<number | ''>('');
-    let manualCategoryId = $state<number | ''>('');
     let manualIn = $state('08:00');
     let manualOut = $state('');
     let manualReason = $state('');
@@ -184,16 +180,77 @@
     let includeUnverifiedSales = $state(false);
     let exportFormat = $state<'xlsx' | 'csv'>('xlsx');
     let correctTarget = $state<RecapRow | null>(null);
+    let correctError = $state<string | null>(null);
     let correctReason = $state('');
     let correctClockIn = $state('');
     let correctClockOut = $state('');
     let correctVisitTarget = $state<SalesVisitRow | null>(null);
+    let correctVisitError = $state<string | null>(null);
     let correctVisitReason = $state('');
     let exportConfirm = $state<{ url: string; message: string } | null>(null);
+    let exporting = $state<'office' | 'sales' | 'audit' | null>(null);
+    let exportStatus = $state<string | null>(null);
     let gpsState = $state<FreshGpsResult | null>(null);
     let gpsLoading = $state(false);
     let feedback = $state<string | null>(null);
     let busy = $state(false);
+
+    let detailItem = $state<AttendanceDetailItem | null>(null);
+    let detailLoading = $state(false);
+    let detailNotFound = $state<string | null>(null);
+    let detailError = $state<string | null>(null);
+    let detailSubject = $state<string | null>(null);
+    let detailController: AbortController | null = null;
+
+    function closeDetailModal() {
+        detailController?.abort();
+        detailController = null;
+        detailLoading = false;
+        detailItem = null;
+        detailNotFound = null;
+        detailError = null;
+        detailSubject = null;
+    }
+
+    async function openRecapDetail(row: RecapRow) {
+        detailController?.abort();
+        const controller = new AbortController();
+        detailController = controller;
+
+        detailItem = null;
+        detailNotFound = null;
+        detailError = null;
+        detailSubject = `${row.nik} — ${row.name} (${selectedDate})`;
+        detailLoading = true;
+
+        try {
+            const result = await fetchRecapDetail(
+                row.user_id,
+                selectedDate,
+                controller.signal,
+            );
+            if (controller.signal.aborted) return;
+
+            if (result.status === 'found') {
+                detailItem = result.item;
+            } else if (result.status === 'not_found') {
+                detailNotFound = result.message;
+            } else {
+                detailError = result.message;
+            }
+        } catch (err) {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            detailError = 'Gagal memuat detail absensi.';
+        } finally {
+            if (detailController === controller) {
+                detailLoading = false;
+            }
+        }
+    }
+
+    onDestroy(() => {
+        detailController?.abort();
+    });
 
     async function refreshAdminGps() {
         gpsLoading = true;
@@ -223,32 +280,17 @@
             if (filterRole && r.role !== filterRole) return false;
             if (filterStatus && !r.attendance_status.includes(filterStatus))
                 return false;
+            if (filterFlag && !r.flags.includes(filterFlag)) return false;
             if (filterSource && r.source !== filterSource) return false;
             return true;
         }),
     );
 
-    const selectedManualUser = $derived(
-        employees.find((e) => e.id === Number(manualUserId)) ?? null,
-    );
-    const isManualSales = $derived(
-        selectedManualUser?.role === 'EMPLOYEE_SALES',
-    );
-
-    const filteredQueue = $derived(
-        pendingQueue.filter((q) => {
-            if (filterFlag && !q.flags.includes(filterFlag)) return false;
-            return true;
-        }),
-    );
+    const filteredQueue = $derived(pendingQueue);
 
     const kpi = $derived({
         total: dailyRecap.length,
-        hadir: dailyRecap.filter(
-            (r) =>
-                r.attendance_status === 'Hadir' ||
-                r.attendance_status === 'Dinas Luar',
-        ).length,
+        hadir: dailyRecap.filter((r) => r.attendance_status === 'Hadir').length,
         terlambat: dailyRecap.filter((r) => r.attendance_status === 'Terlambat')
             .length,
         absen: dailyRecap.filter(
@@ -260,7 +302,7 @@
     });
 
     const badgeBase =
-        'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border whitespace-nowrap';
+        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap';
 
     function statusBadgeClass(status: string): string {
         if (
@@ -268,67 +310,26 @@
             status === 'AUTO_APPROVED' ||
             status === 'APPROVED'
         ) {
-            return `${badgeBase} text-green-700 bg-green-50 border-green-300`;
+            return `${badgeBase} text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/60`;
         }
         if (
-            status === 'Dinas Luar' ||
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-blue-700 bg-blue-50 border-blue-300`;
+            return `${badgeBase} text-primary bg-muted border-primary/25`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
-            return `${badgeBase} text-red-700 bg-red-50 border-red-300`;
+            return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
         }
         if (
             status === 'Terlambat' ||
             status.startsWith('Belum Absen') ||
             status === 'PENDING_REVIEW'
         ) {
-            return `${badgeBase} text-yellow-800 bg-yellow-50 border-yellow-300`;
+            return `${badgeBase} text-amber-800 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-950/50 dark:border-amber-800/60`;
         }
-        return `${badgeBase} text-stone-700 bg-stone-100 border-stone-300`;
+        return `${badgeBase} text-muted-foreground bg-muted border-border`;
     }
-
-    function flagBadgeClass(flag: string): string {
-        const critical = [
-            'SHARED_DEVICE',
-            'IMPOSSIBLE_TRAVEL',
-            'REPEATED_COORDS',
-            'CONSTANT_ACCURACY',
-            'STALE_TIMESTAMP',
-        ];
-        if (critical.includes(flag)) {
-            return `${badgeBase} text-rose-800 bg-rose-50 border-rose-300`;
-        }
-        return `${badgeBase} text-yellow-800 bg-yellow-50 border-yellow-300`;
-    }
-
-    const flagLabels: Record<string, string> = {
-        OUT_OF_RADIUS: 'Di luar radius',
-        UNCERTAIN_ACCURACY: 'Akurasi GPS meragukan',
-        LOW_ACCURACY: 'Sinyal GPS lemah',
-        SHARED_DEVICE: 'Perangkat dipakai bersama',
-        IMPOSSIBLE_TRAVEL: 'Perpindahan lokasi terlalu cepat',
-        REPEATED_COORDS: 'Titik GPS berulang',
-        CONSTANT_ACCURACY: 'Akurasi GPS selalu sama',
-        STALE_TIMESTAMP: 'Data GPS kedaluwarsa',
-        EARLY_LEAVE: 'Pulang lebih awal',
-        LATE_PERMISSION: 'Izin masuk siang',
-        MISSED_CLOCK_OUT: 'Belum Clock-Out',
-        MISSED_VISIT_OUT: 'Belum Visit Out',
-        OFFSITE_DUTY: 'Dinas luar',
-        OFF_DAY_ATTENDANCE: 'Hadir di hari libur',
-        UNVERIFIED_OUTLET: 'Toko baru belum diverifikasi',
-        SHORT_DURATION: 'Kunjungan terlalu singkat',
-    };
-
-    const verificationLabels: Record<string, string> = {
-        AUTO_APPROVED: 'Otomatis disetujui',
-        APPROVED: 'Disetujui',
-        PENDING_REVIEW: 'Perlu dicek',
-        REJECTED: 'Ditolak',
-    };
 
     const visitStatusLabels: Record<string, string> = {
         IN_PROGRESS: 'Sedang berkunjung',
@@ -337,32 +338,14 @@
         CANCELLED: 'Dibatalkan',
     };
 
-    const phaseLabels: Record<string, string> = {
-        clock_in: 'Masuk',
-        clock_out: 'Pulang',
-        visit: 'Kunjungan',
-    };
-
     const holidayTypeLabels: Record<string, string> = {
         NATIONAL: 'Nasional',
         LOCAL: 'Lokal',
         COLLECTIVE_LEAVE: 'Cuti Bersama',
     };
 
-    function flagLabel(flag: string): string {
-        return flagLabels[flag] ?? flag;
-    }
-
-    function verificationLabel(status: string): string {
-        return verificationLabels[status] ?? status;
-    }
-
     function visitStatusLabel(status: string): string {
         return visitStatusLabels[status] ?? status;
-    }
-
-    function phaseLabel(phase: string): string {
-        return phaseLabels[phase] ?? phase;
     }
 
     function holidayTypeLabel(type: string): string {
@@ -381,24 +364,22 @@
 
     function openReviewModal(item: QueueItem) {
         activeReview = item;
+        reviewError = null;
         rejectReason = '';
         manualOutTime = item.default_out_time ?? '';
     }
 
-    async function reviewOne(item: QueueItem, decision: 'APPROVED' | 'REJECTED') {
+    async function reviewOne(item: AttendanceDetailItem, decision: 'APPROVED' | 'REJECTED') {
         if (decision === 'REJECTED' && !rejectReason.trim()) {
-            feedback = 'Alasan penolakan wajib diisi.';
+            reviewError = 'Alasan penolakan wajib diisi.';
             return;
         }
 
         busy = true;
-        feedback = null;
+        reviewError = null;
 
         try {
-            const url =
-                item.kind === 'attendance'
-                    ? `/admin/attendance/${item.id}/review`
-                    : `/admin/visits/${item.id}/review`;
+            const url = `/admin/attendance/${item.id}/review`;
 
             const payload: Record<string, string | null> = {
                 phase: item.phase,
@@ -410,16 +391,9 @@
             if (
                 decision === 'APPROVED' &&
                 manualOutTime &&
-                item.flags.includes('MISSED_CLOCK_OUT')
+                (item.flags ?? []).includes('MISSED_CLOCK_OUT')
             ) {
                 payload.clock_out_at = `${item.date} ${manualOutTime}:00`;
-            }
-            if (
-                decision === 'APPROVED' &&
-                manualOutTime &&
-                item.flags.includes('MISSED_VISIT_OUT')
-            ) {
-                payload.visit_out_at = `${item.date} ${manualOutTime}:00`;
             }
 
             const res = await fetch(url, {
@@ -434,13 +408,16 @@
             });
 
             if (!res.ok) {
-                const err = (await res.json()) as { message?: string };
-                feedback = err.message ?? 'Gagal memproses verifikasi.';
+                const err = (await res.json().catch(() => ({}))) as { message?: string };
+                reviewError = err.message ?? 'Gagal memproses verifikasi.';
                 return;
             }
 
             activeReview = null;
+            reviewError = null;
             router.reload();
+        } catch {
+            reviewError = 'Koneksi bermasalah. Gagal memproses verifikasi.';
         } finally {
             busy = false;
         }
@@ -492,26 +469,14 @@
                     Accept: 'application/json',
                     'X-XSRF-TOKEN': readXsrfToken(),
                 },
-                body: JSON.stringify(
-                    isManualSales
-                        ? {
-                              user_id: manualUserId,
-                              work_date: manualDate,
-                              outlet_location_id: manualOutletId || null,
-                              visit_in_time: manualIn,
-                              visit_out_time: manualOut || null,
-                              activity_category_id: manualCategoryId || null,
-                              reason: manualReason,
-                          }
-                        : {
-                              user_id: manualUserId,
-                              work_date: manualDate,
-                              shift_id: manualShiftId || null,
-                              clock_in_time: manualIn,
-                              clock_out_time: manualOut || null,
-                              reason: manualReason,
-                          },
-                ),
+                body: JSON.stringify({
+                    user_id: manualUserId,
+                    work_date: manualDate,
+                    shift_id: manualShiftId || null,
+                    clock_in_time: manualIn,
+                    clock_out_time: manualOut || null,
+                    reason: manualReason,
+                }),
             });
 
             const data = (await res.json()) as { message?: string };
@@ -544,47 +509,74 @@
         URL.revokeObjectURL(link.href);
     }
 
+    const exportLabels: Record<'office' | 'sales' | 'audit', string> = {
+        office: 'Absensi Kantor',
+        sales: 'Sales',
+        audit: 'Audit',
+    };
+
+    function exportKind(path: string): 'office' | 'sales' | 'audit' {
+        if (path.includes('sales-visits')) return 'sales';
+        if (path.includes('audit')) return 'audit';
+        return 'office';
+    }
+
     async function exportFile(path: string) {
+        const kind = exportKind(path);
+        const label = exportLabels[kind];
         let url = `${path}?start_date=${exportStart}&end_date=${exportEnd}&format=${exportFormat}`;
-        if (path.includes('sales-visits') && includeUnverifiedSales) {
+        if (kind === 'sales' && includeUnverifiedSales) {
             url += '&include_unverified=1';
         }
-        if (path.includes('talenta-office') || path.includes('sales-visits')) {
-            const check = await fetch(url, { credentials: 'same-origin' });
-            if (check.status === 409) {
-                const data = (await check.json()) as { message: string };
+
+        exporting = kind;
+        exportStatus = `Menyiapkan ekspor ${label}…`;
+        try {
+            const res = await fetch(url, { credentials: 'same-origin' });
+            if (res.status === 409) {
+                const data = (await res.json()) as { message: string };
                 exportConfirm = { url, message: data.message };
+                exportStatus = null;
                 return;
             }
             // Reuse this single response: re-requesting the URL would generate the file twice.
-            await saveResponse(check);
-            return;
+            await saveResponse(res);
+            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
+        } catch {
+            feedback = 'Ekspor gagal. Periksa koneksi lalu coba lagi.';
+            exportStatus = null;
+        } finally {
+            exporting = null;
         }
-        window.location.href = url;
     }
 
     async function confirmExport() {
         if (!exportConfirm) return;
         const targetUrl = `${exportConfirm.url}&confirm_pending=1`;
+        const kind = exportKind(targetUrl);
+        const label = exportLabels[kind];
         exportConfirm = null;
         busy = true;
+        exporting = kind;
+        exportStatus = `Menyiapkan ekspor ${label}…`;
         try {
-            await saveResponse(
-                await fetch(targetUrl, { credentials: 'same-origin' }),
-            );
+            const res = await fetch(targetUrl, { credentials: 'same-origin' });
+            await saveResponse(res);
+            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
         } finally {
             busy = false;
+            exporting = null;
         }
     }
 
     async function submitCorrection() {
         if (!correctTarget || !correctTarget.rejected_log_id || !correctTarget.rejected_phase) return;
         if (correctReason.trim().length < 3) {
-            feedback = 'Alasan koreksi status minimal 3 karakter.';
+            correctError = 'Alasan koreksi status minimal 3 karakter.';
             return;
         }
         busy = true;
-        feedback = null;
+        correctError = null;
         try {
             const res = await fetch(`/admin/attendance/${correctTarget.rejected_log_id}/correct`, {
                 method: 'POST',
@@ -601,16 +593,19 @@
                     ...(correctClockOut ? { clock_out_time: correctClockOut } : {}),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
-                feedback = data.message ?? 'Koreksi status gagal.';
+                correctError = data.message ?? 'Koreksi status gagal.';
                 return;
             }
             correctTarget = null;
+            correctError = null;
             correctReason = '';
             correctClockIn = '';
             correctClockOut = '';
             router.reload();
+        } catch {
+            correctError = 'Koneksi bermasalah. Koreksi status gagal.';
         } finally {
             busy = false;
         }
@@ -619,11 +614,11 @@
     async function submitVisitCorrection() {
         if (!correctVisitTarget) return;
         if (correctVisitReason.trim().length < 3) {
-            feedback = 'Alasan koreksi kunjungan minimal 3 karakter.';
+            correctVisitError = 'Alasan koreksi kunjungan minimal 3 karakter.';
             return;
         }
         busy = true;
-        feedback = null;
+        correctVisitError = null;
         try {
             const res = await fetch(`/admin/visits/${correctVisitTarget.id}/correct`, {
                 method: 'POST',
@@ -637,14 +632,17 @@
                     reason: correctVisitReason.trim(),
                 }),
             });
-            const data = (await res.json()) as { message?: string };
+            const data = (await res.json().catch(() => ({}))) as { message?: string };
             if (!res.ok) {
-                feedback = data.message ?? 'Koreksi kunjungan gagal.';
+                correctVisitError = data.message ?? 'Koreksi kunjungan gagal.';
                 return;
             }
             correctVisitTarget = null;
+            correctVisitError = null;
             correctVisitReason = '';
             router.reload();
+        } catch {
+            correctVisitError = 'Koneksi bermasalah. Koreksi kunjungan gagal.';
         } finally {
             busy = false;
         }
@@ -653,12 +651,12 @@
 
 <AppHead title="Dashboard HR Admin" />
 
-<div class="flex-1 space-y-4 p-4 text-stone-900 lg:p-5">
+<div class="flex-1 space-y-5 p-6 text-foreground">
     {#if showSingleHrBanner}
         <div
-            class="flex items-center gap-2 border border-yellow-300 bg-yellow-50 px-4 py-2 text-xs text-yellow-800 rounded-lg shadow-xs"
+            class="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
         >
-            <AlertTriangle class="size-4 shrink-0" />
+            <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
             <span>
                 Perhatian: Baru terdapat 1 HR Admin aktif. Segera tambahkan
                 minimal 1 HR Admin kedua agar saling verifikasi tetap berjalan.
@@ -667,253 +665,473 @@
     {/if}
 
     {#if activeHolidays.length > 0}
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 shadow-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
             <div class="flex flex-wrap items-center gap-2">
-                <Calendar class="size-4 shrink-0 text-amber-700" />
-                <span class="font-semibold">Hari Libur / Cuti Bersama ({selectedDate}):</span>
+                <Calendar class="size-4 shrink-0 text-amber-700 dark:text-amber-400" strokeWidth={1.5} />
+                <span class="font-medium">Hari libur / cuti bersama ({selectedDate}):</span>
                 {#each activeHolidays as h (h.id)}
-                    <span class="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                        <span class="text-[10px] font-semibold uppercase text-amber-700">{holidayTypeLabel(h.holiday_type)}</span>
+                    <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-card px-2.5 py-0.5 text-[11px] font-medium text-amber-900 dark:border-amber-800/60 dark:text-amber-200">
+                        <span class="text-[11px] text-amber-700 dark:text-amber-400">{holidayTypeLabel(h.holiday_type)}</span>
                         {h.description} ({h.location_name})
                     </span>
                 {/each}
             </div>
-            <Link href="/admin/master-data" class="text-[11px] font-medium text-[#8B5A2B] underline hover:text-[#4E2E17]">
-                Kelola Hari Libur
+            <Link href="/admin/master-data" class="text-xs font-medium text-primary underline-offset-2 hover:underline">
+                Kelola hari libur
             </Link>
         </div>
     {/if}
 
-    <!-- Header & Export Bar with #8B5A2B accent -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#8B5A2B] via-[#8B5A2B] to-[#8B5A2B] p-4 text-white shadow-sm">
+    <!-- Clean Page Header -->
+    <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-            <h1 class="text-lg font-semibold tracking-tight text-white md:text-xl">
-                Dashboard Kehadiran HR
+            <h1 class="text-2xl leading-8 font-medium text-foreground">
+                Dashboard kehadiran HR
             </h1>
-            <div class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-stone-200">
-                <span>Periode: {selectedDate}</span>
-                <span class="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 text-[11px] text-white">
-                    <MapPin class="size-3" />
+            <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span class="tabular-nums">Periode: {selectedDate}</span>
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-foreground">
+                    <MapPin class="size-3.5 text-primary" strokeWidth={1.5} />
                     {#if gpsLoading}
-                        Mengambil GPS...
+                        Mengambil GPS…
                     {:else if gpsState?.lat !== null && gpsState?.lng !== null && gpsState}
-                        {gpsState.lat.toFixed(5)}, {gpsState.lng.toFixed(5)} (Ã‚Â±{Math.round(gpsState.accuracyM ?? 0)}m)
+                        <span class="tabular-nums">
+                            {gpsState.lat.toFixed(5)}, {gpsState.lng.toFixed(5)} (±{Math.round(gpsState.accuracyM ?? 0)} m)
+                        </span>
                     {:else}
                         {gpsState?.message ?? 'GPS belum aktif'}
                     {/if}
                     <button
                         type="button"
                         title="Muat ulang GPS"
-                        class="ml-0.5 cursor-pointer hover:text-amber-200"
+                        class="ml-0.5 cursor-pointer text-muted-foreground transition-colors hover:text-primary"
                         disabled={gpsLoading}
                         onclick={refreshAdminGps}
                     >
-                        <RefreshCw class="size-3 {gpsLoading ? 'animate-spin' : ''}" />
+                        <RefreshCw class="size-3.5 {gpsLoading ? 'animate-spin' : ''}" strokeWidth={1.5} />
                     </button>
                 </span>
-                <Link href="/admin/absen-saya" class="rounded bg-white/15 px-2 py-0.5 text-[11px] text-white underline hover:bg-white/25">
-                    Absen Saya
-                </Link>
             </div>
         </div>
 
-                <div class="flex flex-wrap items-center gap-2">
-                    <Input
-                        type="date"
-                        bind:value={exportStart}
-                        class="h-8 w-36 border-white/30 bg-white/95 font-mono text-xs text-stone-900 shadow-xs"
-                    />
-                    <Input
-                        type="date"
-                        bind:value={exportEnd}
-                        class="h-8 w-36 border-white/30 bg-white/95 font-mono text-xs text-stone-900 shadow-xs"
-                    />
-                    <select
-                        bind:value={exportFormat}
-                        aria-label="Format ekspor"
-                        class="h-8 cursor-pointer rounded-md border border-white/30 bg-white/95 px-2 text-xs text-stone-900"
+        <Link
+            href="/admin/absen-saya"
+            class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17]"
+        >
+            <MapPin class="size-4" strokeWidth={1.5} />
+            Absen saya
+        </Link>
+    </div>
+
+    <!-- Export Panel -->
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-medium text-foreground">Ekspor laporan</span>
+            <Input
+                type="date"
+                bind:value={exportStart}
+                class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
+            />
+            <span class="text-xs text-muted-foreground">–</span>
+            <Input
+                type="date"
+                bind:value={exportEnd}
+                class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
+            />
+            <select
+                bind:value={exportFormat}
+                aria-label="Format ekspor"
+                class="h-9 cursor-pointer rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="csv">CSV (.csv)</option>
+            </select>
+            <label class="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                <input type="checkbox" bind:checked={includeUnverifiedSales} class="rounded border-input" />
+                <span>Sertakan sales perlu cek / ditolak</span>
+            </label>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <Button
+                size="sm"
+                disabled={busy || exporting !== null}
+                aria-busy={exporting === 'office'}
+                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-white hover:bg-[#4E2E17] disabled:cursor-wait"
+                onclick={() => exportFile('/admin/exports/office-attendance')}
+            >
+                {#if exporting === 'office'}
+                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                {:else}
+                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {/if}
+                Kantor
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || exporting !== null}
+                aria-busy={exporting === 'sales'}
+                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
+                onclick={() => exportFile('/admin/exports/sales-visits')}
+            >
+                {#if exporting === 'sales'}
+                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                {:else}
+                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {/if}
+                Sales
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || exporting !== null}
+                aria-busy={exporting === 'audit'}
+                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
+                onclick={() => exportFile('/admin/exports/audit')}
+            >
+                {#if exporting === 'audit'}
+                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                {:else}
+                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                {/if}
+                Audit
+            </Button>
+        </div>
+
+        {#if exportStatus}
+            <p
+                class="w-full text-[11px] font-medium text-muted-foreground"
+                role="status"
+                aria-live="polite"
+            >
+                {exportStatus}
+            </p>
+        {/if}
+    </div>
+
+    <!-- Quick Links & Operational Queue Strip -->
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Link
+            href="/admin/leaves"
+            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
+        >
+            <span class="flex items-center gap-2.5 font-medium text-foreground">
+                <CalendarCheck class="size-4 text-primary" strokeWidth={1.5} />
+                Persetujuan cuti/izin
+            </span>
+            <span
+                class="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {pendingLeaveCount > 0
+                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'bg-muted text-muted-foreground'}"
+            >
+                {pendingLeaveCount}
+            </span>
+        </Link>
+        <Link
+            href="/admin/master-data"
+            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
+        >
+            <span class="flex items-center gap-2.5 font-medium text-foreground">
+                <Store class="size-4 text-primary" strokeWidth={1.5} />
+                Data master &amp; toko
+            </span>
+            <span
+                class="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {pendingNooCount > 0
+                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'bg-muted text-muted-foreground'}"
+            >
+                {pendingNooCount} baru
+            </span>
+        </Link>
+        <Link
+            href="/admin/export-mapping"
+            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
+        >
+            <span class="flex items-center gap-2.5 font-medium text-foreground">
+                <FileCheck class="size-4 text-primary" strokeWidth={1.5} />
+                Mapping Kode Ekspor
+            </span>
+            <Database class="size-4 text-muted-foreground" strokeWidth={1.5} />
+        </Link>
+        <Link
+            href="/admin/audit-logs"
+            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
+        >
+            <span class="flex items-center gap-2.5 font-medium text-foreground">
+                <History class="size-4 text-primary" strokeWidth={1.5} />
+                Riwayat audit
+            </span>
+            <span class="text-xs text-muted-foreground">Terverifikasi</span>
+        </Link>
+    </div>
+
+    {#if feedback}
+        <div
+            class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+        >
+            {feedback}
+        </div>
+    {/if}
+
+    <!-- 5 KPI Cards + Proportion Bar -->
+    <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <div class="rounded-2xl border border-border bg-card p-4">
+                <p class="text-xs text-muted-foreground">Total aktif</p>
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-foreground">
+                    {kpi.total}
+                </p>
+            </div>
+            <div class="rounded-2xl border border-border bg-card p-4">
+                <p class="text-xs text-muted-foreground">Hadir</p>
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-success">
+                    {kpi.hadir}
+                </p>
+            </div>
+            <div class="rounded-2xl border border-border bg-card p-4">
+                <p class="text-xs text-muted-foreground">Terlambat</p>
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-amber-700 dark:text-amber-400">
+                    {kpi.terlambat}
+                </p>
+            </div>
+            <div class="rounded-2xl border border-border bg-card p-4">
+                <p class="text-xs text-muted-foreground">Belum / alpa</p>
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-danger">
+                    {kpi.absen}
+                </p>
+            </div>
+            <div class="rounded-2xl border border-border bg-card p-4">
+                <p class="text-xs text-muted-foreground">Antrean review</p>
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-primary">
+                    {kpi.review}
+                </p>
+            </div>
+        </div>
+
+        {#if kpi.total > 0}
+            {@const pctHadir = Math.round((kpi.hadir / kpi.total) * 100)}
+            {@const pctTelat = Math.round((kpi.terlambat / kpi.total) * 100)}
+            {@const pctAbsen = Math.round((kpi.absen / kpi.total) * 100)}
+            <div class="rounded-2xl border border-border bg-card p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-medium text-foreground">Proporsi kehadiran hari ini</span>
+                    <div class="flex flex-wrap items-center gap-4 text-muted-foreground tabular-nums">
+                        <span class="flex items-center gap-1.5">
+                            <span class="size-2 rounded-full bg-success"></span>
+                            Hadir {pctHadir}%
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="size-2 rounded-full bg-warning"></span>
+                            Terlambat {pctTelat}%
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="size-2 rounded-full bg-danger"></span>
+                            Belum / alpa {pctAbsen}%
+                        </span>
+                    </div>
+                </div>
+                <div class="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                    {#if pctHadir > 0}
+                        <div class="h-full bg-success" style={`width: ${pctHadir}%`}></div>
+                    {/if}
+                    {#if pctTelat > 0}
+                        <div class="h-full bg-warning" style={`width: ${pctTelat}%`}></div>
+                    {/if}
+                    {#if pctAbsen > 0}
+                        <div class="h-full bg-danger" style={`width: ${pctAbsen}%`}></div>
+                    {/if}
+                </div>
+            </div>
+        {/if}
+    </div>
+
+    <!-- Antrean Review & Bulk Approve Bar -->
+    <section class="rounded-2xl border border-border bg-card p-4">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-medium text-foreground">
+                Antrean review ({filteredQueue.length})
+            </h2>
+            {#if selectedKeys.length > 0}
+                <Button
+                    size="sm"
+                    disabled={busy}
+                    class="h-9 cursor-pointer rounded-[10px] bg-success px-3.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    onclick={runBulkApprove}
+                >
+                    Setujui terpilih ({selectedKeys.length})
+                </Button>
+            {/if}
+        </div>
+
+        {#if filteredQueue.length === 0}
+            <p class="py-3 text-xs text-muted-foreground">
+                Tidak ada item menunggu tinjauan.
+            </p>
+        {:else}
+            <div class="space-y-2">
+                {#each filteredQueue as item (itemKey(item))}
+                    {@const isSelf = item.user_id === currentUserId}
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5"
                     >
-                        <option value="xlsx">Excel (.xlsx)</option>
-                        <option value="csv">CSV (.csv)</option>
-                    </select>
-                    <Button
-                        size="sm"
-                        class="h-8 cursor-pointer bg-[#4E2E17] px-2.5 text-xs text-white hover:bg-[#43230e]"
-                        onclick={() => exportFile('/admin/exports/talenta-office')}
-                    >
-                        <Download class="mr-1 size-3.5" />
-                        Talenta Office
-                    </Button>
-                    <Button
-                        size="sm"
-                        class="h-8 cursor-pointer border border-white/30 bg-white/15 px-2.5 text-xs text-white hover:bg-white/25"
-                        onclick={() => exportFile('/admin/exports/sales-visits')}
-                    >
-                        <Download class="mr-1 size-3.5" />
-                        Sales
-                    </Button>
+                        <div class="flex items-center gap-2.5">
+                            <input
+                                type="checkbox"
+                                disabled={!item.bulk_eligible || isSelf}
+                                checked={selectedKeys.includes(itemKey(item))}
+                                aria-label="Pilih {item.name}"
+                                onchange={(e) => {
+                                    const checked = (
+                                        e.currentTarget as HTMLInputElement
+                                    ).checked;
+                                    const k = itemKey(item);
+                                    selectedKeys = checked
+                                        ? [...selectedKeys, k]
+                                        : selectedKeys.filter((x) => x !== k);
+                                }}
+                            />
+                            <div>
+                                <p class="text-[13px] font-medium text-foreground">
+                                    <span class="text-xs tabular-nums text-muted-foreground">
+                                        {item.nik}
+                                    </span>
+                                    {item.name}
+                                    <span class="ml-1 text-xs tabular-nums text-muted-foreground">
+                                        ({item.date})
+                                    </span>
+                                </p>
+                                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span class="text-xs text-muted-foreground">
+                                        {item.location_name}
+                                    </span>
+                                    {#each item.flags as fl (fl)}
+                                        <span class={flagBadgeClass(fl)}>
+                                            {flagLabel(fl)}
+                                        </span>
+                                    {/each}
+                                </div>
+                            </div>
+                        </div>
+
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-8 cursor-pointer rounded-[10px] px-3 text-xs"
+                            onclick={() => openReviewModal(item)}
+                        >
+                            Tinjau
+                        </Button>
+                    </div>
+                {/each}
+            </div>
+        {/if}
+
+        {#if queuePage > 1 || queueHasMore}
+            <div class="mt-3 flex items-center justify-end gap-2">
+                {#if queuePage > 1}
                     <Button
                         size="sm"
                         variant="outline"
-                        class="h-8 cursor-pointer border-white/30 bg-white/10 px-2.5 text-xs text-white hover:bg-white/20 hover:text-white"
-                        onclick={() => exportFile('/admin/exports/audit')}
+                        class="h-8 cursor-pointer rounded-[10px] text-xs"
+                        onclick={() =>
+                            router.get('/admin/dashboard', {
+                                date: selectedDate,
+                                queue_page: queuePage - 1,
+                            })}
                     >
-                        Audit
+                        Halaman sebelumnya
                     </Button>
-                    <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-stone-100">
-                        <input type="checkbox" bind:checked={includeUnverifiedSales} class="rounded border-white/40" />
-                        <span>Sertakan Sales Perlu Dicek / Ditolak</span>
-                    </label>
-                </div>
-            </div>
-
-            <!-- Quick Links & Operational Queue Strip -->
-            <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
-                <Link
-                    href="/admin/leaves"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
-                >
-                    <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <CalendarCheck class="size-4 text-[#8B5A2B]" />
-                        Persetujuan Cuti/Izin
-                    </span>
-                    <span
-                        class="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums {pendingLeaveCount > 0
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-stone-100 text-stone-600'}"
+                {/if}
+                {#if queueHasMore}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        class="h-8 cursor-pointer rounded-[10px] text-xs"
+                        onclick={() =>
+                            router.get('/admin/dashboard', {
+                                date: selectedDate,
+                                queue_page: queuePage + 1,
+                            })}
                     >
-                        {pendingLeaveCount}
-                    </span>
-                </Link>
-                <Link
-                    href="/admin/master-data"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
-                >
-                    <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <Store class="size-4 text-[#8B5A2B]" />
-                        Data Master &amp; Toko Baru
-                    </span>
-                    <span
-                        class="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums {pendingNooCount > 0
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-stone-100 text-stone-600'}"
-                    >
-                        {pendingNooCount} Toko Baru
-                    </span>
-                </Link>
-                <Link
-                    href="/admin/talenta-mapping"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
-                >
-                    <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <FileCheck class="size-4 text-[#8B5A2B]" />
-                        Mapping Talenta
-                    </span>
-                    <Database class="size-3.5 text-stone-400" />
-                </Link>
-                <Link
-                    href="/admin/audit-logs"
-                    class="flex items-center justify-between rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-xs transition hover:border-[#8B5A2B]"
-                >
-                    <span class="flex items-center gap-2 font-medium text-stone-800">
-                        <History class="size-4 text-[#8B5A2B]" />
-                        Riwayat Audit
-                    </span>
-                    <span class="text-[11px] text-stone-500">Terverifikasi</span>
-                </Link>
+                        Halaman berikutnya
+                    </Button>
+                {/if}
             </div>
+        {/if}
+    </section>
 
-            {#if feedback}
-                <div
-                    class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700"
+    <!-- Filter + rekap (satu kartu) -->
+    <section class="rounded-2xl border border-border bg-card">
+        <div class="space-y-3 border-b border-border p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <p class="text-xs font-medium text-foreground">Filter rekap harian</p>
+                <p class="text-[11px] text-muted-foreground">
+                    Mengubah tanggal otomatis memuat ulang rekap kehadiran dan kunjungan hari tersebut.
+                </p>
+            </div>
+            {#if filterBranch || filterRole || filterStatus || filterFlag || filterSource}
+                <button
+                    type="button"
+                    class="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
+                    onclick={() => {
+                        filterBranch = '';
+                        filterRole = '';
+                        filterStatus = '';
+                        filterFlag = '';
+                        filterSource = '';
+                    }}
                 >
-                    {feedback}
-                </div>
+                    Reset filter
+                </button>
             {/if}
+        </div>
 
-            <!-- 5 Compact KPI Cards -->
-            <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
-                    <div class="flex items-center justify-between text-xs text-stone-600">
-                        <span>Total Aktif</span>
-                        <Users class="size-3.5 text-stone-400" />
-                    </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-stone-900">
-                        {kpi.total}
-                    </p>
-                </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
-                    <div class="flex items-center justify-between text-xs text-stone-600">
-                        <span>Hadir</span>
-                        <Check class="size-3.5 text-green-700" />
-                    </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-green-700">
-                        {kpi.hadir}
-                    </p>
-                </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
-                    <div class="flex items-center justify-between text-xs text-stone-600">
-                        <span>Terlambat</span>
-                        <Clock class="size-3.5 text-yellow-800" />
-                    </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-yellow-800">
-                        {kpi.terlambat}
-                    </p>
-                </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
-                    <div class="flex items-center justify-between text-xs text-stone-600">
-                        <span>Belum / Alpa</span>
-                        <AlertTriangle class="size-3.5 text-red-700" />
-                    </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-red-700">
-                        {kpi.absen}
-                    </p>
-                </div>
-                <div class="rounded-lg border border-stone-200 border-t-2 border-t-[#8B5A2B] bg-white p-3 shadow-xs">
-                    <div class="flex items-center justify-between text-xs text-stone-600">
-                        <span>Antrean Review</span>
-                        <ShieldAlert class="size-3.5 text-[#8B5A2B]" />
-                    </div>
-                    <p class="mt-1 font-mono text-xl font-semibold tabular-nums text-[#8B5A2B]">
-                        {kpi.review}
-                    </p>
-                </div>
-            </div>
-
-            <!-- Filter Strip -->
-            <div class="flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-white p-3 shadow-xs">
+        <div class="flex flex-wrap items-end gap-2.5">
+            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+                <span>Tanggal rekap</span>
                 <Input
                     type="date"
                     bind:value={filterDate}
                     onchange={applyDateFilter}
-                    class="h-8 w-36 border-stone-300 font-mono text-xs"
+                    class="h-9 w-40 rounded-[10px] bg-background text-xs tabular-nums {!filterDate
+                        ? 'border-red-300'
+                        : ''}"
                 />
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+                <span>Cabang</span>
                 <select
                     bind:value={filterBranch}
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                 >
-                    <option value="">Semua Cabang</option>
+                    <option value="">Semua cabang</option>
                     {#each branches as b (b)}
                         <option value={b}>{b}</option>
                     {/each}
                 </select>
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+                <span>Peran</span>
                 <select
                     bind:value={filterRole}
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                 >
-                    <option value="">Semua Peran</option>
-                    <option value="EMPLOYEE_OFFICE">Staf Kantor</option>
-                    <option value="EMPLOYEE_SALES">Tim Sales</option>
+                    <option value="">Semua peran</option>
+                    <option value="EMPLOYEE">Karyawan</option>
                     <option value="HR_ADMIN">HR Admin</option>
                 </select>
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+                <span>Status</span>
                 <select
                     bind:value={filterStatus}
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                 >
-                    <option value="">Semua Status</option>
+                    <option value="">Semua status</option>
                     <option value="Hadir">Hadir</option>
                     <option value="Terlambat">Terlambat</option>
-                    <option value="Dinas Luar">Dinas Luar</option>
                     <option value="Belum Absen">Belum Absen</option>
                     <option value="Alpa">Alpa</option>
                     <option value="Cuti">Cuti</option>
@@ -921,11 +1139,14 @@
                     <option value="Sakit">Sakit</option>
                     <option value="Libur">Libur</option>
                 </select>
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+                <span>Anomali</span>
                 <select
                     bind:value={filterFlag}
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                 >
-                    <option value="">Semua Catatan Anomali</option>
+                    <option value="">Semua catatan anomali</option>
                     <option value="OUT_OF_RADIUS">Di luar radius</option>
                     <option value="UNCERTAIN_ACCURACY">Akurasi GPS meragukan</option>
                     <option value="LOW_ACCURACY">Sinyal GPS lemah</option>
@@ -937,173 +1158,83 @@
                     <option value="EARLY_LEAVE">Pulang lebih awal</option>
                     <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
                     <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
-                    <option value="OFFSITE_DUTY">Dinas luar</option>
                     <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
                     <option value="UNVERIFIED_OUTLET">Toko baru belum diverifikasi</option>
                     <option value="SHORT_DURATION">Kunjungan terlalu singkat</option>
                 </select>
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+                <span>Sumber</span>
                 <select
                     bind:value={filterSource}
                     aria-label="Filter sumber kehadiran"
-                    class="h-8 rounded-md border border-stone-300 bg-white px-2 text-xs text-stone-800"
+                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                 >
-                    <option value="">Semua Sumber</option>
+                    <option value="">Semua sumber</option>
                     <option value="APP">Aplikasi</option>
                     <option value="MANUAL_HR">Manual HR</option>
                 </select>
-            </div>
+            </label>
+        </div>
 
-            <!-- Antrean Review & Bulk Approve Bar -->
-            <section class="rounded-lg border border-stone-200 bg-white p-3 shadow-xs">
-                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-sm font-semibold text-stone-900">
-                        Antrean Review ({filteredQueue.length})
-                    </h2>
-                    {#if selectedKeys.length > 0}
-                        <Button
-                            size="sm"
-                            disabled={busy}
-                            class="h-8 bg-green-700 px-3 text-xs text-white hover:bg-green-800"
-                            onclick={runBulkApprove}
-                        >
-                            Setujui Terpilih ({selectedKeys.length})
-                        </Button>
-                    {/if}
-                </div>
+        {#if !filterDate}
+            <p class="text-xs font-medium text-red-700 dark:text-red-400">
+                Tanggal rekap tidak boleh kosong. Pilih tanggal untuk memuat data.
+            </p>
+        {/if}
+        </div>
 
-                {#if filteredQueue.length === 0}
-                    <p class="py-3 text-xs text-stone-500">
-                        Tidak ada item menunggu tinjauan.
-                    </p>
-                {:else}
-                    <div class="space-y-2">
-                        {#each filteredQueue as item (itemKey(item))}
-                            {@const isSelf = item.user_id === currentUserId}
-                            <div
-                                class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-stone-200 px-3 py-2"
-                            >
-                                <div class="flex items-center gap-2.5">
-                                    <input
-                                        type="checkbox"
-                                        disabled={!item.bulk_eligible || isSelf}
-                                        checked={selectedKeys.includes(itemKey(item))}
-                                        aria-label="Pilih {item.name}"
-                                        onchange={(e) => {
-                                            const checked = (
-                                                e.currentTarget as HTMLInputElement
-                                            ).checked;
-                                            const k = itemKey(item);
-                                            selectedKeys = checked
-                                                ? [...selectedKeys, k]
-                                                : selectedKeys.filter((x) => x !== k);
-                                        }}
-                                    />
-                                    <div>
-                                        <p class="text-[13px] font-medium text-stone-900">
-                                            <span class="font-mono text-xs tabular-nums text-stone-600">
-                                                {item.nik}
-                                            </span>
-                                            {item.name}
-                                            <span class="ml-1 font-mono text-xs tabular-nums text-stone-500">
-                                                ({item.date})
-                                            </span>
-                                        </p>
-                                        <div class="mt-1 flex flex-wrap items-center gap-1">
-                                            <span class="text-xs text-stone-600">
-                                                {item.location_name}
-                                            </span>
-                                            {#each item.flags as fl (fl)}
-                                                <span class={flagBadgeClass(fl)}>
-                                                    {flagLabel(fl)}
-                                                </span>
-                                            {/each}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-8 border-stone-300 px-2.5 text-xs"
-                                    onclick={() => openReviewModal(item)}
-                                >
-                                    Tinjau
-                                </Button>
-                            </div>
-                        {/each}
-                    </div>
-                {/if}
-
-                {#if queuePage > 1 || queueHasMore}
-                    <div class="mt-2 flex items-center justify-end gap-2">
-                        {#if queuePage > 1}
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                class="h-8 text-xs"
-                                onclick={() =>
-                                    router.get('/admin/dashboard', {
-                                        date: selectedDate,
-                                        queue_page: queuePage - 1,
-                                    })}
-                            >
-                                Halaman sebelumnya
-                            </Button>
-                        {/if}
-                        {#if queueHasMore}
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                class="h-8 text-xs"
-                                onclick={() =>
-                                    router.get('/admin/dashboard', {
-                                        date: selectedDate,
-                                        queue_page: queuePage + 1,
-                                    })}
-                            >
-                                Halaman berikutnya
-                            </Button>
-                        {/if}
-                    </div>
-                {/if}
-            </section>
-
+        <div class="overflow-x-auto">
             <!-- Compact Daily Recap Table -->
-            <section class="overflow-x-auto rounded-lg border border-stone-200 bg-white shadow-xs">
-                <div class="border-b border-stone-200 px-3 py-2.5">
-                    <h2 class="text-sm font-semibold text-stone-900">
-                        Rekap Kehadiran Harian ({filteredRecap.length})
+            <div class="border-b border-border px-4 py-3">
+                    <h2 class="text-base font-medium text-foreground">
+                        Rekap kehadiran harian ({filteredRecap.length})
                     </h2>
                 </div>
                 <table class="w-full text-left">
                     <thead>
-                        <tr class="h-8 bg-stone-100 text-[11px] uppercase tracking-wide text-stone-600">
-                            <th class="sticky left-0 bg-stone-100 px-2.5">NIK / Nama</th>
-                            <th class="px-2.5">Cabang</th>
-                            <th class="px-2.5">Shift</th>
-                            <th class="px-2.5">Masuk</th>
-                            <th class="px-2.5">Pulang</th>
-                            <th class="px-2.5">Status</th>
-                            <th class="px-2.5">Verifikasi</th>
+                        <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
+                            <th class="sticky left-0 bg-background px-3 font-medium">NIK / Nama</th>
+                            <th class="px-3 font-medium">Cabang</th>
+                            <th class="px-3 font-medium">Shift</th>
+                            <th class="px-3 font-medium">Masuk</th>
+                            <th class="px-3 font-medium">Pulang</th>
+                            <th class="px-3 font-medium">Status</th>
+                            <th class="px-3 font-medium">Verifikasi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-stone-200 text-[13px] text-stone-800">
-                        {#each filteredRecap as row (row.user_id)}
-                            <tr class="hover:bg-stone-50">
-                                <td class="sticky left-0 bg-white px-2.5 py-1.5 whitespace-nowrap">
-                                    <span class="font-mono text-xs tabular-nums text-stone-500">
+                    <tbody class="divide-y divide-border text-[13px] text-foreground">
+                        {#each filteredRecap.slice(0, 15) as row (row.user_id)}
+                            <tr
+                                class="group cursor-pointer transition-colors hover:bg-muted"
+                                tabindex="0"
+                                onclick={() => openRecapDetail(row)}
+                                onkeydown={(e) => {
+                                    if (
+                                        (e.target as HTMLElement | null)?.closest('button, a')
+                                    ) {
+                                        return;
+                                    }
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        void openRecapDetail(row);
+                                    }
+                                }}
+                            >
+                                <td class="sticky left-0 bg-card px-3 py-2.5 whitespace-nowrap transition-colors group-hover:bg-muted">
+                                    <span class="text-xs tabular-nums text-muted-foreground">
                                         {row.nik}
                                     </span>
-                                    <span class="ml-1 font-medium text-stone-900">
+                                    <span class="ml-1.5 font-medium text-foreground">
                                         {row.name}
                                     </span>
                                     {#if row.source === 'MANUAL_HR'}
-                                        <span class="{badgeBase} ml-1 border-blue-300 bg-blue-50 text-blue-700">
-                                            Input Manual HR
+                                        <span class="{badgeBase} ml-1.5 border-primary/25 bg-muted text-primary">
+                                            Input manual HR
                                         </span>
                                     {/if}
                                 </td>
-                                <td class="px-2.5 py-1.5 text-xs text-stone-600">
+                                <td class="px-2.5 py-1.5 text-xs text-muted-foreground">
                                     {row.branch}
                                 </td>
                                 <td class="px-2.5 py-1.5 font-mono text-xs tabular-nums">
@@ -1129,9 +1260,11 @@
                                             <Button
                                                 size="sm"
                                                 variant="outline"
-                                                class="h-6 border-amber-300 px-2 text-[11px] text-amber-800 hover:bg-amber-50"
-                                                onclick={() => {
+                                                class="h-6 border-amber-300 px-2 text-[11px] text-amber-800 hover:bg-amber-50 dark:border-amber-800/60 dark:text-amber-300 dark:hover:bg-amber-950/50"
+                                                onclick={(e: MouseEvent) => {
+                                                    e.stopPropagation();
                                                     correctTarget = row;
+                                                    correctError = null;
                                                     correctReason = '';
                                                     correctClockIn = '';
                                                     correctClockOut = '';
@@ -1146,55 +1279,76 @@
                         {/each}
                     </tbody>
                 </table>
-            </section>
+            {#if filteredRecap.length > 15}
+                <div class="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+                    Menampilkan 15 dari {filteredRecap.length} karyawan.
+                    <Link
+                        href={`/admin/rekap-harian?date=${selectedDate}`}
+                        class="ml-1 font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                        Lihat selengkapnya di Rekap Harian
+                    </Link>
+                </div>
+            {/if}
+        </div>
+    </section>
 
             <!-- Rincian Kunjungan Toko Sales -->
-            <section class="overflow-x-auto rounded-lg border border-stone-200 bg-white shadow-xs">
-                <div class="border-b border-stone-200 px-3 py-2.5">
-                    <h2 class="text-sm font-semibold text-stone-900">
-                        Rincian Kunjungan Toko Sales ({salesVisits.length})
+            <section class="overflow-x-auto rounded-2xl border border-border bg-card">
+                <div class="border-b border-border px-4 py-3">
+                    <h2 class="text-base font-medium text-foreground">
+                        Rincian kunjungan toko sales ({salesVisits.length})
                     </h2>
                 </div>
                 {#if salesVisits.length === 0}
-                    <p class="px-3 py-3 text-xs text-stone-500">
+                    <p class="px-4 py-4 text-xs text-muted-foreground">
                         Belum ada kunjungan toko pada tanggal {selectedDate}.
                     </p>
                 {:else}
                     <table class="w-full text-left">
                         <thead>
-                            <tr class="h-8 bg-stone-100 text-[11px] uppercase tracking-wide text-stone-600">
-                                <th class="px-2.5">Sales</th>
-                                <th class="px-2.5">Toko</th>
-                                <th class="px-2.5">Waktu (In - Out)</th>
-                                <th class="px-2.5">Durasi</th>
-                                <th class="px-2.5">Aktivitas</th>
-                                <th class="px-2.5">Status</th>
-                                <th class="px-2.5">Catatan</th>
+                            <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
+                                <th class="px-3 font-medium">Karyawan</th>
+                                <th class="px-3 font-medium">Toko</th>
+                                <th class="px-3 font-medium">Waktu (In - Out)</th>
+                                <th class="px-3 font-medium">Durasi</th>
+                                <th class="px-3 font-medium">Aktivitas</th>
+                                <th class="px-3 font-medium">Status</th>
+                                <th class="px-3 font-medium">Catatan</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-stone-200 text-[13px] text-stone-800">
+                        <tbody class="divide-y divide-border text-[13px] text-foreground">
                             {#each salesVisits as v (v.id)}
-                                <tr class="hover:bg-stone-50">
-                                    <td class="px-2.5 py-1.5 whitespace-nowrap">
-                                        <span class="font-mono text-xs tabular-nums text-stone-500">{v.nik}</span>
-                                        <span class="ml-1 font-medium">{v.name}</span>
+                                <tr class="hover:bg-background/60">
+                                    <td class="px-3 py-2.5 whitespace-nowrap">
+                                        <span class="text-xs tabular-nums text-muted-foreground">{v.nik}</span>
+                                        <span class="ml-1.5 font-medium">{v.name}</span>
                                     </td>
-                                    <td class="px-2.5 py-1.5 text-xs">
-                                        <span class="font-mono tabular-nums text-stone-500">{v.outlet_code}</span>
+                                    <td class="px-3 py-2.5 text-xs">
+                                        <span class="tabular-nums text-muted-foreground">{v.outlet_code}</span>
                                         {v.outlet_name}
                                     </td>
-                                    <td class="px-2.5 py-1.5 font-mono text-xs tabular-nums">
-                                        {v.visit_in ?? '-'} - {v.visit_out ?? '-'}
+                                    <td class="px-3 py-2.5 text-xs tabular-nums">
+                                        {v.visit_in ?? '-'} – {v.visit_out ?? '-'}
                                     </td>
-                                    <td class="px-2.5 py-1.5 font-mono text-xs tabular-nums">
-                                        {v.duration_minutes !== null ? `${v.duration_minutes}m` : '-'}
+                                    <td class="px-3 py-2.5 text-xs tabular-nums">
+                                        {v.duration_minutes !== null ? `${v.duration_minutes} mnt` : '-'}
                                     </td>
-                                    <td class="px-2.5 py-1.5 text-xs">{v.activity_category}</td>
-                                    <td class="px-2.5 py-1.5">
-                                        <div class="flex flex-wrap items-center gap-1">
+                                    <td class="px-3 py-2.5 text-xs">{v.activity_category}</td>
+                                    <td class="px-3 py-2.5">
+                                        <div class="flex flex-wrap items-center gap-1.5">
                                             <span class={statusBadgeClass(v.verification_status)}>
-                                                {visitStatusLabel(v.visit_status)} Ã‚Â· {verificationLabel(v.verification_status)}
+                                                {visitStatusLabel(v.visit_status)}, {verificationLabel(v.verification_status)}
                                             </span>
+                                            {#if v.radius_label}
+                                                <span
+                                                    class="{badgeBase} {v.is_within_radius
+                                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                                        : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
+                                                >
+                                                    {v.radius_label}
+                                                </span>
+                                            {/if}
                                             {#each v.anomaly_flags as fl (fl)}
                                                 <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
                                             {/each}
@@ -1202,9 +1356,10 @@
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
-                                                    class="h-6 border-amber-300 px-2 text-[11px] text-amber-800 hover:bg-amber-50"
+                                                    class="h-6 border-amber-300 px-2 text-[11px] text-amber-800 hover:bg-amber-50 dark:border-amber-800/60 dark:text-amber-300 dark:hover:bg-amber-950/50"
                                                     onclick={() => {
                                                         correctVisitTarget = v;
+                                                        correctVisitError = null;
                                                         correctVisitReason = '';
                                                     }}
                                                 >
@@ -1213,7 +1368,7 @@
                                             {/if}
                                         </div>
                                     </td>
-                                    <td class="max-w-xs truncate px-2.5 py-1.5 text-xs text-stone-600">
+                                    <td class="max-w-xs truncate px-2.5 py-1.5 text-xs text-muted-foreground">
                                         {v.notes ?? '-'}
                                     </td>
                                 </tr>
@@ -1224,14 +1379,14 @@
             </section>
 
             <!-- Input Absen Manual Darurat HR -->
-            <section class="rounded-lg border border-stone-200 bg-white p-3 shadow-xs">
-                <h2 class="mb-2 text-sm font-semibold text-stone-900">
-                    Input Absen Manual Darurat (HR, 7 Hari Terakhir)
+            <section class="rounded-2xl border border-border bg-card p-4">
+                <h2 class="mb-3 text-base font-medium text-foreground">
+                    Input absen manual darurat (HR, 7 hari terakhir)
                 </h2>
                 <div class="grid gap-2 md:grid-cols-6">
                     <select
                         bind:value={manualUserId}
-                        class="h-9 rounded-md border border-stone-300 bg-white px-2 text-xs"
+                        class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Pilih Karyawan</option>
                         {#each employees as emp (emp.id)}
@@ -1244,105 +1399,76 @@
                         type="date"
                         bind:value={manualDate}
                         max={todayDate}
-                        class="h-9 border-stone-300 font-mono text-xs"
+                        class="h-9 border-input font-mono text-xs"
                     />
-                    {#if isManualSales}
-                        <select
-                            bind:value={manualOutletId}
-                            aria-label="Pilih Outlet"
-                            class="h-9 rounded-md border border-stone-300 bg-white px-2 text-xs"
-                        >
-                            <option value="">Pilih Outlet</option>
-                            {#each outlets as outlet (outlet.id)}
-                                <option value={outlet.id}>
-                                    {outlet.code} - {outlet.name}
-                                </option>
-                            {/each}
-                        </select>
-                    {:else}
-                        <select
-                            bind:value={manualShiftId}
-                            class="h-9 rounded-md border border-stone-300 bg-white px-2 text-xs"
-                        >
-                            <option value="">Shift</option>
-                            {#each shifts as sh (sh.id)}
-                                <option value={sh.id}>{sh.code}</option>
-                            {/each}
-                        </select>
-                    {/if}
+                    <select
+                        bind:value={manualShiftId}
+                        class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    >
+                        <option value="">Shift</option>
+                        {#each shifts as sh (sh.id)}
+                            <option value={sh.id}>{sh.code}</option>
+                        {/each}
+                    </select>
                     <Input
                         type="time"
                         bind:value={manualIn}
-                        class="h-9 border-stone-300 font-mono text-xs"
+                        class="h-9 border-input font-mono text-xs"
                     />
                     <Input
                         type="time"
                         bind:value={manualOut}
-                        class="h-9 border-stone-300 font-mono text-xs"
+                        class="h-9 border-input font-mono text-xs"
                     />
                     <Button
                         disabled={busy}
-                        class="h-9 bg-[#8B5A2B] text-xs text-white hover:bg-[#4E2E17]"
+                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={submitManual}
                     >
                         Simpan Manual
                     </Button>
                 </div>
-                {#if isManualSales}
-                    <div class="mt-2">
-                        <select
-                            bind:value={manualCategoryId}
-                            aria-label="Kategori Aktivitas"
-                            class="h-9 w-full rounded-md border border-stone-300 bg-white px-2 text-xs md:w-72"
-                        >
-                            <option value="">Kategori Aktivitas (opsional jika jam keluar kosong)</option>
-                            {#each categories as cat (cat.id)}
-                                <option value={cat.id}>{cat.name}</option>
-                            {/each}
-                        </select>
-                    </div>
-                {/if}
                 <Input
                     bind:value={manualReason}
                     placeholder="Tulis alasan input manual (min. 10 karakter)"
-                    class="mt-2 h-9 border-stone-300 text-xs"
+                    class="mt-2 h-9 border-input text-xs"
                 />
             </section>
 
             {#if recentManualEntries.length > 0}
-                <section class="overflow-x-auto rounded-lg border border-stone-200 bg-white shadow-xs">
-                    <div class="border-b border-stone-200 px-3 py-2.5">
-                        <h2 class="text-sm font-semibold text-stone-900">
-                            Input Manual HR (7 Hari Terakhir) ({recentManualEntries.length})
+                <section class="overflow-x-auto rounded-2xl border border-border bg-card">
+                    <div class="border-b border-border px-4 py-3">
+                        <h2 class="text-base font-medium text-foreground">
+                            Input manual HR (7 hari terakhir) ({recentManualEntries.length})
                         </h2>
                     </div>
                     <table class="w-full text-left">
                         <thead>
-                            <tr class="h-8 bg-stone-100 text-[11px] uppercase tracking-wide text-stone-600">
-                                <th class="px-2.5">Tanggal</th>
-                                <th class="px-2.5">Penginput HR</th>
-                                <th class="px-2.5">Target</th>
-                                <th class="px-2.5">Entitas</th>
-                                <th class="px-2.5">Alasan</th>
+                            <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
+                                <th class="px-3 font-medium">Tanggal</th>
+                                <th class="px-3 font-medium">Penginput HR</th>
+                                <th class="px-3 font-medium">Target</th>
+                                <th class="px-3 font-medium">Entitas</th>
+                                <th class="px-3 font-medium">Alasan</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-stone-200 text-xs text-stone-800">
+                        <tbody class="divide-y divide-border text-xs text-foreground">
                             {#each recentManualEntries as entry (entry.id)}
-                                <tr class="hover:bg-stone-50">
-                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-stone-600">
+                                <tr class="hover:bg-muted/40">
+                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {entry.date}
                                     </td>
                                     <td class="whitespace-nowrap px-2.5 py-1.5">
-                                        <span class="font-mono text-[11px] tabular-nums text-stone-500">{entry.actor_nik}</span>
+                                        <span class="font-mono text-[11px] tabular-nums text-muted-foreground">{entry.actor_nik}</span>
                                         <span class="ml-1 font-medium">{entry.actor_name}</span>
                                     </td>
                                     <td class="whitespace-nowrap px-2.5 py-1.5 font-medium">
                                         {entry.target_name}
                                     </td>
-                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-stone-600">
+                                    <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {entry.entity} #{entry.record_id}
                                     </td>
-                                    <td class="max-w-sm truncate px-2.5 py-1.5 text-stone-600">
+                                    <td class="max-w-sm truncate px-2.5 py-1.5 text-muted-foreground">
                                         {entry.reason ?? '-'}
                                     </td>
                                 </tr>
@@ -1353,206 +1479,37 @@
             {/if}
         </div>
 
-<!-- Verification Review Modal (max-w-5xl, 2-column desktop) -->
-{#if activeReview}
-    {@const isSelfReview = activeReview.user_id === currentUserId}
-    {@const isMissed =
-        activeReview.flags.includes('MISSED_CLOCK_OUT') ||
-        activeReview.flags.includes('MISSED_VISIT_OUT')}
-    <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        role="dialog"
-        aria-modal="true"
-    >
-        <div class="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
-            <div class="mb-3 flex items-center justify-between border-b border-stone-200 pb-2">
-                <div>
-                    <h3 class="text-sm font-semibold text-stone-900">
-                        Verifikasi: <span class="font-mono tabular-nums">{activeReview.nik}</span>
-                        {activeReview.name}
-                    </h3>
-                    <p class="text-xs text-stone-500">
-                        {activeReview.location_name} ({activeReview.date})
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    aria-label="Tutup modal"
-                    onclick={() => {
-                        activeReview = null;
-                    }}
-                >
-                    <X class="size-4 text-stone-500" />
-                </button>
-            </div>
+<!-- Verification Review Modal (extracted to AttendanceDetailModal) -->
+<AttendanceDetailModal
+    item={activeReview}
+    readonly={false}
+    {currentUserId}
+    {busy}
+    actionError={reviewError}
+    bind:rejectReason
+    bind:manualOutTime
+    onApprove={(item) => {
+        void reviewOne(item, 'APPROVED');
+    }}
+    onReject={(item) => {
+        void reviewOne(item, 'REJECTED');
+    }}
+    onClose={() => {
+        activeReview = null;
+        reviewError = null;
+    }}
+/>
 
-            <div class="grid gap-4 md:grid-cols-2">
-                <!-- Left Panel: Side-by-side Photos & Metadata -->
-                <div class="space-y-3">
-                    <div class="grid grid-cols-2 gap-2">
-                        <div class="rounded-md border border-stone-200 bg-stone-50 p-1.5">
-                            <p class="mb-1 text-[11px] font-medium text-stone-600">
-                                Foto Referensi
-                            </p>
-                            {#if activeReview.reference_photo_url}
-                                <img
-                                    src={activeReview.reference_photo_url}
-                                    alt="Foto referensi"
-                                    class="h-44 w-full rounded object-cover"
-                                />
-                            {:else}
-                                <div class="flex h-44 items-center justify-center text-xs text-stone-400">
-                                    Belum ada foto profil
-                                </div>
-                            {/if}
-                        </div>
-                        <div class="rounded-md border border-stone-200 bg-stone-50 p-1.5">
-                            <p class="mb-1 text-[11px] font-medium text-stone-600">
-                                Foto Bukti ({phaseLabel(activeReview.phase)})
-                            </p>
-                            {#if activeReview.photo_url}
-                                <img
-                                    src={activeReview.photo_url}
-                                    alt="Foto bukti"
-                                    class="h-44 w-full rounded object-cover"
-                                />
-                            {:else}
-                                <div class="flex h-44 items-center justify-center text-xs text-stone-400">
-                                    Tanpa foto
-                                </div>
-                            {/if}
-                        </div>
-                    </div>
-
-                    <div class="rounded-md border border-stone-200 bg-stone-50 p-2.5 text-xs">
-                        <p class="font-mono tabular-nums text-stone-700">
-                            Akurasi: {activeReview.accuracy_m ?? '-'}m | Radius: {activeReview.radius_m}m
-                        </p>
-                        <p class="mt-1 text-stone-700">
-                            Catatan: {activeReview.notes ?? '-'}
-                        </p>
-                        <div class="mt-1.5 flex flex-wrap gap-1">
-                            {#each activeReview.flags as fl (fl)}
-                                <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
-                            {/each}
-                        </div>
-                    </div>
-
-                    {#if activeReview.is_collective_leave_date && activeReview.flags.includes('OFF_DAY_ATTENDANCE')}
-                        <div class="rounded-md border border-blue-300 bg-blue-50 px-2.5 py-2 text-xs text-blue-800">
-                            Kehadiran Cuti Bersama: saldo cuti dikembalikan (+1 hari) atau bebas potong gaji.
-                        </div>
-                    {/if}
-
-                    {#if activeReview.dinas_info}
-                        <div class="rounded-md border border-blue-300 bg-blue-50 p-2.5 text-xs text-blue-900">
-                            <p class="font-semibold">Info Dinas Luar ({verificationLabel(activeReview.dinas_info.status)})</p>
-                            <p class="mt-0.5">Tujuan: {activeReview.dinas_info.destination_location}</p>
-                            <p class="font-mono text-[11px] tabular-nums">
-                                Jam Mulai Terjadwal: {activeReview.dinas_info.scheduled_start_time ?? '-'}
-                            </p>
-                        </div>
-                    {/if}
-
-                    {#if activeReview.shared_device_peers && activeReview.shared_device_peers.length > 0}
-                        <div class="rounded-md border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-900">
-                            <p class="font-semibold">Akun lain di perangkat yang sama</p>
-                            <ul class="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[11px] tabular-nums">
-                                {#each activeReview.shared_device_peers as peer (`${peer.nik}-${peer.time ?? ''}`)}
-                                    <li>
-                                        {peer.nik} - {peer.name} ({peer.time ?? '-'})
-                                    </li>
-                                {/each}
-                            </ul>
-                        </div>
-                    {/if}
-
-                    {#if isMissed}
-                        <div>
-                            <label class="text-xs font-medium text-stone-700">
-                                Jam Pulang / Selesai (opsional ubah default)
-                                <Input
-                                    type="time"
-                                    bind:value={manualOutTime}
-                                    class="mt-1 h-8 border-stone-300 font-mono text-xs"
-                                />
-                            </label>
-                        </div>
-                    {/if}
-
-                    <div>
-                        <label class="text-xs font-medium text-stone-700">
-                            Alasan Penolakan (wajib jika ditolak)
-                            <textarea
-                                bind:value={rejectReason}
-                                rows="2"
-                                class="mt-1 w-full rounded-md border border-stone-300 p-2 text-xs"
-                                placeholder="Tulis alasan penolakan..."
-                            ></textarea>
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Right Panel: Leaflet Map -->
-                <div>
-                    {#key `${activeReview.kind}-${activeReview.id}-${activeReview.phase}-${activeReview.target_lat}-${activeReview.target_lng}-${activeReview.user_lat ?? 'null'}-${activeReview.user_lng ?? 'null'}`}
-                        <VerificationMap
-                            targetLat={activeReview.target_lat}
-                            targetLng={activeReview.target_lng}
-                            radiusM={activeReview.radius_m}
-                            userLat={activeReview.user_lat}
-                            userLng={activeReview.user_lng}
-                            accuracyM={activeReview.accuracy_m}
-                            label={activeReview.location_name}
-                        />
-                    {/key}
-                </div>
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-stone-200 pt-3">
-                {#if isSelfReview}
-                    <span class="mr-auto text-xs text-red-700">
-                        Dilarang menyetujui atau menolak absensi milik sendiri.
-                    </span>
-                {:else if activeReview.review_locked}
-                    <span class="mr-auto text-xs text-amber-700">
-                        {activeReview.kind === 'visit'
-                            ? 'Kunjungan masih berlangsung. Tunggu Visit Out sebelum diverifikasi.'
-                            : 'Menunggu persetujuan Dinas Luar sebelum absensi ini dapat diverifikasi.'}
-                    </span>
-                {/if}
-                <Button
-                    size="sm"
-                    disabled={busy || isSelfReview || activeReview.review_locked}
-                    class="h-8 bg-green-700 px-3 text-xs text-white hover:bg-green-800"
-                    onclick={() =>
-                        activeReview && reviewOne(activeReview, 'APPROVED')}
-                >
-                    Setujui
-                </Button>
-                <Button
-                    size="sm"
-                    disabled={busy || isSelfReview || activeReview.review_locked}
-                    class="h-8 bg-red-700 px-3 text-xs text-white hover:bg-red-800"
-                    onclick={() =>
-                        activeReview && reviewOne(activeReview, 'REJECTED')}
-                >
-                    Tolak
-                </Button>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-8 border-stone-300 px-3 text-xs"
-                    onclick={() => {
-                        activeReview = null;
-                    }}
-                >
-                    Tutup
-                </Button>
-            </div>
-        </div>
-    </div>
-{/if}
+<!-- Recap Row Read-only Detail Modal -->
+<AttendanceDetailModal
+    item={detailItem}
+    readonly={true}
+    loading={detailLoading}
+    notFoundMessage={detailNotFound}
+    errorMessage={detailError}
+    subjectLabel={detailSubject}
+    onClose={closeDetailModal}
+/>
 
 <!-- Modal Koreksi Status REJECTED -> APPROVED -->
 {#if correctTarget}
@@ -1561,48 +1518,57 @@
         role="dialog"
         aria-modal="true"
     >
-        <div class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
-            <h3 class="text-sm font-semibold text-stone-900">
-                Ubah Status Jadi Disetujui
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-base font-medium text-foreground">
+                Ubah status jadi disetujui
             </h3>
-            <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono tabular-nums">{correctTarget.nik}</span> {correctTarget.name} Ã‚Â·
-                Fase <span class="font-semibold">{phaseLabel(correctTarget.rejected_phase ?? '')}</span> ({selectedDate})
+            <p class="mt-1 text-xs text-muted-foreground">
+                <span class="tabular-nums">{correctTarget.nik}</span> {correctTarget.name},
+                fase <span class="font-medium text-foreground">{phaseLabel(correctTarget.rejected_phase ?? '')}</span> ({selectedDate})
             </p>
             <div class="mt-3 grid grid-cols-2 gap-2">
-                <label class="text-xs font-medium text-stone-700">
+                <label class="text-xs font-medium text-foreground">
                     Jam Masuk (opsional)
                     <Input
                         type="time"
                         bind:value={correctClockIn}
-                        class="mt-1 h-8 border-stone-300 font-mono text-xs"
+                        class="mt-1 h-8 border-input font-mono text-xs"
                     />
                 </label>
-                <label class="text-xs font-medium text-stone-700">
+                <label class="text-xs font-medium text-foreground">
                     Jam Pulang (opsional)
                     <Input
                         type="time"
                         bind:value={correctClockOut}
-                        class="mt-1 h-8 border-stone-300 font-mono text-xs"
+                        class="mt-1 h-8 border-input font-mono text-xs"
                     />
                 </label>
             </div>
-            <label class="mt-3 block text-xs font-medium text-stone-700">
+            <label class="mt-3 block text-xs font-medium text-foreground">
                 Alasan Koreksi (wajib dicatat ke Audit Log)
                 <textarea
                     bind:value={correctReason}
                     rows="3"
-                    class="mt-1 w-full rounded-md border border-stone-300 p-2 text-xs"
+                    class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
                     placeholder="Contoh: Karyawan sudah menunjukkan bukti foto/izin..."
                 ></textarea>
             </label>
+            {#if correctError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {correctError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
                     variant="outline"
-                    class="h-8 border-stone-300 px-3 text-xs"
+                    class="h-8 px-3 text-xs"
                     onclick={() => {
                         correctTarget = null;
+                        correctError = null;
                         correctReason = '';
                         correctClockIn = '';
                         correctClockOut = '';
@@ -1613,7 +1579,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={submitCorrection}
                 >
                     Simpan Koreksi
@@ -1630,30 +1596,39 @@
         role="dialog"
         aria-modal="true"
     >
-        <div class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
-            <h3 class="text-sm font-semibold text-stone-900">
-                Ubah Status Kunjungan Jadi Disetujui
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-base font-medium text-foreground">
+                Ubah status kunjungan jadi disetujui
             </h3>
-            <p class="mt-1 text-xs text-stone-600">
-                <span class="font-mono tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name} Ã‚Â·
+            <p class="mt-1 text-xs text-muted-foreground">
+                <span class="tabular-nums">{correctVisitTarget.nik}</span> {correctVisitTarget.name},
                 {correctVisitTarget.outlet_name} ({selectedDate})
             </p>
-            <label class="mt-3 block text-xs font-medium text-stone-700">
+            <label class="mt-3 block text-xs font-medium text-foreground">
                 Alasan Koreksi (wajib dicatat ke Audit Log)
                 <textarea
                     bind:value={correctVisitReason}
                     rows="3"
-                    class="mt-1 w-full rounded-md border border-stone-300 p-2 text-xs"
+                    class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
                     placeholder="Contoh: Kunjungan valid berdasarkan bukti lapangan..."
                 ></textarea>
             </label>
+            {#if correctVisitError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {correctVisitError}
+                </div>
+            {/if}
             <div class="mt-4 flex justify-end gap-2">
                 <Button
                     size="sm"
                     variant="outline"
-                    class="h-8 border-stone-300 px-3 text-xs"
+                    class="h-8 px-3 text-xs"
                     onclick={() => {
                         correctVisitTarget = null;
+                        correctVisitError = null;
                         correctVisitReason = '';
                     }}
                 >
@@ -1662,7 +1637,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
@@ -1679,14 +1654,14 @@
         role="dialog"
         aria-modal="true"
     >
-        <div class="w-full max-w-md rounded-lg border border-stone-200 bg-white p-4 shadow-lg">
+        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
             <div class="flex items-start gap-2.5">
-                <AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-600" />
+                <AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div>
-                    <h3 class="text-sm font-semibold text-stone-900">
+                    <h3 class="text-sm font-semibold text-foreground">
                         Konfirmasi Ekspor Data
                     </h3>
-                    <p class="mt-1 text-xs text-stone-700">
+                    <p class="mt-1 text-xs text-muted-foreground">
                         {exportConfirm.message}
                     </p>
                 </div>
@@ -1695,7 +1670,7 @@
                 <Button
                     size="sm"
                     variant="outline"
-                    class="h-8 border-stone-300 px-3 text-xs"
+                    class="h-8 px-3 text-xs"
                     onclick={() => {
                         exportConfirm = null;
                     }}
@@ -1705,10 +1680,15 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-[#8B5A2B] px-3 text-xs text-white hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={confirmExport}
                 >
-                    Tetap Export
+                    {#if busy}
+                        <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
+                        Mengunduh…
+                    {:else}
+                        Tetap Export
+                    {/if}
                 </Button>
             </div>
         </div>

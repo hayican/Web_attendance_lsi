@@ -124,7 +124,7 @@ class CloseMissedAttendanceCommand extends Command
 
                             $locked->update([
                                 'visit_status' => VisitStatus::AUTO_CLOSED,
-                                'verification_status' => VerificationStatus::PENDING_REVIEW,
+                                'verification_status' => VerificationStatus::AUTO_APPROVED,
                                 'anomaly_flags' => $flags,
                             ]);
 

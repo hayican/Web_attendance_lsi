@@ -26,11 +26,11 @@
         type DevicePermissionState,
     } from '@/lib/devicePermissions';
     import { notify } from '@/lib/statusNotify.svelte';
+    import { timezoneLabel as formatTimezoneLabel } from '@/lib/timezone';
     import { toUrl } from '@/lib/utils';
     import {
         history,
         office as attendanceOffice,
-        sales as attendanceSales,
     } from '@/routes/attendance';
     import { index as leaveIndex } from '@/routes/leave';
     import { edit as profileEdit } from '@/routes/profile';
@@ -57,14 +57,12 @@
 
     let {
         office = null,
-        serverTimeIso = null,
         auth,
         notifications = [],
         unreadNotifications = 0,
         children,
     }: {
         office?: ShellOffice | null;
-        serverTimeIso?: string | null;
         auth?: { user?: { role?: string } };
         notifications?: AppNotification[];
         unreadNotifications?: number;
@@ -114,22 +112,25 @@
             case 'granted':
                 return {
                     label: 'Aktif',
-                    className: 'border-green-300 bg-green-50 text-green-700',
+                    className:
+                        'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
                 };
             case 'denied':
                 return {
                     label: 'Diblokir',
-                    className: 'border-red-300 bg-red-50 text-red-700',
+                    className:
+                        'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300',
                 };
             case 'unsupported':
                 return {
                     label: 'Tidak didukung',
-                    className: 'border-stone-300 bg-stone-100 text-stone-700',
+                    className: 'border-border bg-muted text-muted-foreground',
                 };
             default:
                 return {
                     label: 'Belum diizinkan',
-                    className: 'border-yellow-300 bg-yellow-50 text-yellow-800',
+                    className:
+                        'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
                 };
         }
     }
@@ -209,67 +210,34 @@
     }
 
     const url = currentUrlState();
-    const role = $derived(auth?.user?.role ?? 'EMPLOYEE_OFFICE');
+    const role = $derived(auth?.user?.role ?? 'EMPLOYEE');
     const isHrAdmin = $derived(role === 'HR_ADMIN');
-    const isSales = $derived(role === 'EMPLOYEE_SALES');
-    const timezoneLabel = $derived(
-        office?.timezone === 'Asia/Makassar' ? 'WITA' : 'WIB',
-    );
+    const timezoneLabel = $derived(formatTimezoneLabel(office?.timezone));
 
-    const navItems = $derived.by<NavItem[]>(() => {
-        const primary: NavItem = isSales
-            ? {
-                  label: 'Kunjungan',
-                  href: toUrl(attendanceSales()),
-                  icon: MapPin,
-              }
-            : {
-                  label: 'Absen',
-                  href: toUrl(attendanceOffice()),
-                  icon: MapPin,
-              };
-
-        return [
-            primary,
-            {
-                label: isSales ? 'Cuti & Izin' : 'Cuti & Dinas',
-                href: toUrl(leaveIndex()),
-                icon: CalendarCheck,
-            },
-            {
-                label: 'Riwayat',
-                href: toUrl(history()),
-                icon: Clock,
-            },
-            {
-                label: 'Profil',
-                href: toUrl(profileEdit()),
-                icon: User,
-            },
-        ];
-    });
-
-    let clockTickMs = $state(0);
-    let clockOffsetMs = 0;
-    let timer: ReturnType<typeof setInterval> | null = null;
-
-    const nowMs = $derived(
-        clockTickMs !== 0
-            ? clockTickMs
-            : serverTimeIso !== null
-              ? Date.parse(serverTimeIso)
-              : Date.now(),
-    );
+    const navItems = $derived<NavItem[]>([
+        {
+            label: 'Absen',
+            href: toUrl(attendanceOffice()),
+            icon: MapPin,
+        },
+        {
+            label: 'Cuti & Izin',
+            href: toUrl(leaveIndex()),
+            icon: CalendarCheck,
+        },
+        {
+            label: 'Riwayat',
+            href: toUrl(history()),
+            icon: Clock,
+        },
+        {
+            label: 'Profil',
+            href: toUrl(profileEdit()),
+            icon: User,
+        },
+    ]);
 
     onMount(() => {
-        clockOffsetMs =
-            (serverTimeIso !== null ? Date.parse(serverTimeIso) : Date.now()) -
-            Date.now();
-        clockTickMs = Date.now() + clockOffsetMs;
-        timer = setInterval(() => {
-            clockTickMs = Date.now() + clockOffsetMs;
-        }, 1000);
-
         if (!isInAppBrowser() && !isDismissedInSession()) {
             void checkDevicePermissions().then((snapshot) => {
                 permissions = snapshot;
@@ -283,35 +251,18 @@
         }
 
         return () => {
-            if (timer) {
-                clearInterval(timer);
-            }
             if (permissionCloseTimer) {
                 clearTimeout(permissionCloseTimer);
             }
         };
     });
-
-    const clockText = $derived.by(() => {
-        if (!office?.timezone) {
-            return '';
-        }
-
-        return new Intl.DateTimeFormat('id-ID', {
-            timeZone: office.timezone,
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hourCycle: 'h23',
-        }).format(new Date(nowMs));
-    });
 </script>
 
 <div
-    class="flex min-h-dvh flex-col bg-[#F7F7F5]"
+    class="flex min-h-dvh flex-col bg-background"
 >
     <header
-        class="sticky top-0 z-30 h-14 shrink-0 bg-[#F7F7F5]/90 backdrop-blur"
+        class="sticky top-0 z-30 h-14 shrink-0 bg-background/90 backdrop-blur"
     >
         <div
             class="mx-auto flex h-full w-full max-w-lg items-center justify-between gap-2 px-3"
@@ -320,7 +271,7 @@
                 {#if isHrAdmin}
                     <Link
                         href="/admin/dashboard"
-                        class="-ml-1 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-stone-600 transition hover:bg-[#F0EFEC] hover:text-[#8B5A2B]"
+                        class="-ml-1 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary"
                         aria-label="Kembali ke dashboard HR"
                     >
                         <ArrowLeft class="size-4" />
@@ -329,11 +280,11 @@
                     <AppLogoIcon class="h-7 w-auto shrink-0" />
                 {/if}
                 <div class="flex min-w-0 items-center gap-1.5">
-                    <p class="truncate text-xs font-semibold text-stone-900">
+                    <p class="truncate text-xs font-semibold text-foreground">
                         {office?.name ?? 'Absensi'}
                     </p>
                     <span
-                        class="shrink-0 rounded-md border border-[#8B5A2B]/20 bg-[#F0EFEC] px-1.5 py-0.5 text-[10px] font-medium text-[#8B5A2B]"
+                        class="shrink-0 rounded-md border border-primary/20 bg-muted px-1.5 py-0.5 text-[10px] font-medium text-primary"
                     >
                         {timezoneLabel}
                     </span>
@@ -343,31 +294,23 @@
             <div class="flex items-center gap-1.5">
                 <button
                     type="button"
-                    class="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-stone-600 transition hover:bg-[#F0EFEC] hover:text-[#8B5A2B] active:scale-95"
+                    class="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary active:scale-95"
                     aria-label="Notifikasi"
                     onclick={openNotifications}
                 >
                     <Bell
                         class="size-4 {unreadNotifications > 0
-                            ? 'animate-bell-wiggle text-[#8B5A2B]'
+                            ? 'animate-bell-wiggle text-primary'
                             : ''}"
                     />
                     {#if unreadNotifications > 0}
                         <span
-                            class="animate-pop-in absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-semibold text-white ring-2 ring-white"
+                            class="animate-pop-in absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-semibold text-white ring-2 ring-background"
                         >
                             {unreadNotifications > 9 ? '9+' : unreadNotifications}
                         </span>
                     {/if}
                 </button>
-                {#if clockText}
-                    <p
-                        class="rounded-md bg-stone-100 px-2 py-1 font-mono text-xs font-semibold tabular-nums text-stone-800"
-                        aria-label="Jam server"
-                    >
-                        {clockText}
-                    </p>
-                {/if}
             </div>
         </div>
     </header>
@@ -378,12 +321,12 @@
             class="max-h-[80dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
         >
             <div class="mb-3 flex items-center justify-between pr-8">
-                <h2 class="text-base font-semibold text-stone-900">
+                <h2 class="text-base font-semibold text-foreground">
                     Notifikasi
                 </h2>
                 {#if notifications.length > 0}
                     <span
-                        class="rounded-full bg-[#F0EFEC] px-2 py-0.5 text-[11px] font-medium text-[#8B5A2B]"
+                        class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-primary"
                     >
                         {notifications.length} pesan
                     </span>
@@ -391,13 +334,13 @@
             </div>
             {#if notifications.length === 0}
                 <div
-                    class="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-5 text-center"
+                    class="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-center"
                 >
-                    <Bell class="mx-auto size-5 text-stone-400" />
-                    <p class="mt-2 text-sm font-medium text-stone-700">
+                    <Bell class="mx-auto size-5 text-muted-foreground" />
+                    <p class="mt-2 text-sm font-medium text-foreground">
                         Belum ada notifikasi
                     </p>
-                    <p class="mt-0.5 text-xs text-stone-500">
+                    <p class="mt-0.5 text-xs text-muted-foreground">
                         Pembaruan status absensi dan pengajuan akan muncul di sini.
                     </p>
                 </div>
@@ -407,36 +350,36 @@
                         {#if item.url}
                             <a
                                 href={item.url}
-                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-stone-200 bg-white p-3 text-xs transition hover:border-[#8B5A2B]/40 hover:bg-[#F0EFEC]/30"
+                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-xs transition hover:border-primary/40 hover:bg-muted/40"
                             >
                                 {#if !item.read}
                                     <span
-                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-[#8B5A2B]"
+                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
                                     ></span>
                                 {/if}
                                 <div class="min-w-0">
-                                    <p class="text-sm font-medium text-stone-900">
+                                    <p class="text-sm font-medium text-foreground">
                                         {item.title}
                                     </p>
-                                    <p class="mt-0.5 text-stone-600">
+                                    <p class="mt-0.5 text-muted-foreground">
                                         {item.message}
                                     </p>
                                 </div>
                             </a>
                         {:else}
                             <div
-                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-stone-200 bg-white p-3 text-xs"
+                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-xs"
                             >
                                 {#if !item.read}
                                     <span
-                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-[#8B5A2B]"
+                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
                                     ></span>
                                 {/if}
                                 <div class="min-w-0">
-                                    <p class="text-sm font-medium text-stone-900">
+                                    <p class="text-sm font-medium text-foreground">
                                         {item.title}
                                     </p>
-                                    <p class="mt-0.5 text-stone-600">
+                                    <p class="mt-0.5 text-muted-foreground">
                                         {item.message}
                                     </p>
                                 </div>
@@ -456,11 +399,11 @@
             {@const geoMeta = permissionStatusMeta(permissions.geolocation)}
             {@const camMeta = permissionStatusMeta(permissions.camera)}
             <div class="pr-8">
-                <p class="flex items-center gap-1.5 text-base font-semibold text-stone-900">
-                    <ShieldCheck class="size-4 text-[#8B5A2B]" />
+                <p class="flex items-center gap-1.5 text-base font-semibold text-foreground">
+                    <ShieldCheck class="size-4 text-primary" />
                     Izin Lokasi &amp; Kamera
                 </p>
-                <p class="mt-0.5 text-xs leading-snug text-stone-500">
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
                     Browser membutuhkan izin lokasi GPS dan kamera selfie agar
                     absensi berjalan lancar.
                 </p>
@@ -468,19 +411,19 @@
 
             <div class="mt-3 space-y-2">
                 <div
-                    class="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5"
+                    class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2.5"
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#8B5A2B] shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
                         >
                             <MapPin class="size-4" />
                         </span>
                         <div class="min-w-0">
-                            <p class="text-xs font-semibold text-stone-900">
+                            <p class="text-xs font-semibold text-foreground">
                                 Lokasi GPS
                             </p>
-                            <p class="text-[11px] text-stone-500">
+                            <p class="text-[11px] text-muted-foreground">
                                 Cek jarak dari kantor saat absen
                             </p>
                         </div>
@@ -496,19 +439,19 @@
                 </div>
 
                 <div
-                    class="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5"
+                    class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2.5"
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#8B5A2B] shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
                         >
                             <Camera class="size-4" />
                         </span>
                         <div class="min-w-0">
-                            <p class="text-xs font-semibold text-stone-900">
+                            <p class="text-xs font-semibold text-foreground">
                                 Kamera Selfie
                             </p>
-                            <p class="text-[11px] text-stone-500">
+                            <p class="text-[11px] text-muted-foreground">
                                 Verifikasi wajah saat Clock-In &amp; Clock-Out
                             </p>
                         </div>
@@ -527,15 +470,15 @@
             {#if permissionsReady}
                 <p
                     role="status"
-                    class="animate-pop-in mt-3 flex items-center gap-1.5 rounded-xl border border-green-300 bg-green-50 p-2.5 text-xs font-medium text-green-800"
+                    class="animate-pop-in mt-3 flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 p-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
                 >
-                    <CircleCheck class="animate-check-pop size-4 shrink-0 text-green-700" />
+                    <CircleCheck class="animate-check-pop size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                     Lokasi GPS dan kamera aktif. Siap untuk absen.
                 </p>
             {:else if hasDeniedPermission}
                 <p
                     role="alert"
-                    class="animate-nudge-x mt-3 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs leading-snug text-red-800"
+                    class="animate-nudge-x mt-3 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs leading-snug text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
                 >
                     Izin diblokir browser. Ketuk ikon setelan di bilah alamat
                     browser, izinkan Lokasi &amp; Kamera, lalu muat ulang halaman.
@@ -550,14 +493,14 @@
                     onclick={handleGrantPermissions}
                 >
                     {requestingPermissions
-                        ? 'Meminta izin browserÃ¢â‚¬Â¦'
+                        ? 'Meminta izin browser…'
                         : 'Izinkan Lokasi & Kamera'}
                 </Button>
                 {#if !permissionsReady}
                     <Button
                         type="button"
                         variant="outline"
-                        class="min-h-11 w-full cursor-pointer rounded-xl border-stone-300 text-stone-700"
+                        class="min-h-11 w-full cursor-pointer rounded-xl"
                         disabled={requestingPermissions}
                         onclick={dismissPermissionSheet}
                     >
@@ -575,7 +518,7 @@
     </main>
 
     <nav
-        class="fixed inset-x-0 bottom-0 z-30 rounded-t-3xl bg-[#FFFFFF] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(28_25_23/0.08)]"
+        class="fixed inset-x-0 bottom-0 z-30 rounded-t-3xl border-t border-border/60 bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(28_25_23/0.08)]"
         aria-label="Navigasi utama"
     >
         <div class="mx-auto grid h-16 w-full max-w-lg grid-cols-4 px-1.5">
@@ -584,13 +527,13 @@
                 <Link
                     href={item.href}
                     class="flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition active:scale-95 {active
-                        ? 'text-[#4E2E17]'
-                        : 'text-stone-500 hover:text-stone-800'}"
+                        ? 'text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'}"
                     aria-current={active ? 'page' : undefined}
                 >
                     <span
                         class="flex h-7 w-12 items-center justify-center rounded-full transition-colors {active
-                            ? 'bg-[#8B5A2B] text-white'
+                            ? 'bg-primary text-primary-foreground'
                             : 'bg-transparent'}"
                     >
                         <item.icon class="size-[18px]" />

@@ -37,7 +37,7 @@ Semua pekerjaan dibagi ke 3 slice tanpa tumpang tindih file agar dapat dikerjaka
     - `docker/nginx/default.conf`: tambahkan `server_tokens off;`, `always` pada `add_header`, dan `try_files $uri =404;` pada `location ~ \.php$`.
 6. **#10 `CsvSanitizer` & `ExportController`:**
     - `CsvSanitizer::sanitizeCell()`: hapus dead check `"\t"`/`"\r"` setelah `trim()` (cek karakter kontrol sebelum trim bila diperlukan), kecualikan literal `'-'` dan pola angka/koordinat `/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)?$/` agar koordinat Indonesia `-6.2088,106.8456` tidak rusak.
-    - `ExportController::talentaOffice()`: tambahkan fallback `defaultShiftPattern` saat `UserShiftSchedule` tidak ada; batasi cek pending leave ke role `EMPLOYEE_OFFICE` & `HR_ADMIN`.
+    - `ExportController::officeAttendance()`: tambahkan fallback `defaultShiftPattern` saat `UserShiftSchedule` tidak ada; batasi cek pending leave ke role `EMPLOYEE_OFFICE` & `HR_ADMIN`.
     - `ExportController::salesVisits()`: gunakan `isEligibleForAnnualLeave()` untuk `CB`/`CBU`, scope query `SalesVisit` ke `$salesUserIds`, jangan hitung ganda kunjungan `IN_PROGRESS` di `$pendingReviewCount`.
     - `ExportController::streamCsv()`: hapus pemanggilan `sanitizeRows()` kedua yang duplikat.
 7. **#12 Review & `bulkApprove` guards (`HrDashboardController`):**

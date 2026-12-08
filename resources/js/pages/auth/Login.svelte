@@ -27,7 +27,7 @@
 <AppHead title="Masuk" />
 
 {#if status}
-    <div class="mb-4 text-center text-sm font-medium text-green-600">
+    <div class="mb-4 text-center text-sm font-medium text-emerald-600 dark:text-emerald-400">
         {status}
     </div>
 {/if}
@@ -65,7 +65,7 @@
                     placeholder="Password"
                 />
                 <InputError message={errors.password} />
-                <p class="text-xs text-stone-600">
+                <p class="text-xs text-muted-foreground">
                     Lupa password? Hubungi HR untuk reset.
                 </p>
             </div>

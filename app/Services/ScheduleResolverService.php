@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\LeaveDayStatus;
-use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\ScheduleSource;
 use App\Models\Holiday;
@@ -98,57 +97,25 @@ class ScheduleResolverService
 
     public function dinasLuarForDate(int $userId, string $workDate): ?LeaveRequest
     {
-        /** @var LeaveRequest|null $leave */
-        $leave = LeaveRequest::query()
-            ->where('user_id', $userId)
-            ->where('type', LeaveType::DINAS_LUAR)
-            ->whereIn('status', [LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED, LeaveStatus::PENDING])
-            ->whereHas('days', function ($query) use ($workDate): void {
-                $query->whereDate('leave_date', $workDate)
-                    ->whereIn('status', [LeaveDayStatus::APPROVED, LeaveDayStatus::PENDING]);
-            })
-            ->orderByRaw('CASE WHEN status = ? THEN 1 ELSE 0 END', [LeaveStatus::PENDING->value])
-            ->first();
-
-        return $leave;
-    }
-
-    public function effectiveStartTime(string $workDate, string $timezone, ?Shift $shift, ?LeaveRequest $dinasLuar): ?CarbonImmutable
-    {
-        if ($dinasLuar !== null && $dinasLuar->scheduled_start_time !== null) {
-            return CarbonImmutable::parse("{$workDate} {$dinasLuar->scheduled_start_time}", $timezone);
-        }
-
-        if ($shift !== null) {
-            return CarbonImmutable::parse("{$workDate} {$shift->start_time}", $timezone);
-        }
-
         return null;
     }
 
-    public function effectiveEndTime(string $workDate, string $timezone, ?Shift $shift, ?LeaveRequest $dinasLuar): ?CarbonImmutable
+    public function effectiveStartTime(string $workDate, string $timezone, ?Shift $shift, ?LeaveRequest $dinasLuar = null): ?CarbonImmutable
     {
-        $shiftStart = $shift !== null ? CarbonImmutable::parse("{$workDate} {$shift->start_time}", $timezone) : null;
-        $shiftEnd = $shift !== null ? CarbonImmutable::parse("{$workDate} {$shift->end_time}", $timezone) : null;
+        return $shift !== null
+            ? CarbonImmutable::parse("{$workDate} {$shift->start_time}", $timezone)
+            : null;
+    }
+
+    public function effectiveEndTime(string $workDate, string $timezone, ?Shift $shift, ?LeaveRequest $dinasLuar = null): ?CarbonImmutable
+    {
+        if ($shift === null) {
+            return null;
+        }
+
+        $shiftEnd = CarbonImmutable::parse("{$workDate} {$shift->end_time}", $timezone);
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
 
-        if ($dinasLuar !== null && $dinasLuar->scheduled_start_time !== null) {
-            $dinasStart = CarbonImmutable::parse("{$workDate} {$dinasLuar->scheduled_start_time}", $timezone);
-            $durationSeconds = ($shiftStart !== null && $shiftEnd !== null)
-                ? max(3600, (int) $shiftStart->diffInSeconds($shiftEnd))
-                : 8 * 3600;
-            $dinasEnd = $dinasStart->addSeconds($durationSeconds);
-            $resolvedEnd = ($shiftEnd !== null && $shiftEnd->greaterThan($dinasEnd))
-                ? $shiftEnd
-                : $dinasEnd;
-
-            return $resolvedEnd->greaterThan($endOfDay) ? $endOfDay : $resolvedEnd;
-        }
-
-        if ($shiftEnd !== null && $shiftEnd->greaterThan($endOfDay)) {
-            return $endOfDay;
-        }
-
-        return $shiftEnd;
+        return $shiftEnd->greaterThan($endOfDay) ? $endOfDay : $shiftEnd;
     }
 }

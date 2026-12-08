@@ -11,8 +11,8 @@ use Inertia\Testing\AssertableInertia;
 
 test('attendance history shows only authenticated user logs', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $u1 = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
-    $u2 = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $u1 = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $u2 = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     AttendanceLog::query()->create([
         'user_id' => $u1->id,
@@ -48,7 +48,7 @@ test('attendance history supports 30 day range and exposes selfie evidence detai
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 
@@ -81,21 +81,4 @@ test('attendance history supports 30 day range and exposes selfie evidence detai
         );
 
     CarbonImmutable::setTestNow();
-});
-
-test('sales history uses sales-specific page component', function () {
-    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
-
-    $this->actingAs($sales)
-        ->get('/attendance/history')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('sales/Riwayat')
-            ->where('mode', 'sales')
-        );
 });

@@ -77,7 +77,7 @@ class AuditLog extends Model
                 continue;
             }
 
-            if (preg_match('/(password|secret|token|cookie|authorization|remember|xsrf|csrf|recovery_codes)/i', (string) $key) === 1) {
+            if (preg_match('/(password|secret|token|cookie|authorization|remember|xsrf|csrf|recovery_codes|nik_ktp|bank_account_number)/i', (string) $key) === 1) {
                 continue;
             }
 
