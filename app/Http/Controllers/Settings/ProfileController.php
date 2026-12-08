@@ -21,6 +21,7 @@ class ProfileController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $user->loadMissing('division:id,name');
 
         $component = match ($user->role) {
             UserRole::HR_ADMIN => 'admin/Profil',
@@ -50,7 +51,8 @@ class ProfileController extends Controller
                 'bank_name' => $user->bank_name,
                 'organization' => $user->organization,
                 'job_position' => $user->job_position,
-                'job_level' => $user->job_level,
+                'division_id' => $user->division_id,
+                'division_name' => $user->division?->name,
             ],
         ]);
     }

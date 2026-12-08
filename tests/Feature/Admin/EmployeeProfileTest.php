@@ -38,7 +38,7 @@ function profileWizardPayload(Location $office, ShiftPattern $pattern, array $ov
     ], $overrides);
 }
 
-test('employee wizard requires default shift pattern for every role', function () {
+test('employee wizard resolves missing shift pattern from office or active fallback', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $shift = Shift::query()->create(['code' => 'WS', 'name' => 'Wizard Shift', 'start_time' => '08:00:00', 'end_time' => '16:00:00']);
@@ -47,9 +47,11 @@ test('employee wizard requires default shift pattern for every role', function (
         'wed_shift_id' => $shift->id, 'thu_shift_id' => $shift->id, 'fri_shift_id' => $shift->id,
     ]);
 
-    $this->actingAs($hr)->postJson('/admin/users', profileWizardPayload($office, $pattern, [
+    $res = $this->actingAs($hr)->postJson('/admin/users', profileWizardPayload($office, $pattern, [
         'default_shift_pattern_id' => null,
-    ]))->assertUnprocessable()->assertJsonValidationErrors('default_shift_pattern_id');
+    ]))->assertCreated();
+
+    expect(User::query()->findOrFail($res->json('user.id'))->default_shift_pattern_id)->toBe($pattern->id);
 });
 
 test('employee wizard creates full profile, masks personal data, and exposes detail', function () {

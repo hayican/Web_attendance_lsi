@@ -41,6 +41,7 @@ class LocationController extends Controller
             'timezone' => ['required', 'string', Rule::in(['Asia/Jakarta', 'Asia/Makassar'])],
             'work_days' => ['required', 'array', 'min:1'],
             'work_days.*' => ['integer', 'between:1,7'],
+            'default_shift_pattern_id' => ['nullable', 'integer', Rule::exists('shift_patterns', 'id')->where('is_active', true)],
         ]);
 
         $type = LocationType::from((string) $validated['type']);
@@ -64,6 +65,7 @@ class LocationController extends Controller
             'radius_m' => (int) $validated['radius_m'],
             'timezone' => (string) $validated['timezone'],
             'work_days' => array_values(array_unique(array_map('intval', $validated['work_days']))),
+            'default_shift_pattern_id' => $type === LocationType::OFFICE ? ($validated['default_shift_pattern_id'] ?? null) : null,
             'status' => LocationStatus::ACTIVE,
             'created_by' => $actor->id,
         ]);
@@ -95,6 +97,7 @@ class LocationController extends Controller
             'work_days' => ['sometimes', 'array', 'min:1'],
             'work_days.*' => ['integer', 'between:1,7'],
             'status' => ['sometimes', Rule::enum(LocationStatus::class)],
+            'default_shift_pattern_id' => ['sometimes', 'nullable', 'integer', Rule::exists('shift_patterns', 'id')->where('is_active', true)],
         ]);
 
         $location = DB::transaction(function () use ($location, $validated, $actor): Location {
@@ -114,7 +117,7 @@ class LocationController extends Controller
                 }
             }
 
-            $old = $locked->only(['code', 'name', 'latitude', 'longitude', 'radius_m', 'timezone', 'status']);
+            $old = $locked->only(['code', 'name', 'latitude', 'longitude', 'radius_m', 'timezone', 'status', 'default_shift_pattern_id']);
             if (array_key_exists('code', $validated)) {
                 $trimmedCode = trim((string) ($validated['code'] ?? ''));
                 if ($locked->type === LocationType::OFFICE && $trimmedCode === '') {

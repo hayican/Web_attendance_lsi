@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\LocationStatus;
 use App\Http\Controllers\Controller;
+use App\Models\Division;
 use App\Models\Location;
 use App\Models\ShiftPattern;
 use App\Models\User;
@@ -23,6 +24,7 @@ class EmployeeProfileController extends Controller
         $filters = $request->validate([
             'office_location_id' => ['nullable', 'integer'],
             'employment_status' => ['nullable', 'in:KONTRAK,TETAP'],
+            'division_id' => ['nullable', 'integer'],
             'is_active' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:100'],
         ]);
@@ -30,9 +32,10 @@ class EmployeeProfileController extends Controller
         $today = CarbonImmutable::now('Asia/Jakarta')->startOfDay();
 
         $users = User::query()
-            ->with(['officeLocation:id,name', 'defaultShiftPattern:id,name'])
+            ->with(['officeLocation:id,name', 'defaultShiftPattern:id,name', 'division:id,name'])
             ->when(isset($filters['office_location_id']), fn ($q) => $q->where('office_location_id', (int) $filters['office_location_id']))
             ->when(isset($filters['employment_status']), fn ($q) => $q->where('employment_status', $filters['employment_status']))
+            ->when(isset($filters['division_id']), fn ($q) => $q->where('division_id', (int) $filters['division_id']))
             ->when(array_key_exists('is_active', $filters), fn ($q) => $q->where('is_active', (bool) $filters['is_active']))
             ->when(isset($filters['search']), function ($q) use ($filters): void {
                 $term = trim((string) $filters['search']);
@@ -61,6 +64,8 @@ class EmployeeProfileController extends Controller
                 'default_shift_pattern_id' => $user->default_shift_pattern_id,
                 'default_shift_pattern_name' => $user->defaultShiftPattern?->name,
                 'employment_status' => $user->employment_status,
+                'division_id' => $user->division_id,
+                'division_name' => $user->division?->name,
                 'is_active' => $user->is_active,
                 'join_date' => $user->join_date->toDateString(),
                 'contract_end_date' => $user->contract_end_date?->toDateString(),
@@ -71,18 +76,20 @@ class EmployeeProfileController extends Controller
             'users' => $users,
             'offices' => Location::query()->where('type', 'OFFICE')->where('status', LocationStatus::ACTIVE)->orderBy('name')->get(['id', 'name']),
             'shiftPatterns' => ShiftPattern::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'divisions' => Division::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'filters' => $filters,
             'options' => [
                 'employment_status' => ['KONTRAK', 'TETAP'],
                 'marital_status' => ['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'],
                 'religion' => ['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'],
+                'banks' => config('banks.list'),
             ],
         ]);
     }
 
     public function show(User $user): JsonResponse
     {
-        $user->loadMissing(['officeLocation:id,name', 'defaultShiftPattern:id,name']);
+        $user->loadMissing(['officeLocation:id,name', 'defaultShiftPattern:id,name', 'division:id,name']);
 
         return response()->json([
             'id' => $user->id,
@@ -106,7 +113,8 @@ class EmployeeProfileController extends Controller
             'contract_end_date' => $user->contract_end_date?->toDateString(),
             'organization' => $user->organization,
             'job_position' => $user->job_position,
-            'job_level' => $user->job_level,
+            'division_id' => $user->division_id,
+            'division_name' => $user->division?->name,
             'bank_account_number' => $user->bank_account_number,
             'bank_name' => $user->bank_name,
             'is_active' => $user->is_active,

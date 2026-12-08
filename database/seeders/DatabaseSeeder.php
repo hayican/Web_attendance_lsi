@@ -270,6 +270,11 @@ class DatabaseSeeder extends Seeder
             ],
         ];
 
+        foreach (Location::query()->where('type', 'OFFICE')->get() as $office) {
+            $officePattern = str_contains(mb_strtolower($office->name), 'jakarta') ? $jktPattern : $sbyPattern;
+            $office->update(['default_shift_pattern_id' => $officePattern->id]);
+        }
+
         $currentYear = (int) now()->year;
 
         foreach ($users as $userData) {

@@ -41,6 +41,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $organization
  * @property string|null $job_position
  * @property string|null $job_level
+ * @property int|null $division_id
  * @property string|null $employment_status
  * @property bool $is_active
  * @property bool $can_view_audit_logs
@@ -75,6 +76,7 @@ use Illuminate\Support\Carbon;
     'organization',
     'job_position',
     'job_level',
+    'division_id',
     'employment_status',
     'is_active',
     'can_view_audit_logs',
@@ -122,6 +124,12 @@ class User extends Authenticatable implements MustVerifyEmail
     public function shiftSchedules(): HasMany
     {
         return $this->hasMany(UserShiftSchedule::class, 'user_id');
+    }
+
+    /** @return BelongsTo<Division, $this> */
+    public function division(): BelongsTo
+    {
+        return $this->belongsTo(Division::class);
     }
 
     /** @return HasMany<AttendanceLog, $this> */

@@ -8,6 +8,7 @@ use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
+use App\Models\Division;
 use App\Models\Holiday;
 use App\Models\Location;
 use App\Models\Shift;
@@ -39,6 +40,7 @@ class MasterDataController extends Controller
             ->with([
                 'officeLocation:id,name,timezone',
                 'defaultShiftPattern:id,name',
+                'division:id,name',
                 'leaveBalances' => fn ($q) => $q->where('year', $currentYear),
             ])
             ->orderBy('name')
@@ -66,6 +68,7 @@ class MasterDataController extends Controller
             $arr['nik_ktp_masked'] = User::maskLastFour($u->nik_ktp);
             $arr['bank_account_number_masked'] = User::maskLastFour($u->bank_account_number);
             $arr['contract_alert'] = $u->contractAlert($nowJakarta);
+            $arr['division_name'] = $u->division?->name;
 
             return $arr;
         });
@@ -163,7 +166,13 @@ class MasterDataController extends Controller
             'currentYear' => $currentYear,
             'activeHrCount' => $activeHrCount,
             'users' => $users,
-            'locations' => Location::query()->orderBy('type')->orderBy('name')->get(),
+            'locations' => Location::query()->with('defaultShiftPattern:id,name')->orderBy('type')->orderBy('name')->get()
+                ->map(fn (Location $location): array => [
+                    ...$location->toArray(),
+                    'default_shift_pattern_name' => $location->defaultShiftPattern?->name,
+                ]),
+            'divisions' => Division::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'options' => ['banks' => config('banks.list')],
             'shifts' => Shift::query()->orderBy('code')->get(),
             'patterns' => ShiftPattern::query()->orderBy('name')->get(),
             'holidays' => Holiday::query()->with('location:id,name')->orderByDesc('holiday_date')->get(),

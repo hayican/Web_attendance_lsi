@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\HrSearchController;
 use App\Http\Controllers\Admin\LeaveApprovalController;
 use App\Http\Controllers\Admin\MasterData\ActivityCategoryController;
 use App\Http\Controllers\Admin\MasterData\AuditLogController;
+use App\Http\Controllers\Admin\MasterData\DivisionController;
 use App\Http\Controllers\Admin\MasterData\ExportMappingController;
 use App\Http\Controllers\Admin\MasterData\HolidayController;
 use App\Http\Controllers\Admin\MasterData\LeaveBalanceAdminController;
@@ -101,6 +102,9 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
         Route::get('employees', [EmployeeProfileController::class, 'index'])->name('employees.index');
         Route::get('employees/{user}', [EmployeeProfileController::class, 'show'])->name('employees.show');
+        Route::post('divisions', [DivisionController::class, 'storeDivision'])->name('divisions.store');
+        Route::patch('divisions/{division}', [DivisionController::class, 'updateDivision'])->name('divisions.update');
+        Route::post('divisions/{division}/deactivate', [DivisionController::class, 'deactivateDivision'])->name('divisions.deactivate');
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');

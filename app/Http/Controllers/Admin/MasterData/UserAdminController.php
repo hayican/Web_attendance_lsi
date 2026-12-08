@@ -10,7 +10,10 @@ use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureSingleSession;
 use App\Models\AttendanceLog;
+use App\Models\Division;
+use App\Models\Location;
 use App\Models\SalesVisit;
+use App\Models\ShiftPattern;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
@@ -64,7 +67,7 @@ class UserAdminController extends Controller
                     ->where('status', LocationStatus::ACTIVE->value),
             ],
             'default_shift_pattern_id' => [
-                'required',
+                'nullable',
                 'integer',
                 Rule::exists('shift_patterns', 'id')->where('is_active', true),
             ],
@@ -72,17 +75,30 @@ class UserAdminController extends Controller
             'employment_status' => ['required', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['nullable', 'date', 'required_if:employment_status,KONTRAK', 'after_or_equal:join_date'],
             'bank_account_number' => ['required', 'string', 'max:50'],
-            'bank_name' => ['nullable', 'string', 'max:100'],
+            'bank_name' => ['nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
-            'job_level' => ['nullable', 'string', 'max:100'],
+            'division_id' => ['nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
         ]);
 
         $role = UserRole::from((string) $validated['role']);
-        $patternId = (int) $validated['default_shift_pattern_id'];
+        $office = Location::query()->findOrFail((int) $validated['office_location_id']);
+        $patternId = isset($validated['default_shift_pattern_id'])
+            ? (int) $validated['default_shift_pattern_id']
+            : ($office->default_shift_pattern_id ?? ShiftPattern::query()->where('is_active', true)->orderBy('id')->value('id'));
 
-        $user = DB::transaction(function () use ($request, $validated, $actor, $role, $patternId): User {
+        if ($patternId === null) {
+            throw ValidationException::withMessages([
+                'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih atau diatur pada kantor cabang.'],
+            ]);
+        }
+
+        $division = isset($validated['division_id'])
+            ? Division::query()->where('is_active', true)->findOrFail((int) $validated['division_id'])
+            : null;
+
+        $user = DB::transaction(function () use ($request, $validated, $actor, $role, $patternId, $division): User {
             $created = User::query()->create([
                 'nik' => strtoupper(trim((string) $validated['nik'])),
                 'email' => mb_strtolower(trim((string) $validated['email'])),
@@ -104,9 +120,9 @@ class UserAdminController extends Controller
                 'contract_end_date' => $validated['employment_status'] === 'KONTRAK' ? (string) $validated['contract_end_date'] : null,
                 'bank_account_number' => (string) $validated['bank_account_number'],
                 'bank_name' => $validated['bank_name'] ?? null,
-                'organization' => $validated['organization'] ?? null,
+                'organization' => $division !== null ? $division->name : ($validated['organization'] ?? null),
                 'job_position' => $validated['job_position'] ?? null,
-                'job_level' => $validated['job_level'] ?? null,
+                'division_id' => $division !== null ? $division->id : null,
                 'is_active' => true,
             ]);
 
@@ -166,10 +182,10 @@ class UserAdminController extends Controller
             'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['sometimes', 'nullable', 'date'],
             'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'bank_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'bank_name' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
-            'job_level' => ['nullable', 'string', 'max:100'],
+            'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
         ]);
 
@@ -228,6 +244,25 @@ class UserAdminController extends Controller
             $oldRole = $lockedUser->role;
             $newRole = isset($validated['role']) ? UserRole::from((string) $validated['role']) : $lockedUser->role;
             $newActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $lockedUser->is_active;
+
+            if (isset($validated['office_location_id'])
+                && (int) $validated['office_location_id'] !== (int) $lockedUser->office_location_id
+                && ! array_key_exists('default_shift_pattern_id', $validated)) {
+                $newOffice = Location::query()->findOrFail((int) $validated['office_location_id']);
+                $resolvedPattern = $newOffice->default_shift_pattern_id
+                    ?? ShiftPattern::query()->where('is_active', true)->orderBy('id')->value('id');
+
+                if ($resolvedPattern !== null) {
+                    $validated['default_shift_pattern_id'] = $resolvedPattern;
+                }
+            }
+
+            if (array_key_exists('division_id', $validated)) {
+                $division = $validated['division_id'] !== null
+                    ? Division::query()->where('is_active', true)->findOrFail((int) $validated['division_id'])
+                    : null;
+                $validated['organization'] = $division?->name;
+            }
 
             $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)
                 ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
