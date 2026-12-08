@@ -32,8 +32,6 @@
         start_date: string;
         end_date: string;
         total_days: string | number;
-        destination_location?: string | null;
-        scheduled_start_time?: string | null;
         reason: string;
         status: string;
         attachment_url?: string | null;
