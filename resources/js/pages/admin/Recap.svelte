@@ -61,6 +61,7 @@
     };
 
     type VisitDetailData = DailyVisitRow & {
+        activity_categories?: string[];
         visit_date: string;
         visit_in_at: string | null;
         visit_out_at: string | null;
@@ -140,13 +141,17 @@
         ).sort(),
     );
 
+    function splitCategoryNames(value?: string | null): string[] {
+        if (!value) return [];
+        return value
+            .split(',')
+            .map((part) => part.trim())
+            .filter((part) => part !== '' && part !== '-');
+    }
+
     const visitCategories = $derived(
         Array.from(
-            new Set(
-                dailyVisits
-                    .map((v) => v.activity_category)
-                    .filter((c): c is string => Boolean(c)),
-            ),
+            new Set(dailyVisits.flatMap((v) => splitCategoryNames(v.activity_category))),
         ).sort(),
     );
 
@@ -168,9 +173,10 @@
             if (visitBranchFilter && v.branch !== visitBranchFilter) return false;
             if (
                 visitCategoryFilter &&
-                v.activity_category !== visitCategoryFilter
-            )
+                !splitCategoryNames(v.activity_category).includes(visitCategoryFilter)
+            ) {
                 return false;
+            }
             if (visitRadiusFilter === 'in' && !v.is_within_radius) return false;
             if (visitRadiusFilter === 'out' && v.is_within_radius) return false;
             if (visitStatusFilter && v.visit_status !== visitStatusFilter)
@@ -874,6 +880,11 @@
             {:else if visitDetail}
                 {@const inMap = mapsUrl(visitDetail.visit_in_lat, visitDetail.visit_in_lng)}
                 {@const outMap = mapsUrl(visitDetail.visit_out_lat, visitDetail.visit_out_lng)}
+                {@const detailCats =
+                    visitDetail.activity_categories &&
+                    visitDetail.activity_categories.length > 0
+                        ? visitDetail.activity_categories
+                        : splitCategoryNames(visitDetail.activity_category)}
                 <div class="space-y-4 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class={visitStatusBadgeClass(visitDetail.visit_status)}>
@@ -919,7 +930,21 @@
                         </div>
                         <div>
                             <dt class="text-muted-foreground">Kategori Aktivitas</dt>
-                            <dd class="mt-0.5 font-medium">{visitDetail.activity_category ?? '—'}</dd>
+                            <dd class="mt-1">
+                                {#if detailCats.length > 0}
+                                    <div class="flex flex-wrap gap-1.5">
+                                        {#each detailCats as cat (cat)}
+                                            <span
+                                                class="{badgeBase} border-primary/25 bg-muted text-primary"
+                                            >
+                                                {cat}
+                                            </span>
+                                        {/each}
+                                    </div>
+                                {:else}
+                                    <span class="font-medium">-</span>
+                                {/if}
+                            </dd>
                         </div>
                         <div>
                             <dt class="text-muted-foreground">Waktu Visit-In / Out</dt>
