@@ -2373,8 +2373,8 @@ test('recap detail returns the attendance queue item for an office user', functi
         'kind', 'id', 'phase', 'user_id', 'nik', 'name', 'date', 'location_name',
         'target_lat', 'target_lng', 'radius_m', 'user_lat', 'user_lng', 'accuracy_m',
         'flags', 'notes', 'photo_url', 'reference_photo_url', 'bulk_eligible',
-        'review_locked', 'default_out_time', 'retry_deadline', 'retry_remaining_minutes',
-        'dinas_info', 'is_collective_leave_date', 'shared_device_peers',
+        'default_out_time', 'retry_deadline', 'retry_remaining_minutes',
+        'is_collective_leave_date', 'shared_device_peers',
     ]);
 });
 
@@ -2418,7 +2418,7 @@ test('recap detail returns the visit queue item for a sales user', function () {
         'kind', 'id', 'phase', 'user_id', 'nik', 'name', 'date', 'location_name',
         'target_lat', 'target_lng', 'radius_m', 'user_lat', 'user_lng', 'accuracy_m',
         'flags', 'notes', 'photo_url', 'reference_photo_url', 'bulk_eligible',
-        'review_locked', 'visit_status', 'default_out_time', 'dinas_info',
+        'review_locked', 'visit_status', 'default_out_time',
         'is_collective_leave_date', 'shared_device_peers',
     ]);
 });

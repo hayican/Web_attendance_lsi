@@ -6,7 +6,6 @@ use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveType;
 use App\Enums\ScheduleSource;
 use App\Models\Holiday;
-use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
 use App\Models\Shift;
 use App\Models\User;
@@ -95,19 +94,14 @@ class ScheduleResolverService
             ->exists();
     }
 
-    public function dinasLuarForDate(int $userId, string $workDate): ?LeaveRequest
-    {
-        return null;
-    }
-
-    public function effectiveStartTime(string $workDate, string $timezone, ?Shift $shift, ?LeaveRequest $dinasLuar = null): ?CarbonImmutable
+    public function effectiveStartTime(string $workDate, string $timezone, ?Shift $shift): ?CarbonImmutable
     {
         return $shift !== null
             ? CarbonImmutable::parse("{$workDate} {$shift->start_time}", $timezone)
             : null;
     }
 
-    public function effectiveEndTime(string $workDate, string $timezone, ?Shift $shift, ?LeaveRequest $dinasLuar = null): ?CarbonImmutable
+    public function effectiveEndTime(string $workDate, string $timezone, ?Shift $shift): ?CarbonImmutable
     {
         if ($shift === null) {
             return null;

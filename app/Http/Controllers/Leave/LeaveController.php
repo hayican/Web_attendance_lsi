@@ -121,8 +121,6 @@ class LeaveController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
-            'destination_location' => ['nullable', 'string', 'max:255'],
-            'scheduled_start_time' => ['nullable', 'date_format:H:i'],
             'attachment' => ['nullable', 'file', 'max:2048'],
         ]);
 
@@ -300,7 +298,7 @@ class LeaveController extends Controller
 
             if (isset($overlapLeaveSet[$dateStr])) {
                 throw ValidationException::withMessages([
-                    'start_date' => ["Pengajuan gagal: Tanggal {$dateStr} sudah memiliki pengajuan Cuti/Izin/Sakit/Dinas Luar lain yang sedang diproses atau disetujui."],
+                    'start_date' => ["Pengajuan gagal: Tanggal {$dateStr} sudah memiliki pengajuan Cuti/Izin/Sakit lain yang sedang diproses atau disetujui."],
                 ]);
             }
 
@@ -518,8 +516,6 @@ class LeaveController extends Controller
                     'start_date' => $startStr,
                     'end_date' => $endStr,
                     'total_days' => $totalDays,
-                    'destination_location' => null,
-                    'scheduled_start_time' => null,
                     'reason' => trim((string) $validated['reason']),
                     'attachment_path' => $attachmentPath,
                     'status' => LeaveStatus::PENDING,

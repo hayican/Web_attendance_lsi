@@ -128,7 +128,7 @@ class HrDashboardController extends Controller
             : collect();
 
         $leaveDaysByUser = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type,scheduled_start_time')
+            ->with('leaveRequest:id,type')
             ->whereIn('user_id', $userIds)
             ->whereDate('leave_date', $selectedDate)
             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])
@@ -182,9 +182,7 @@ class HrDashboardController extends Controller
             if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null) {
                 $status = $approvedLeave->leaveRequest->type->label();
             } elseif ($activeLog !== null) {
-                $status = $activeLog->leave_request_id !== null
-                    ? 'Dinas Luar'
-                    : ($activeLog->late_minutes > 0 ? 'Terlambat' : 'Hadir');
+                $status = $activeLog->late_minutes > 0 ? 'Terlambat' : 'Hadir';
                 if ($isCollectiveLeave && (
                     ! in_array($activeLog->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
                     || ! in_array($activeLog->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
@@ -204,9 +202,8 @@ class HrDashboardController extends Controller
                     $patternShiftId = $u->defaultShiftPattern->shiftIdForIsoDay($dayOfWeekIso);
                     $effectiveShift = $patternShiftId !== null ? $patternShiftsById->get($patternShiftId) : null;
                 }
-                $dinasLeave = null;
                 $effectiveEnd = $selectedDate === $todayLocal
-                    ? $this->scheduleResolver->effectiveEndTime($selectedDate, $tz, $effectiveShift, $dinasLeave)
+                    ? $this->scheduleResolver->effectiveEndTime($selectedDate, $tz, $effectiveShift)
                     : null;
 
                 if ($selectedDate === $todayLocal && $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd)) {
@@ -272,7 +269,6 @@ class HrDashboardController extends Controller
                 'user:id,nik,name,reference_photo_url',
                 'location:id,name,latitude,longitude,radius_m,timezone',
                 'shift:id,code,start_time,end_time',
-                'leaveRequest:id,type,status,destination_location,scheduled_start_time',
             ])
             ->where(function ($q): void {
                 $q->where('clock_in_status', VerificationStatus::PENDING_REVIEW)
@@ -457,7 +453,7 @@ class HrDashboardController extends Controller
             : null;
 
         $effectiveEnd = $snapshotEnd
-            ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift, $log->leaveRequest);
+            ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift);
 
         return $effectiveEnd;
     }
@@ -476,7 +472,7 @@ class HrDashboardController extends Controller
         }
 
         $flags = array_merge($log->clock_in_anomaly_flags ?? [], $log->clock_out_anomaly_flags ?? []);
-        $isOffDay = in_array('OFF_DAY_ATTENDANCE', $flags, true) && $log->leave_request_id === null;
+        $isOffDay = in_array('OFF_DAY_ATTENDANCE', $flags, true);
         $deadline = $isOffDay
             ? CarbonImmutable::parse($date, $timezone)->endOfDay()
             : $this->effectiveEndForLog($log, $date, $timezone);
@@ -593,7 +589,7 @@ class HrDashboardController extends Controller
     private function recapItem(int $userId, string $date): ?array
     {
         $log = AttendanceLog::query()
-            ->with(['user:id,nik,name,reference_photo_url', 'location:id,name,latitude,longitude,radius_m,timezone', 'shift:id,code,start_time,end_time', 'leaveRequest:id,type,status,destination_location,scheduled_start_time'])
+            ->with(['user:id,nik,name,reference_photo_url', 'location:id,name,latitude,longitude,radius_m,timezone', 'shift:id,code,start_time,end_time'])
             ->where('user_id', $userId)
             ->whereDate('work_date', $date)
             ->orderByDesc('is_active_attempt')
@@ -649,12 +645,6 @@ class HrDashboardController extends Controller
         $flags = $phase === 'clock_in' ? ($log->clock_in_anomaly_flags ?? []) : ($log->clock_out_anomaly_flags ?? []);
         $photoPath = $phase === 'clock_in' ? $log->clock_in_photo_url : $log->clock_out_photo_url;
         $deviceId = $phase === 'clock_in' ? $log->clock_in_device_id : $log->clock_out_device_id;
-        $dinasInfo = $log->leaveRequest !== null ? [
-            'destination_location' => $log->leaveRequest->destination_location,
-            'scheduled_start_time' => $log->leaveRequest->scheduled_start_time,
-            'status' => $log->leaveRequest->status->value,
-        ] : null;
-
         $defaultOutTime = null;
         if (in_array('MISSED_CLOCK_OUT', $flags, true)) {
             $defaultOutTime = $this->effectiveEndForLog($log, $date, $log->location->timezone)?->format('H:i');
@@ -682,12 +672,9 @@ class HrDashboardController extends Controller
             'photo_url' => $photoPath !== null ? $this->imageEvidence->signedUrl($photoPath) : null,
             'reference_photo_url' => $log->user->reference_photo_url !== null ? $this->imageEvidence->signedUrl($log->user->reference_photo_url) : null,
             'bulk_eligible' => array_intersect($flags, self::BULK_EXCLUDED_FLAGS) === [],
-            'review_locked' => $log->leave_request_id !== null
-                && $log->leaveRequest?->status === LeaveStatus::PENDING,
             'default_out_time' => $defaultOutTime,
             'retry_deadline' => $retryWindow['deadline'],
             'retry_remaining_minutes' => $retryWindow['remaining_minutes'],
-            'dinas_info' => $dinasInfo,
             'is_collective_leave_date' => $collective,
             'shared_device_peers' => $sharedDevicePeers($flags, $deviceId, $date, $log->user_id),
         ];
@@ -725,7 +712,6 @@ class HrDashboardController extends Controller
             'review_locked' => $visit->visit_status === VisitStatus::IN_PROGRESS,
             'visit_status' => $visit->visit_status->value,
             'default_out_time' => null,
-            'dinas_info' => null,
             'is_collective_leave_date' => $collective,
             'shared_device_peers' => $sharedDevicePeers($flags, $visit->visit_in_device_id, $date, $visit->user_id),
         ];

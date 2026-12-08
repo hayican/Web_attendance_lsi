@@ -80,7 +80,6 @@ class OfficeAttendanceController extends Controller
         $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $workDate);
         $isDayOff = ! $isEffectiveWorkDay || $shift === null;
         $hasApprovedTimeOff = $this->scheduleResolver->hasApprovedTimeOff($user->id, $workDate);
-        $dinasLuar = $this->scheduleResolver->dinasLuarForDate($user->id, $workDate);
 
         $activeLog = AttendanceLog::query()
             ->where('user_id', $user->id)
@@ -98,16 +97,16 @@ class OfficeAttendanceController extends Controller
                 ->first();
         }
 
-        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift, $dinasLuar);
-        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, $dinasLuar);
+        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift);
+        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
         $autoCloseHours = $shift !== null ? $shift->auto_close_hours : 5;
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
-        $closeDeadline = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $closeDeadline = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd !== null ? $effectiveEnd->addHours($autoCloseHours) : $endOfDay);
         $closeDeadline = $closeDeadline->greaterThan($endOfDay) ? $endOfDay : $closeDeadline;
 
-        $retryDeadline = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $retryDeadline = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd ?? $endOfDay);
 
@@ -211,12 +210,6 @@ class OfficeAttendanceController extends Controller
             ] : null,
             'isDayOff' => $isDayOff,
             'hasApprovedTimeOff' => $hasApprovedTimeOff,
-            'dinasLuar' => $dinasLuar !== null ? [
-                'id' => $dinasLuar->id,
-                'destination_location' => $dinasLuar->destination_location,
-                'scheduled_start_time' => $dinasLuar->scheduled_start_time,
-                'status' => $dinasLuar->status->value,
-            ] : null,
             'effectiveStartIso' => $effectiveStart?->toIso8601String(),
             'effectiveEndIso' => $effectiveEnd?->toIso8601String(),
             'closeDeadlineIso' => $closeDeadline->toIso8601String(),
@@ -327,12 +320,11 @@ class OfficeAttendanceController extends Controller
         $shift = $schedule?->shift;
         $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $workDate);
         $isDayOff = ! $isEffectiveWorkDay || $shift === null;
-        $dinasLuar = $this->scheduleResolver->dinasLuarForDate($user->id, $workDate);
 
-        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift, $dinasLuar);
-        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, $dinasLuar);
+        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift);
+        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
-        $retryDeadline = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $retryDeadline = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd ?? $endOfDay);
 
@@ -352,7 +344,7 @@ class OfficeAttendanceController extends Controller
                 ]);
             }
             $isRetry = true;
-        } elseif ((! $isDayOff || $dinasLuar !== null) && $effectiveStart !== null && $effectiveEnd !== null) {
+        } elseif (! $isDayOff && $effectiveStart !== null && $effectiveEnd !== null) {
             $openAt = $effectiveStart->subHours(2);
             $clampedEffectiveEnd = $effectiveEnd->greaterThan($endOfDay) ? $endOfDay : $effectiveEnd;
             if ($nowLocal->lessThan($openAt) || $nowLocal->greaterThanOrEqualTo($clampedEffectiveEnd)) {
@@ -388,15 +380,15 @@ class OfficeAttendanceController extends Controller
         $isRetryAfterEnd = $isRetry && $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
         $lateMinutes = 0;
 
-        if ((! $isDayOff || $dinasLuar !== null) && $effectiveStart !== null) {
-            $grace = $shift !== null ? $shift->grace_period_minutes : 10;
+        if (! $isDayOff && $effectiveStart !== null) {
+            $grace = $shift->grace_period_minutes;
             $lateCutoff = $effectiveStart->addMinutes($grace);
             if ($nowLocal->greaterThan($lateCutoff)) {
                 $lateMinutes = max(1, (int) ceil(($effectiveStart->diffInSeconds($nowLocal) - $grace * 60) / 60));
             }
         }
 
-        $requiresDayOffNotes = $isDayOff && $dinasLuar === null;
+        $requiresDayOffNotes = $isDayOff;
         $requiresClockInNotes = $geoEval['requires_notes'] || $requiresDayOffNotes || $isRetryAfterEnd;
         if ($requiresClockInNotes && mb_strlen($notes) < 10) {
             throw ValidationException::withMessages([
@@ -406,13 +398,9 @@ class OfficeAttendanceController extends Controller
 
         $isLatePermission = (bool) ($validated['is_late_permission'] ?? false);
         if ($isLatePermission) {
-            $latePermissionError = 'Izin masuk siang hanya berlaku saat terlambat pada hari kerja efektif tanpa Dinas Luar.';
+            $latePermissionError = 'Izin masuk siang hanya berlaku saat terlambat pada hari kerja efektif.';
 
             if ($lateMinutes <= 0) {
-                throw ValidationException::withMessages(['is_late_permission' => [$latePermissionError]]);
-            }
-
-            if ($dinasLuar !== null) {
                 throw ValidationException::withMessages(['is_late_permission' => [$latePermissionError]]);
             }
 
@@ -433,7 +421,7 @@ class OfficeAttendanceController extends Controller
             file: $photo,
             userId: $user->id,
             nik: $user->nik,
-            locationLabel: $dinasLuar !== null ? "Dinas: {$dinasLuar->destination_location}" : $office->name,
+            locationLabel: $office->name,
             lat: $lat,
             lng: $lng,
             accuracyM: $accuracyM,
@@ -450,7 +438,6 @@ class OfficeAttendanceController extends Controller
                 $user,
                 $office,
                 $shift,
-                $dinasLuar,
                 $workDate,
                 $nowUtc,
                 $nowLocal,
@@ -555,8 +542,6 @@ class OfficeAttendanceController extends Controller
                 if ($isDayOff) {
                     $flags[] = 'OFF_DAY_ATTENDANCE';
                 }
-                if ($dinasLuar !== null) {
-                }
                 if ($isLatePermission) {
                     $flags[] = 'LATE_PERMISSION';
                 }
@@ -567,7 +552,6 @@ class OfficeAttendanceController extends Controller
                     'user_id' => $user->id,
                     'location_id' => $office->id,
                     'shift_id' => $shift?->id,
-                    'leave_request_id' => $dinasLuar?->id,
                     'schedule_start_time' => $effectiveStart?->format('H:i:s'),
                     'schedule_end_time' => $effectiveEnd?->format('H:i:s'),
                     // @phpstan-ignore nullsafe.neverNull (Larastan treats the resolved shift as non-null)
@@ -664,7 +648,7 @@ class OfficeAttendanceController extends Controller
 
         /** @var AttendanceLog|null $log */
         $log = AttendanceLog::query()
-            ->with(['location', 'shift', 'leaveRequest'])
+            ->with(['location', 'shift'])
             ->where('user_id', $user->id)
             ->where('is_active_attempt', 1)
             ->where('clock_in_status', '!=', VerificationStatus::REJECTED)
@@ -709,7 +693,7 @@ class OfficeAttendanceController extends Controller
 
         $effectiveEnd = $log->schedule_end_time !== null
             ? CarbonImmutable::parse("{$workDate} {$log->schedule_end_time}", $timezone)
-            : $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, null);
+            : $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
 
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
         $closeCap = ! $isEffectiveWorkDay

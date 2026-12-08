@@ -14,7 +14,6 @@ use Illuminate\Support\Carbon;
  * @property int $user_id
  * @property int $location_id
  * @property int|null $shift_id
- * @property int|null $leave_request_id
  * @property string|null $schedule_start_time
  * @property string|null $schedule_end_time
  * @property int|null $grace_period_minutes
@@ -49,13 +48,11 @@ use Illuminate\Support\Carbon;
  * @property list<string>|null $clock_out_anomaly_flags
  * @property-read Location $location
  * @property-read Shift|null $shift
- * @property-read LeaveRequest|null $leaveRequest
  */
 #[Fillable([
     'user_id',
     'location_id',
     'shift_id',
-    'leave_request_id',
     'schedule_start_time',
     'schedule_end_time',
     'grace_period_minutes',
@@ -157,12 +154,6 @@ class AttendanceLog extends Model
     public function shift(): BelongsTo
     {
         return $this->belongsTo(Shift::class, 'shift_id');
-    }
-
-    /** @return BelongsTo<LeaveRequest, $this> */
-    public function leaveRequest(): BelongsTo
-    {
-        return $this->belongsTo(LeaveRequest::class, 'leave_request_id');
     }
 
     /** @return BelongsTo<User, $this> */

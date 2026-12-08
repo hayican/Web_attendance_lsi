@@ -100,7 +100,6 @@ class ExportController extends Controller
             ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
 
         $leaveDaysByUserDate = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type,scheduled_start_time')
             ->whereIn('user_id', $officeUserIds)
             ->whereDate('leave_date', '>=', $startDate)
             ->whereDate('leave_date', '<=', $endDate)
@@ -158,7 +157,6 @@ class ExportController extends Controller
             }
 
             $todayLeave = $leaveDaysByUserDate->get($user->id.'|'.$todayLocal);
-            $dinasLeave = null;
 
             $todayHolidays = $holidaysByDate->get($todayLocal, Collection::empty())
                 ->filter(fn (Holiday $holiday): bool => $holiday->location_id === null
@@ -178,7 +176,7 @@ class ExportController extends Controller
                 continue;
             }
 
-            $effectiveEnd = $this->scheduleResolver->effectiveEndTime($todayLocal, $tz, $shift, $dinasLeave);
+            $effectiveEnd = $this->scheduleResolver->effectiveEndTime($todayLocal, $tz, $shift);
 
             if ($effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
                 $todayWindowOpen = true;
@@ -277,7 +275,6 @@ class ExportController extends Controller
                 $isDayOff = ! $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $isHoliday, $schedule) || $shift === null;
 
                 $approvedLeave = $leaveDaysByUserDate->get($key);
-                $dinasLeave = null;
 
                 $dayLogs = $logsByUserDate->get($key, Collection::empty());
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
@@ -347,7 +344,7 @@ class ExportController extends Controller
                         ? ''
                         : ($log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '');
                 } else {
-                    $effectiveEnd = $this->scheduleResolver->effectiveEndTime($dateStr, $tz, $shift, $dinasLeave);
+                    $effectiveEnd = $this->scheduleResolver->effectiveEndTime($dateStr, $tz, $shift);
                     $todayWindowClosed = $dateStr === $todayLocal
                         && $effectiveEnd !== null
                         && CarbonImmutable::now('UTC')->setTimezone($tz)->greaterThanOrEqualTo($effectiveEnd);
@@ -516,7 +513,6 @@ class ExportController extends Controller
             ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
 
         $leaveDaysByUserDate = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type')
             ->whereIn('user_id', $salesUserIds)
             ->whereDate('leave_date', '>=', $startDate)
             ->whereDate('leave_date', '<=', $endDate)
@@ -844,11 +840,9 @@ class ExportController extends Controller
                     $row[10] = $duration !== null ? (string) $duration : '';
                     $row[11] = $log->clock_in_status === VerificationStatus::REJECTED
                         ? 'Alpa (Ditolak HR)'
-                        : ($log->leave_request_id !== null
-                            ? 'Dinas Luar'
-                            : ($isCollectiveLeave && ! $isValidCollectiveAttendance
-                                ? 'Cuti Bersama (Kehadiran Belum Sah)'
-                                : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir')));
+                        : ($isCollectiveLeave && ! $isValidCollectiveAttendance
+                            ? 'Cuti Bersama (Kehadiran Belum Sah)'
+                            : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir'));
                     $row[12] = $verification;
                     $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
                     $row[14] = $reviewedAt?->setTimezone($timezone)->format('Y-m-d H:i:s') ?? '-';

@@ -159,7 +159,6 @@ class HrSearchController extends Controller
             ->with('user:id,nik,name')
             ->where(function ($query) use ($like): void {
                 $query->where('type', 'like', $like)
-                    ->orWhere('destination_location', 'like', $like)
                     ->orWhere('reason', 'like', $like)
                     ->orWhereHas('user', fn ($user) => $user
                         ->where('name', 'like', $like)
@@ -176,7 +175,6 @@ class HrSearchController extends Controller
                 'user_nik' => $leave->user->nik,
                 'start_date' => $leave->start_date->toDateString(),
                 'end_date' => $leave->end_date->toDateString(),
-                'destination_location' => $leave->destination_location,
                 'href' => '/admin/leaves',
             ])
             ->values();

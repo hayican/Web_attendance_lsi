@@ -114,7 +114,7 @@ test('cross-year CUTI locks pending_days per year and survives Jan 1 annual main
     CarbonImmutable::setTestNow();
 });
 
-test('SAKIT requires SKD, DINAS_LUAR forbidden for sales, monthly > 2 days requires HR override, and HR partial cancel works', function () {
+test('SAKIT requires SKD, monthly > 2 days requires HR override, and HR partial cancel works', function () {
     Storage::fake('local');
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 

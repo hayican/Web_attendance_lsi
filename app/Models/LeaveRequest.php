@@ -17,8 +17,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon $start_date
  * @property Carbon $end_date
  * @property string $total_days
- * @property string|null $destination_location
- * @property string|null $scheduled_start_time
  * @property LeaveStatus $status
  * @property-read User $user
  */
@@ -28,8 +26,6 @@ use Illuminate\Support\Carbon;
     'start_date',
     'end_date',
     'total_days',
-    'destination_location',
-    'scheduled_start_time',
     'reason',
     'attachment_path',
     'status',

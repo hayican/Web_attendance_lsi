@@ -26,7 +26,7 @@ class CloseMissedAttendanceCommand extends Command
         $closedVisits = 0;
 
         AttendanceLog::query()
-            ->with(['user.officeLocation', 'location', 'shift', 'leaveRequest'])
+            ->with(['user.officeLocation', 'location', 'shift'])
             ->where('is_active_attempt', 1)
             ->whereNull('clock_out_at')
             ->whereNull('clock_out_status')
@@ -42,7 +42,7 @@ class CloseMissedAttendanceCommand extends Command
                     $schedule = $log->user->shiftSchedules()->whereDate('work_date', $workDate)->first();
                     $isEffectiveWorkDay = $balanceService->isEffectiveWorkDayFrom($log->user, $workDate, $isHoliday, $schedule, $location);
 
-                    if (! $isEffectiveWorkDay && $log->leaveRequest === null) {
+                    if (! $isEffectiveWorkDay) {
                         $deadline = $endOfDay;
                     } else {
                         /** @var Shift|null $shift */
@@ -50,7 +50,7 @@ class CloseMissedAttendanceCommand extends Command
 
                         $effectiveEnd = $log->schedule_end_time !== null
                             ? CarbonImmutable::parse("{$workDate} {$log->schedule_end_time}", $timezone)
-                            : $scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, $log->leaveRequest);
+                            : $scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
                         // @phpstan-ignore nullsafe.neverNull (Larastan treats the nullable shift relation as non-null)
                         $autoCloseHours = $log->auto_close_hours ?? $log->shift?->auto_close_hours ?? 5;
 

@@ -3,13 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Enums\AuditAction;
-use App\Enums\LeaveStatus;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
-use App\Models\LeaveRequest;
 use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\User;
@@ -73,16 +71,10 @@ class HrReviewController extends Controller
 
         $updatedLog = DB::transaction(function () use ($attendanceLog, $actor, $phase, $decision, $rejectReason, $validated): AttendanceLog {
             $locked = AttendanceLog::query()
-                ->with(['location', 'shift', 'leaveRequest', 'user'])
+                ->with(['location', 'shift', 'user'])
                 ->whereKey($attendanceLog->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-
-            if ($this->linkedDinasIsPending($locked)) {
-                throw ValidationException::withMessages([
-                    'attendance' => ['Tunggu persetujuan Dinas Luar sebelum memverifikasi absensi ini.'],
-                ]);
-            }
 
             $nowUtc = now('UTC');
 
@@ -205,7 +197,7 @@ class HrReviewController extends Controller
             User::query()->whereKey($attendanceLog->user_id)->lockForUpdate()->firstOrFail();
 
             $locked = AttendanceLog::query()
-                ->with(['location', 'shift', 'leaveRequest', 'user'])
+                ->with(['location', 'shift', 'user'])
                 ->whereKey($attendanceLog->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -252,7 +244,7 @@ class HrReviewController extends Controller
                 $isNonEffective = in_array('OFF_DAY_ATTENDANCE', $locked->clock_in_anomaly_flags ?? [], true);
                 $effectiveStart = $locked->schedule_start_time !== null
                     ? CarbonImmutable::parse("{$workDate} {$locked->schedule_start_time}", $tz)
-                    : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift, $locked->leaveRequest);
+                    : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift);
 
                 if ($isNonEffective) {
                     $timeUpdates['late_minutes'] = 0;
@@ -512,7 +504,7 @@ class HrReviewController extends Controller
             foreach ($validated['items'] as $item) {
                 if ($item['kind'] === 'attendance') {
                     $log = AttendanceLog::query()->lockForUpdate()->find((int) $item['id']);
-                    if ($log === null || $log->user_id === $actor->id || $this->linkedDinasIsPending($log)) {
+                    if ($log === null || $log->user_id === $actor->id) {
                         continue;
                     }
                     $phase = (string) ($item['phase'] ?? 'clock_in');
@@ -542,17 +534,6 @@ class HrReviewController extends Controller
         });
 
         return response()->json(['approved_count' => $approved]);
-    }
-
-    private function linkedDinasIsPending(AttendanceLog $log): bool
-    {
-        if ($log->leave_request_id === null) {
-            return false;
-        }
-
-        return LeaveRequest::query()
-            ->whereKey($log->leave_request_id)
-            ->first()?->status === LeaveStatus::PENDING;
     }
 
     /**
@@ -593,7 +574,7 @@ class HrReviewController extends Controller
             : null;
 
         $effectiveEnd = $snapshotEnd
-            ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift, $log->leaveRequest);
+            ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift);
 
         return $effectiveEnd;
     }
