@@ -39,11 +39,11 @@ class EmployeeProfileController extends Controller
             ->when(array_key_exists('is_active', $filters), fn ($q) => $q->where('is_active', (bool) $filters['is_active']))
             ->when(isset($filters['search']), function ($q) use ($filters): void {
                 $term = trim((string) $filters['search']);
-                $escaped = '%'.addcslashes($term, '%_\\').'%';
+                $escaped = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term).'%';
                 $q->where(function ($inner) use ($escaped): void {
-                    $inner->whereRaw("name LIKE ? ESCAPE '\\'", [$escaped])
-                        ->orWhereRaw("nik LIKE ? ESCAPE '\\'", [$escaped])
-                        ->orWhereRaw("email LIKE ? ESCAPE '\\'", [$escaped]);
+                    $inner->whereRaw("name LIKE ? ESCAPE '!'", [$escaped])
+                        ->orWhereRaw("nik LIKE ? ESCAPE '!'", [$escaped])
+                        ->orWhereRaw("email LIKE ? ESCAPE '!'", [$escaped]);
                 });
             })
             ->orderBy('name')
