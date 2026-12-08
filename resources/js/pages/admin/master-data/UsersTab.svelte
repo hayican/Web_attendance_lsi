@@ -1,12 +1,19 @@
 <script lang="ts">
     import { SvelteMap } from 'svelte/reactivity';
+    import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import KeyRound from '@lucide/svelte/icons/key-round';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Unlock from '@lucide/svelte/icons/unlock';
     import Upload from '@lucide/svelte/icons/upload';
-    import X from '@lucide/svelte/icons/x';
+    import EmployeeEditModal from '@/components/admin/EmployeeEditModal.svelte';
+    import EmployeeWizardModal from '@/components/admin/EmployeeWizardModal.svelte';
+    import {
+        contractAlertMeta,
+        employmentStatusLabel,
+        formatIdDate,
+    } from '@/components/admin/employeeProfileHelpers';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import {
@@ -16,7 +23,6 @@
         type EligibleGantiHariOrigin,
         type LocationItem,
         type PatternItem,
-        type SendFormFn,
         type SendJsonFn,
         type ShiftItem,
         type UpcomingGantiHariItem,
@@ -25,7 +31,6 @@
 
     let {
         users,
-        offices,
         activeOffices,
         activeShifts,
         activePatterns,
@@ -36,11 +41,9 @@
         upcomingGantiHari,
         busy,
         sendJson,
-        sendForm,
         search = $bindable(''),
     }: {
         users: UserItem[];
-        offices: LocationItem[];
         activeOffices: LocationItem[];
         activeShifts: ShiftItem[];
         activePatterns: PatternItem[];
@@ -51,7 +54,6 @@
         upcomingGantiHari: UpcomingGantiHariItem[];
         busy: boolean;
         sendJson: SendJsonFn;
-        sendForm: SendFormFn;
         search?: string;
     } = $props();
 
@@ -100,127 +102,17 @@
         return `${avail}`;
     }
 
-    // User Create/Edit Modal State
+    // User Create Wizard & Edit Modal State
     let modalError = $state<string | null>(null);
-    let userModalOpen = $state(false);
-    let editingUser = $state<UserItem | null>(null);
-    let uNik = $state('');
-    let uEmail = $state('');
-    let uName = $state('');
-    let uPassword = $state('');
-    let uRole = $state<'EMPLOYEE' | 'HR_ADMIN'>('EMPLOYEE');
-    let uOfficeId = $state<number>(0);
-    let uPatternId = $state<number | ''>('');
-    let uJoinDate = $state('');
-    let uOrg = $state('');
-    let uPos = $state('');
-    let uLevel = $state('');
-    let uEmpStatus = $state('');
-    let uActive = $state(true);
-    let uPhotoFile = $state<File | null>(null);
+    let createWizardOpen = $state(false);
+    let editUserId = $state<number | null>(null);
 
     function openCreateUser() {
-        editingUser = null;
-        uNik = '';
-        uEmail = '';
-        uName = '';
-        uPassword = '';
-        uRole = 'EMPLOYEE';
-        uOfficeId = activeOffices[0]?.id ?? offices[0]?.id ?? 0;
-        uPatternId = activePatterns[0]?.id ?? '';
-        uJoinDate = new Date().toISOString().slice(0, 10);
-        uOrg = '';
-        uPos = '';
-        uLevel = '';
-        uEmpStatus = 'Karyawan Tetap';
-        uActive = true;
-        uPhotoFile = null;
-        modalError = null;
-        userModalOpen = true;
+        createWizardOpen = true;
     }
 
     function openEditUser(u: UserItem) {
-        editingUser = u;
-        uNik = u.nik;
-        uEmail = u.email;
-        uName = u.name;
-        uPassword = '';
-        uRole = u.role;
-        uOfficeId = u.office_location_id;
-        uPatternId = u.default_shift_pattern_id ?? '';
-        uJoinDate = u.join_date.slice(0, 10);
-        uOrg = u.organization ?? '';
-        uPos = u.job_position ?? '';
-        uLevel = u.job_level ?? '';
-        uEmpStatus = u.employment_status ?? '';
-        uActive = u.is_active;
-        uPhotoFile = null;
-        modalError = null;
-        userModalOpen = true;
-    }
-
-    async function submitUser() {
-        modalError = null;
-        const onErr = (msg: string) => {
-            modalError = msg;
-        };
-        const fd = new FormData();
-        if (editingUser) {
-            fd.append('_method', 'PATCH');
-            fd.append('name', uName.trim());
-            fd.append('organization', uOrg.trim());
-            fd.append('job_position', uPos.trim());
-            fd.append('job_level', uLevel.trim());
-            fd.append('employment_status', uEmpStatus.trim());
-
-            if (editingUser.id !== currentUserId) {
-                fd.append('role', uRole);
-                fd.append('office_location_id', String(uOfficeId));
-                if (uPatternId !== '') {
-                    fd.append('default_shift_pattern_id', String(uPatternId));
-                } else {
-                    fd.append('default_shift_pattern_id', '');
-                }
-                fd.append('join_date', uJoinDate);
-                fd.append('is_active', uActive ? '1' : '0');
-                if (uPhotoFile) {
-                    fd.append('reference_photo', uPhotoFile);
-                }
-            }
-
-            const ok = await sendForm(
-                `/admin/users/${editingUser.id}`,
-                fd,
-                `Data karyawan ${uNik} berhasil diperbarui.`,
-                onErr,
-            );
-            if (ok) userModalOpen = false;
-            return;
-        }
-
-        fd.append('nik', uNik.trim());
-        fd.append('email', uEmail.trim());
-        fd.append('name', uName.trim());
-        fd.append('password', uPassword);
-        fd.append('role', uRole);
-        fd.append('office_location_id', String(uOfficeId));
-        if (uPatternId !== '') {
-            fd.append('default_shift_pattern_id', String(uPatternId));
-        }
-        fd.append('join_date', uJoinDate);
-        if (uOrg.trim()) fd.append('organization', uOrg.trim());
-        if (uPos.trim()) fd.append('job_position', uPos.trim());
-        if (uLevel.trim()) fd.append('job_level', uLevel.trim());
-        if (uEmpStatus.trim()) fd.append('employment_status', uEmpStatus.trim());
-        if (uPhotoFile) fd.append('reference_photo', uPhotoFile);
-
-        const ok = await sendForm(
-            '/admin/users',
-            fd,
-            'Karyawan baru berhasil ditambahkan & jadwal 90 hari dibuat.',
-            onErr,
-        );
-        if (ok) userModalOpen = false;
+        editUserId = u.id;
     }
 
     // Secondary Action Modals State
@@ -402,6 +294,7 @@
             <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                 <tr>
                     <th class="px-2.5">NIK / Nama</th>
+                    <th class="px-2.5">KTP &amp; Rekening</th>
                     <th class="px-2.5">Role</th>
                     <th class="px-2.5">Organisasi</th>
                     <th class="px-2.5">Kantor</th>
@@ -415,6 +308,7 @@
             <tbody class="divide-y divide-border">
                 {#each filteredUsers as u (u.id)}
                     {@const isSelf = u.id === currentUserId}
+                    {@const alertMeta = contractAlertMeta(u.contract_alert)}
                     <tr class="hover:bg-muted/40">
                         <td class="px-2.5 py-2">
                             <div class="flex items-center gap-2">
@@ -438,6 +332,14 @@
                                 </div>
                             </div>
                         </td>
+                        <td class="px-2.5 py-2 text-xs">
+                            <p class="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                KTP: {u.nik_ktp_masked ?? '-'}
+                            </p>
+                            <p class="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                {u.bank_name ? `${u.bank_name}: ` : ''}{u.bank_account_number_masked ?? '-'}
+                            </p>
+                        </td>
                         <td class="px-2.5 py-2 text-xs">{roleLabel(u.role)}</td>
                         <td class="px-2.5 py-2 text-xs">{u.organization ?? '-'}</td>
                         <td class="px-2.5 py-2 text-xs">{u.office_location?.name ?? '-'}</td>
@@ -445,9 +347,27 @@
                         <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{u.join_date.slice(0, 10)}</td>
                         <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{availableLeave(u)} hr</td>
                         <td class="px-2.5 py-2">
-                            <span class={activeBadge(u.is_active)}>
-                                {u.is_active ? 'Aktif' : 'Nonaktif'}
-                            </span>
+                            <div class="flex flex-wrap items-center gap-1">
+                                <span class={activeBadge(u.is_active)}>
+                                    {u.is_active ? 'Aktif' : 'Nonaktif'}
+                                </span>
+                                {#if u.employment_status}
+                                    <span class={`${BADGE_BASE} border-border bg-muted text-foreground`}>
+                                        {employmentStatusLabel(u.employment_status)}
+                                    </span>
+                                {/if}
+                                {#if alertMeta}
+                                    <span class={`${BADGE_BASE} ${alertMeta.className}`}>
+                                        <AlertTriangle class="size-3" />
+                                        {alertMeta.label}
+                                    </span>
+                                {/if}
+                            </div>
+                            {#if u.employment_status === 'KONTRAK' && u.contract_end_date}
+                                <p class="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
+                                    s/d {formatIdDate(u.contract_end_date)}
+                                </p>
+                            {/if}
                         </td>
                         <td class="px-2.5 py-2">
                             <div class="flex flex-wrap gap-1">
@@ -528,156 +448,18 @@
     </div>
 </section>
 
-{#if userModalOpen}
-    {@const isSelfEdit = editingUser !== null && editingUser.id === currentUserId}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <div class="mb-3 flex items-center justify-between border-b border-border pb-2">
-                <h3 class="text-sm font-semibold">
-                    {editingUser ? `Edit Karyawan (${editingUser.nik})` : 'Tambah Karyawan Baru'}
-                </h3>
-                <button
-                    type="button"
-                    onclick={() => {
-                        userModalOpen = false;
-                        modalError = null;
-                    }}
-                >
-                    <X class="size-4" />
-                </button>
-            </div>
-            {#if isSelfEdit}
-                <p class="mb-3 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
-                    Anti Self-Manipulation: Anda tidak diperbolehkan mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.
-                </p>
-            {/if}
-            <div class="grid gap-2.5 text-xs md:grid-cols-2">
-                {#if !editingUser}
-                    <label class="block">
-                        <span class="mb-1 block font-medium">NIK</span>
-                        <Input bind:value={uNik} placeholder="LSI001" class="h-8 text-xs" />
-                    </label>
-                    <label class="block">
-                        <span class="mb-1 block font-medium">Email</span>
-                        <Input bind:value={uEmail} type="email" placeholder="nama@lsi.co.id" class="h-8 text-xs" />
-                    </label>
-                {/if}
-                <label class="block md:col-span-2">
-                    <span class="mb-1 block font-medium">Nama Lengkap</span>
-                    <Input bind:value={uName} class="h-8 text-xs" />
-                </label>
-                {#if !editingUser}
-                    <label class="block md:col-span-2">
-                        <span class="mb-1 block font-medium">Password Awal (min 8 karakter)</span>
-                        <Input bind:value={uPassword} type="password" class="h-8 text-xs" />
-                    </label>
-                {/if}
-                <label class="block">
-                    <span class="mb-1 block font-medium">Peran</span>
-                    <select
-                        bind:value={uRole}
-                        disabled={isSelfEdit}
-                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
-                    >
-                        <option value="EMPLOYEE">Karyawan</option>
-                        <option value="HR_ADMIN">HR Admin</option>
-                    </select>
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Kantor Cabang (Homebase)</span>
-                    <select
-                        bind:value={uOfficeId}
-                        disabled={isSelfEdit}
-                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
-                    >
-                        {#each offices as o (o.id)}
-                            <option value={o.id}>{o.name}</option>
-                        {/each}
-                    </select>
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Pola Shift Default</span>
-                    <select
-                        bind:value={uPatternId}
-                        disabled={isSelfEdit}
-                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
-                    >
-                        <option value="">-- Pilih Pola --</option>
-                        {#each activePatterns as p (p.id)}
-                            <option value={p.id}>{p.name}</option>
-                        {/each}
-                    </select>
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Tanggal Masuk (Join Date)</span>
-                    <Input bind:value={uJoinDate} type="date" disabled={isSelfEdit} class="h-8 text-xs" />
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Organisasi / Divisi</span>
-                    <Input bind:value={uOrg} class="h-8 text-xs" />
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Jabatan</span>
-                    <Input bind:value={uPos} class="h-8 text-xs" />
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Job Level</span>
-                    <Input bind:value={uLevel} class="h-8 text-xs" />
-                </label>
-                <label class="block">
-                    <span class="mb-1 block font-medium">Status Karyawan</span>
-                    <Input bind:value={uEmpStatus} class="h-8 text-xs" />
-                </label>
-                <label class="block md:col-span-2">
-                    <span class="mb-1 block font-medium">Foto Profil Referensi (JPG/PNG/WebP max 2MB)</span>
-                    <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        disabled={isSelfEdit}
-                        onchange={(e) => {
-                            uPhotoFile = e.currentTarget.files?.[0] ?? null;
-                        }}
-                        class="block w-full text-xs text-foreground"
-                    />
-                </label>
-                {#if editingUser}
-                    <label class="flex items-center gap-2 md:col-span-2">
-                        <input type="checkbox" bind:checked={uActive} disabled={isSelfEdit} />
-                        <span>Akun Aktif</span>
-                    </label>
-                {/if}
-            </div>
-            {#if modalError}
-                <div
-                    role="alert"
-                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                >
-                    {modalError}
-                </div>
-            {/if}
-            <div class="mt-4 flex justify-end gap-2">
-                <Button
-                    size="sm"
-                    variant="outline"
-                    onclick={() => {
-                        userModalOpen = false;
-                        modalError = null;
-                    }}
-                >
-                    Batal
-                </Button>
-                <Button
-                    size="sm"
-                    disabled={busy}
-                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
-                    onclick={submitUser}
-                >
-                    Simpan
-                </Button>
-            </div>
-        </div>
-    </div>
-{/if}
+<EmployeeWizardModal
+    bind:open={createWizardOpen}
+    offices={activeOffices}
+    patterns={activePatterns}
+/>
+
+<EmployeeEditModal
+    bind:userId={editUserId}
+    {currentUserId}
+    offices={activeOffices}
+    patterns={activePatterns}
+/>
 
 {#if resetTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">

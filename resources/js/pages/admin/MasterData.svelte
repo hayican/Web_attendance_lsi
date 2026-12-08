@@ -125,49 +125,6 @@
             busy = false;
         }
     }
-
-    async function sendForm(
-        url: string,
-        formData: FormData,
-        okText: string,
-        onError?: (message: string) => void,
-    ): Promise<boolean> {
-        busy = true;
-        if (!onError) errorMsg = null;
-        successMsg = null;
-        try {
-            const res = await fetch(url, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    Accept: 'application/json',
-                    'X-XSRF-TOKEN': readXsrfToken(),
-                },
-                body: formData,
-            });
-            const data = (await res.json().catch(() => ({}))) as {
-                message?: string;
-                errors?: Record<string, string[]>;
-            };
-            if (!res.ok) {
-                const msg = extractError(data, 'Operasi gagal diproses.');
-                if (onError) onError(msg);
-                else errorMsg = msg;
-                return false;
-            }
-            errorMsg = null;
-            successMsg = okText;
-            router.reload();
-            return true;
-        } catch {
-            const msg = 'Koneksi bermasalah. Operasi gagal diproses.';
-            if (onError) onError(msg);
-            else errorMsg = msg;
-            return false;
-        } finally {
-            busy = false;
-        }
-    }
 </script>
 
 <AppHead title="Master Data HR" />
@@ -241,7 +198,6 @@
     {#if activeTab === 'users'}
         <UsersTab
             {users}
-            {offices}
             {activeOffices}
             {activeShifts}
             {activePatterns}
@@ -252,7 +208,6 @@
             {upcomingGantiHari}
             {busy}
             {sendJson}
-            {sendForm}
             bind:search={userSearch}
         />
     {:else if activeTab === 'shifts'}

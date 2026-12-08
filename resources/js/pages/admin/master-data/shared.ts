@@ -13,10 +13,16 @@ export type UserItem = {
     nik: string;
     email: string;
     name: string;
+    phone?: string | null;
+    nik_ktp_masked?: string | null;
+    bank_account_number_masked?: string | null;
+    bank_name?: string | null;
     role: 'EMPLOYEE' | 'HR_ADMIN';
     office_location_id: number;
     default_shift_pattern_id: number | null;
     join_date: string;
+    contract_end_date?: string | null;
+    contract_alert?: 'EXPIRED' | 'EXPIRING_SOON' | null;
     is_active: boolean;
     organization?: string | null;
     job_position?: string | null;

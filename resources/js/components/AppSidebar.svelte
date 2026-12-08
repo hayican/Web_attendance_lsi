@@ -11,6 +11,7 @@
     import MapPin from '@lucide/svelte/icons/map-pin';
     import Table2 from '@lucide/svelte/icons/table-2';
     import User from '@lucide/svelte/icons/user';
+    import Users from '@lucide/svelte/icons/users';
     import X from '@lucide/svelte/icons/x';
     import type { Snippet } from 'svelte';
     import AppLogoIcon from '@/components/AppLogoIcon.svelte';
@@ -46,6 +47,7 @@
         {
             title: 'Master Data',
             items: [
+                { title: 'Profil Karyawan', href: '/admin/employees', icon: Users },
                 { title: 'Data Master', href: '/admin/master-data', icon: Database },
                 { title: 'Mapping Kode', href: '/admin/export-mapping', icon: FileCheck },
             ],

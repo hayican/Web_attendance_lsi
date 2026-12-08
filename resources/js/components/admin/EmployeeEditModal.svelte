@@ -1,0 +1,521 @@
+<script lang="ts">
+    import { router } from '@inertiajs/svelte';
+    import { onDestroy, untrack } from 'svelte';
+    import X from '@lucide/svelte/icons/x';
+    import { Button } from '@/components/ui/button';
+    import { Input } from '@/components/ui/input';
+    import { readXsrfToken } from '@/lib/gpsClient';
+    import { notify } from '@/lib/statusNotify.svelte';
+    import {
+        DEFAULT_EMPLOYEE_OPTIONS,
+        employmentStatusLabel,
+        extractApiError,
+        fetchEmployeeDetail,
+        maritalStatusLabel,
+        religionLabel,
+        type EmployeeLocationRef,
+        type EmployeeOptions,
+        type EmployeePatternRef,
+        type EmployeeRole,
+    } from './employeeProfileHelpers';
+
+    let {
+        userId = $bindable<number | null>(null),
+        currentUserId,
+        offices,
+        patterns,
+        options = DEFAULT_EMPLOYEE_OPTIONS,
+        onUpdated,
+    }: {
+        userId: number | null;
+        currentUserId: number;
+        offices: EmployeeLocationRef[];
+        patterns: EmployeePatternRef[];
+        options?: EmployeeOptions;
+        onUpdated?: () => void;
+    } = $props();
+
+    let loading = $state(false);
+    let busy = $state(false);
+    let modalError = $state<string | null>(null);
+    let loadError = $state<string | null>(null);
+    let loadedController: AbortController | null = null;
+
+    let nik = $state('');
+    let email = $state('');
+    let name = $state('');
+    let phone = $state('');
+    let nikKtp = $state('');
+    let birthDate = $state('');
+    let maritalStatus = $state('');
+    let religion = $state('');
+    let ktpAddress = $state('');
+    let currentAddress = $state('');
+    let sameAsKtp = $state(false);
+
+    let role = $state<EmployeeRole>('EMPLOYEE');
+    let officeLocationId = $state<number>(0);
+    let defaultShiftPatternId = $state<number | ''>('');
+    let joinDate = $state('');
+    let employmentStatus = $state('TETAP');
+    let contractEndDate = $state('');
+    let bankName = $state('');
+    let bankAccountNumber = $state('');
+    let organization = $state('');
+    let jobPosition = $state('');
+    let jobLevel = $state('');
+    let isActive = $state(true);
+    let photoFile = $state<File | null>(null);
+
+    const isSelfEdit = $derived(userId !== null && userId === currentUserId);
+
+    $effect(() => {
+        if (sameAsKtp) {
+            currentAddress = ktpAddress;
+        }
+    });
+
+    $effect(() => {
+        const targetId = userId;
+        loadedController?.abort();
+        loadedController = null;
+
+        if (targetId === null) {
+            untrack(() => {
+                loading = false;
+                modalError = null;
+                loadError = null;
+                photoFile = null;
+            });
+            return;
+        }
+
+        const controller = new AbortController();
+        loadedController = controller;
+
+        untrack(() => {
+            loading = true;
+            modalError = null;
+            loadError = null;
+            photoFile = null;
+            sameAsKtp = false;
+        });
+
+        void (async () => {
+            try {
+                const detail = await fetchEmployeeDetail(targetId, controller.signal);
+                if (controller.signal.aborted) return;
+
+                nik = detail.nik;
+                email = detail.email;
+                name = detail.name;
+                phone = detail.phone ?? '';
+                nikKtp = detail.nik_ktp ?? '';
+                birthDate = detail.birth_date ? detail.birth_date.slice(0, 10) : '';
+                maritalStatus = detail.marital_status ?? '';
+                religion = detail.religion ?? '';
+                ktpAddress = detail.ktp_address ?? '';
+                currentAddress = detail.current_address ?? '';
+                sameAsKtp =
+                    Boolean(detail.ktp_address) &&
+                    detail.ktp_address === detail.current_address;
+                role = detail.role;
+                officeLocationId = detail.office_location_id;
+                defaultShiftPatternId = detail.default_shift_pattern_id ?? '';
+                joinDate = detail.join_date.slice(0, 10);
+                employmentStatus = detail.employment_status ?? 'TETAP';
+                contractEndDate = detail.contract_end_date
+                    ? detail.contract_end_date.slice(0, 10)
+                    : '';
+                bankName = detail.bank_name ?? '';
+                bankAccountNumber = detail.bank_account_number ?? '';
+                organization = detail.organization ?? '';
+                jobPosition = detail.job_position ?? '';
+                jobLevel = detail.job_level ?? '';
+                isActive = detail.is_active;
+            } catch (err) {
+                if ((err as { name?: string })?.name === 'AbortError') return;
+                loadError =
+                    err instanceof Error
+                        ? err.message
+                        : 'Gagal memuat data karyawan.';
+            } finally {
+                if (loadedController === controller) {
+                    loading = false;
+                }
+            }
+        })();
+    });
+
+    onDestroy(() => {
+        loadedController?.abort();
+    });
+
+    async function submitEdit() {
+        if (userId === null || loading || loadError) return;
+
+        modalError = null;
+        if (!name.trim()) {
+            modalError = 'Nama lengkap wajib diisi.';
+            return;
+        }
+        if (nikKtp.trim() && !/^\d{16}$/.test(nikKtp.trim())) {
+            modalError = 'NIK KTP harus tepat 16 digit angka.';
+            return;
+        }
+        if (employmentStatus === 'KONTRAK') {
+            if (!contractEndDate) {
+                modalError = 'Tanggal berakhir kontrak wajib diisi untuk status KONTRAK.';
+                return;
+            }
+            if (contractEndDate < joinDate) {
+                modalError = 'Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.';
+                return;
+            }
+        }
+
+        busy = true;
+        try {
+            const fd = new FormData();
+            fd.append('_method', 'PATCH');
+            fd.append('name', name.trim());
+            fd.append('phone', phone.trim());
+            fd.append('nik_ktp', nikKtp.trim());
+            fd.append('birth_date', birthDate);
+            fd.append('marital_status', maritalStatus);
+            fd.append('religion', religion);
+            fd.append('ktp_address', ktpAddress.trim());
+            fd.append(
+                'current_address',
+                (sameAsKtp ? ktpAddress : currentAddress).trim(),
+            );
+            fd.append('employment_status', employmentStatus);
+            fd.append(
+                'contract_end_date',
+                employmentStatus === 'KONTRAK' ? contractEndDate : '',
+            );
+            fd.append('bank_name', bankName.trim());
+            fd.append('bank_account_number', bankAccountNumber.trim());
+            fd.append('organization', organization.trim());
+            fd.append('job_position', jobPosition.trim());
+            fd.append('job_level', jobLevel.trim());
+
+            if (!isSelfEdit) {
+                fd.append('role', role);
+                fd.append('office_location_id', String(officeLocationId));
+                fd.append(
+                    'default_shift_pattern_id',
+                    defaultShiftPatternId !== '' ? String(defaultShiftPatternId) : '',
+                );
+                fd.append('join_date', joinDate);
+                fd.append('is_active', isActive ? '1' : '0');
+                if (photoFile) {
+                    fd.append('reference_photo', photoFile);
+                }
+            }
+
+            const res = await fetch(`/admin/users/${userId}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: fd,
+            });
+
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+
+            if (!res.ok) {
+                modalError = extractApiError(data, 'Gagal memperbarui data karyawan.');
+                return;
+            }
+
+            const updatedNik = nik;
+            userId = null;
+            notify.success(
+                'Profil Diperbarui',
+                `Data karyawan ${updatedNik} berhasil disimpan.`,
+            );
+            router.reload();
+            onUpdated?.();
+        } catch {
+            modalError = 'Koneksi bermasalah. Gagal memperbarui data karyawan.';
+        } finally {
+            busy = false;
+        }
+    }
+</script>
+
+{#if userId !== null}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-employee-title"
+    >
+        <div
+            class="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-5 text-foreground shadow-xl"
+        >
+            <div class="mb-3 flex items-center justify-between gap-2">
+                <div>
+                    <h3 id="edit-employee-title" class="text-base font-semibold">
+                        Edit Profil Karyawan {nik ? `(${nik})` : ''}
+                    </h3>
+                    {#if email}
+                        <p class="text-xs text-muted-foreground">{email}</p>
+                    {/if}
+                </div>
+                <button
+                    type="button"
+                    aria-label="Tutup modal edit"
+                    class="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onclick={() => {
+                        userId = null;
+                    }}
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            {#if loading}
+                <p class="py-8 text-center text-xs text-muted-foreground">
+                    Memuat detail profil karyawan…
+                </p>
+            {:else if loadError}
+                <div
+                    role="alert"
+                    class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {loadError}
+                </div>
+            {:else}
+                {#if isSelfEdit}
+                    <p
+                        class="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                    >
+                        Anti Self-Manipulation: Anda tidak diperbolehkan mengubah role, lokasi kantor, pola shift, tanggal masuk, foto referensi, atau status aktif akun sendiri.
+                    </p>
+                {/if}
+
+                <div class="grid gap-3 text-xs md:grid-cols-2">
+                    <label class="block md:col-span-2">
+                        <span class="mb-1 block font-medium">Nama Lengkap *</span>
+                        <Input bind:value={name} class="h-9 text-xs" />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">No. Telepon / HP</span>
+                        <Input bind:value={phone} type="tel" class="h-9 text-xs" />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">NIK KTP (16 Digit)</span>
+                        <Input
+                            bind:value={nikKtp}
+                            maxlength={16}
+                            inputmode="numeric"
+                            class="h-9 font-mono text-xs tabular-nums"
+                        />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Tanggal Lahir</span>
+                        <Input bind:value={birthDate} type="date" class="h-9 text-xs" />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Status Pernikahan</span>
+                        <select
+                            bind:value={maritalStatus}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            <option value="">-- Pilih --</option>
+                            {#each options.marital_status as opt (opt)}
+                                <option value={opt}>{maritalStatusLabel(opt)}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Agama</span>
+                        <select
+                            bind:value={religion}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            <option value="">-- Pilih --</option>
+                            {#each options.religion as opt (opt)}
+                                <option value={opt}>{religionLabel(opt)}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Peran</span>
+                        <select
+                            bind:value={role}
+                            disabled={isSelfEdit}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground disabled:bg-muted"
+                        >
+                            <option value="EMPLOYEE">Karyawan</option>
+                            <option value="HR_ADMIN">HR Admin</option>
+                        </select>
+                    </label>
+                    <label class="block md:col-span-2">
+                        <span class="mb-1 block font-medium">Alamat KTP</span>
+                        <textarea
+                            bind:value={ktpAddress}
+                            rows="2"
+                            maxlength="1000"
+                            class="w-full rounded-md border border-input bg-background p-2.5 text-xs text-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                        ></textarea>
+                    </label>
+                    <div class="md:col-span-2">
+                        <div class="mb-1 flex items-center justify-between gap-2">
+                            <span class="font-medium">Alamat Domisili Saat Ini</span>
+                            <label class="flex cursor-pointer items-center gap-1.5 text-xs text-primary">
+                                <input type="checkbox" bind:checked={sameAsKtp} />
+                                <span>Sama dengan Alamat KTP</span>
+                            </label>
+                        </div>
+                        <textarea
+                            bind:value={currentAddress}
+                            rows="2"
+                            maxlength="1000"
+                            disabled={sameAsKtp}
+                            class="w-full rounded-md border border-input bg-background p-2.5 text-xs text-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-muted"
+                        ></textarea>
+                    </div>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Kantor Cabang (Homebase)</span>
+                        <select
+                            bind:value={officeLocationId}
+                            disabled={isSelfEdit}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground disabled:bg-muted"
+                        >
+                            {#each offices as o (o.id)}
+                                <option value={o.id}>{o.name}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Pola Shift Default</span>
+                        <select
+                            bind:value={defaultShiftPatternId}
+                            disabled={isSelfEdit}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground disabled:bg-muted"
+                        >
+                            <option value="">-- Pilih Pola --</option>
+                            {#each patterns as p (p.id)}
+                                <option value={p.id}>{p.name}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Tanggal Masuk (Join Date)</span>
+                        <Input
+                            bind:value={joinDate}
+                            type="date"
+                            disabled={isSelfEdit}
+                            class="h-9 text-xs"
+                        />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Status Kerja</span>
+                        <select
+                            bind:value={employmentStatus}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            {#each options.employment_status as opt (opt)}
+                                <option value={opt}>{employmentStatusLabel(opt)}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    {#if employmentStatus === 'KONTRAK'}
+                        <label class="block md:col-span-2">
+                            <span class="mb-1 block font-medium">
+                                Tanggal Berakhir Kontrak *
+                            </span>
+                            <Input
+                                bind:value={contractEndDate}
+                                type="date"
+                                min={joinDate || undefined}
+                                class="h-9 text-xs"
+                            />
+                        </label>
+                    {/if}
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Nama Bank</span>
+                        <Input bind:value={bankName} class="h-9 text-xs" />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Nomor Rekening Bank</span>
+                        <Input
+                            bind:value={bankAccountNumber}
+                            inputmode="numeric"
+                            class="h-9 font-mono text-xs tabular-nums"
+                        />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Organisasi / Divisi</span>
+                        <Input bind:value={organization} class="h-9 text-xs" />
+                    </label>
+                    <label class="block">
+                        <span class="mb-1 block font-medium">Jabatan</span>
+                        <Input bind:value={jobPosition} class="h-9 text-xs" />
+                    </label>
+                    <label class="block md:col-span-2">
+                        <span class="mb-1 block font-medium">Job Level</span>
+                        <Input bind:value={jobLevel} class="h-9 text-xs" />
+                    </label>
+                    <label class="block md:col-span-2">
+                        <span class="mb-1 block font-medium">
+                            Foto Profil Referensi Baru (JPG/PNG/WebP max 2MB, opsional)
+                        </span>
+                        <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            disabled={isSelfEdit}
+                            onchange={(e) => {
+                                photoFile = e.currentTarget.files?.[0] ?? null;
+                            }}
+                            class="block w-full text-xs text-foreground"
+                        />
+                    </label>
+                    <label class="flex items-center gap-2 md:col-span-2">
+                        <input type="checkbox" bind:checked={isActive} disabled={isSelfEdit} />
+                        <span>Akun Aktif</span>
+                    </label>
+                </div>
+            {/if}
+
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
+
+            <div class="mt-5 flex justify-end gap-2 border-t border-border pt-3">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        userId = null;
+                    }}
+                >
+                    Batal
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || loading || Boolean(loadError)}
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
+                    onclick={submitEdit}
+                >
+                    {busy ? 'Menyimpan…' : 'Simpan Perubahan'}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
