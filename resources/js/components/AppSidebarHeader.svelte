@@ -278,10 +278,8 @@
         switch (role.toUpperCase()) {
             case 'HR_ADMIN':
                 return { label: 'HR Admin', tone: 'primary' };
-            case 'EMPLOYEE_SALES':
-                return { label: 'Tim Sales', tone: 'primary' };
-            case 'EMPLOYEE_OFFICE':
-                return { label: 'Staf Kantor', tone: 'primary' };
+            case 'EMPLOYEE':
+                return { label: 'Karyawan', tone: 'primary' };
             default:
                 return { label: role, tone: 'neutral' };
         }

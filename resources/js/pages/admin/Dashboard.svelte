@@ -36,9 +36,9 @@
     import { readXsrfToken, requestFreshGps, type FreshGpsResult } from '@/lib/gpsClient';
 
     type QueueItem = {
-        kind: 'attendance' | 'visit';
+        kind: 'attendance';
         id: number;
-        phase: 'clock_in' | 'clock_out' | 'visit';
+        phase: 'clock_in' | 'clock_out';
         user_id: number;
         nik: string;
         name: string;
@@ -58,11 +58,6 @@
         review_locked: boolean;
         visit_status?: 'IN_PROGRESS' | 'COMPLETED' | 'AUTO_CLOSED' | 'CANCELLED';
         default_out_time?: string | null;
-        dinas_info?: {
-            destination_location: string;
-            scheduled_start_time: string | null;
-            status: string;
-        } | null;
         is_collective_leave_date?: boolean;
         shared_device_peers?: { nik: string; name: string; time: string | null }[];
     };
@@ -108,6 +103,8 @@
         verification_status: string;
         anomaly_flags: string[];
         notes: string | null;
+        is_within_radius?: boolean;
+        radius_label?: string;
     };
 
     type RecentManualEntry = {
@@ -137,8 +134,6 @@
         employees: { id: number; nik: string; name: string; role: string }[];
         shifts: { id: number; code: string; name: string }[];
         recentManualEntries?: RecentManualEntry[];
-        outlets?: { id: number; code: string; name: string }[];
-        categories?: { id: number; name: string }[];
     };
 
     let {
@@ -156,8 +151,6 @@
         employees,
         shifts,
         recentManualEntries = [],
-        outlets = [],
-        categories = [],
     }: DashboardProps = $props();
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
@@ -178,8 +171,6 @@
     let manualUserId = $state<number | ''>('');
     let manualDate = $state('');
     let manualShiftId = $state<number | ''>('');
-    let manualOutletId = $state<number | ''>('');
-    let manualCategoryId = $state<number | ''>('');
     let manualIn = $state('08:00');
     let manualOut = $state('');
     let manualReason = $state('');
@@ -295,22 +286,11 @@
         }),
     );
 
-    const selectedManualUser = $derived(
-        employees.find((e) => e.id === Number(manualUserId)) ?? null,
-    );
-    const isManualSales = $derived(
-        selectedManualUser?.role === 'EMPLOYEE_SALES',
-    );
-
     const filteredQueue = $derived(pendingQueue);
 
     const kpi = $derived({
         total: dailyRecap.length,
-        hadir: dailyRecap.filter(
-            (r) =>
-                r.attendance_status === 'Hadir' ||
-                r.attendance_status === 'Dinas Luar',
-        ).length,
+        hadir: dailyRecap.filter((r) => r.attendance_status === 'Hadir').length,
         terlambat: dailyRecap.filter((r) => r.attendance_status === 'Terlambat')
             .length,
         absen: dailyRecap.filter(
@@ -333,7 +313,6 @@
             return `${badgeBase} text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/60`;
         }
         if (
-            status === 'Dinas Luar' ||
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
@@ -400,10 +379,7 @@
         reviewError = null;
 
         try {
-            const url =
-                item.kind === 'attendance'
-                    ? `/admin/attendance/${item.id}/review`
-                    : `/admin/visits/${item.id}/review`;
+            const url = `/admin/attendance/${item.id}/review`;
 
             const payload: Record<string, string | null> = {
                 phase: item.phase,
@@ -418,13 +394,6 @@
                 (item.flags ?? []).includes('MISSED_CLOCK_OUT')
             ) {
                 payload.clock_out_at = `${item.date} ${manualOutTime}:00`;
-            }
-            if (
-                decision === 'APPROVED' &&
-                manualOutTime &&
-                (item.flags ?? []).includes('MISSED_VISIT_OUT')
-            ) {
-                payload.visit_out_at = `${item.date} ${manualOutTime}:00`;
             }
 
             const res = await fetch(url, {
@@ -500,26 +469,14 @@
                     Accept: 'application/json',
                     'X-XSRF-TOKEN': readXsrfToken(),
                 },
-                body: JSON.stringify(
-                    isManualSales
-                        ? {
-                              user_id: manualUserId,
-                              work_date: manualDate,
-                              outlet_location_id: manualOutletId || null,
-                              visit_in_time: manualIn,
-                              visit_out_time: manualOut || null,
-                              activity_category_id: manualCategoryId || null,
-                              reason: manualReason,
-                          }
-                        : {
-                              user_id: manualUserId,
-                              work_date: manualDate,
-                              shift_id: manualShiftId || null,
-                              clock_in_time: manualIn,
-                              clock_out_time: manualOut || null,
-                              reason: manualReason,
-                          },
-                ),
+                body: JSON.stringify({
+                    user_id: manualUserId,
+                    work_date: manualDate,
+                    shift_id: manualShiftId || null,
+                    clock_in_time: manualIn,
+                    clock_out_time: manualOut || null,
+                    reason: manualReason,
+                }),
             });
 
             const data = (await res.json()) as { message?: string };
@@ -1162,8 +1119,7 @@
                     class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                 >
                     <option value="">Semua peran</option>
-                    <option value="EMPLOYEE_OFFICE">Staf Kantor</option>
-                    <option value="EMPLOYEE_SALES">Tim Sales</option>
+                    <option value="EMPLOYEE">Karyawan</option>
                     <option value="HR_ADMIN">HR Admin</option>
                 </select>
             </label>
@@ -1176,7 +1132,6 @@
                     <option value="">Semua status</option>
                     <option value="Hadir">Hadir</option>
                     <option value="Terlambat">Terlambat</option>
-                    <option value="Dinas Luar">Dinas Luar</option>
                     <option value="Belum Absen">Belum Absen</option>
                     <option value="Alpa">Alpa</option>
                     <option value="Cuti">Cuti</option>
@@ -1203,7 +1158,6 @@
                     <option value="EARLY_LEAVE">Pulang lebih awal</option>
                     <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
                     <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
-                    <option value="OFFSITE_DUTY">Dinas luar</option>
                     <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
                     <option value="UNVERIFIED_OUTLET">Toko baru belum diverifikasi</option>
                     <option value="SHORT_DURATION">Kunjungan terlalu singkat</option>
@@ -1354,7 +1308,7 @@
                     <table class="w-full text-left">
                         <thead>
                             <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
-                                <th class="px-3 font-medium">Sales</th>
+                                <th class="px-3 font-medium">Karyawan</th>
                                 <th class="px-3 font-medium">Toko</th>
                                 <th class="px-3 font-medium">Waktu (In - Out)</th>
                                 <th class="px-3 font-medium">Durasi</th>
@@ -1386,6 +1340,15 @@
                                             <span class={statusBadgeClass(v.verification_status)}>
                                                 {visitStatusLabel(v.visit_status)}, {verificationLabel(v.verification_status)}
                                             </span>
+                                            {#if v.radius_label}
+                                                <span
+                                                    class="{badgeBase} {v.is_within_radius
+                                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                                        : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
+                                                >
+                                                    {v.radius_label}
+                                                </span>
+                                            {/if}
                                             {#each v.anomaly_flags as fl (fl)}
                                                 <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
                                             {/each}
@@ -1438,30 +1401,15 @@
                         max={todayDate}
                         class="h-9 border-input font-mono text-xs"
                     />
-                    {#if isManualSales}
-                        <select
-                            bind:value={manualOutletId}
-                            aria-label="Pilih Outlet"
-                            class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                        >
-                            <option value="">Pilih Outlet</option>
-                            {#each outlets as outlet (outlet.id)}
-                                <option value={outlet.id}>
-                                    {outlet.code} - {outlet.name}
-                                </option>
-                            {/each}
-                        </select>
-                    {:else}
-                        <select
-                            bind:value={manualShiftId}
-                            class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                        >
-                            <option value="">Shift</option>
-                            {#each shifts as sh (sh.id)}
-                                <option value={sh.id}>{sh.code}</option>
-                            {/each}
-                        </select>
-                    {/if}
+                    <select
+                        bind:value={manualShiftId}
+                        class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    >
+                        <option value="">Shift</option>
+                        {#each shifts as sh (sh.id)}
+                            <option value={sh.id}>{sh.code}</option>
+                        {/each}
+                    </select>
                     <Input
                         type="time"
                         bind:value={manualIn}
@@ -1480,20 +1428,6 @@
                         Simpan Manual
                     </Button>
                 </div>
-                {#if isManualSales}
-                    <div class="mt-2">
-                        <select
-                            bind:value={manualCategoryId}
-                            aria-label="Kategori Aktivitas"
-                            class="h-9 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground md:w-72"
-                        >
-                            <option value="">Kategori Aktivitas (opsional jika jam keluar kosong)</option>
-                            {#each categories as cat (cat.id)}
-                                <option value={cat.id}>{cat.name}</option>
-                            {/each}
-                        </select>
-                    </div>
-                {/if}
                 <Input
                     bind:value={manualReason}
                     placeholder="Tulis alasan input manual (min. 10 karakter)"

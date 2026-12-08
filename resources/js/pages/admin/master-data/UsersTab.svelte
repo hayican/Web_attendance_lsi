@@ -84,9 +84,7 @@
     );
 
     function roleLabel(role: UserItem['role']): string {
-        if (role === 'EMPLOYEE_OFFICE') return 'Staf Kantor';
-        if (role === 'EMPLOYEE_SALES') return 'Tim Sales';
-        return 'HR Admin';
+        return role === 'HR_ADMIN' ? 'HR Admin' : 'Karyawan';
     }
 
     function availableLeave(u: UserItem): string {
@@ -110,9 +108,7 @@
     let uEmail = $state('');
     let uName = $state('');
     let uPassword = $state('');
-    let uRole = $state<'EMPLOYEE_OFFICE' | 'EMPLOYEE_SALES' | 'HR_ADMIN'>(
-        'EMPLOYEE_OFFICE',
-    );
+    let uRole = $state<'EMPLOYEE' | 'HR_ADMIN'>('EMPLOYEE');
     let uOfficeId = $state<number>(0);
     let uPatternId = $state<number | ''>('');
     let uJoinDate = $state('');
@@ -129,7 +125,7 @@
         uEmail = '';
         uName = '';
         uPassword = '';
-        uRole = 'EMPLOYEE_OFFICE';
+        uRole = 'EMPLOYEE';
         uOfficeId = activeOffices[0]?.id ?? offices[0]?.id ?? 0;
         uPatternId = activePatterns[0]?.id ?? '';
         uJoinDate = new Date().toISOString().slice(0, 10);
@@ -180,7 +176,7 @@
             if (editingUser.id !== currentUserId) {
                 fd.append('role', uRole);
                 fd.append('office_location_id', String(uOfficeId));
-                if (uRole !== 'EMPLOYEE_SALES' && uPatternId !== '') {
+                if (uPatternId !== '') {
                     fd.append('default_shift_pattern_id', String(uPatternId));
                 } else {
                     fd.append('default_shift_pattern_id', '');
@@ -208,7 +204,7 @@
         fd.append('password', uPassword);
         fd.append('role', uRole);
         fd.append('office_location_id', String(uOfficeId));
-        if (uRole !== 'EMPLOYEE_SALES' && uPatternId !== '') {
+        if (uPatternId !== '') {
             fd.append('default_shift_pattern_id', String(uPatternId));
         }
         fd.append('join_date', uJoinDate);
@@ -365,9 +361,8 @@
                 class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
             >
                 <option value="">Semua Peran</option>
+                <option value="EMPLOYEE">Karyawan</option>
                 <option value="HR_ADMIN">HR Admin</option>
-                <option value="EMPLOYEE_OFFICE">Staf Kantor</option>
-                <option value="EMPLOYEE_SALES">Tim Sales</option>
             </select>
             <select
                 bind:value={userOrgFilter}
@@ -584,8 +579,7 @@
                         disabled={isSelfEdit}
                         class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
                     >
-                        <option value="EMPLOYEE_OFFICE">Staf Kantor</option>
-                        <option value="EMPLOYEE_SALES">Tim Sales</option>
+                        <option value="EMPLOYEE">Karyawan</option>
                         <option value="HR_ADMIN">HR Admin</option>
                     </select>
                 </label>
@@ -601,21 +595,19 @@
                         {/each}
                     </select>
                 </label>
-                {#if uRole !== 'EMPLOYEE_SALES'}
-                    <label class="block">
-                        <span class="mb-1 block font-medium">Pola Shift Default</span>
-                        <select
-                            bind:value={uPatternId}
-                            disabled={isSelfEdit}
-                            class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
-                        >
-                            <option value="">-- Pilih Pola --</option>
-                            {#each activePatterns as p (p.id)}
-                                <option value={p.id}>{p.name}</option>
-                            {/each}
-                        </select>
-                    </label>
-                {/if}
+                <label class="block">
+                    <span class="mb-1 block font-medium">Pola Shift Default</span>
+                    <select
+                        bind:value={uPatternId}
+                        disabled={isSelfEdit}
+                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:bg-muted"
+                    >
+                        <option value="">-- Pilih Pola --</option>
+                        {#each activePatterns as p (p.id)}
+                            <option value={p.id}>{p.name}</option>
+                        {/each}
+                    </select>
+                </label>
                 <label class="block">
                     <span class="mb-1 block font-medium">Tanggal Masuk (Join Date)</span>
                     <Input bind:value={uJoinDate} type="date" disabled={isSelfEdit} class="h-8 text-xs" />
@@ -841,7 +833,7 @@
                     <span>Tandai sebagai Hari Libur (OFF)</span>
                 </label>
                 {#if ovDayOff}
-                    {#if overrideTarget.role === 'EMPLOYEE_OFFICE' || overrideTarget.role === 'EMPLOYEE_SALES'}
+                    {#if overrideTarget.role === 'EMPLOYEE'}
                         <label class="block">
                             <span class="mb-1 block font-medium">Tanggal Asal Ganti Hari (opsional)</span>
                             <Input bind:value={ovReplacementDate} type="date" class="h-8 text-xs" />

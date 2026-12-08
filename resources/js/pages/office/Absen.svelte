@@ -3,6 +3,7 @@
     import { router } from '@inertiajs/svelte';
     import { Link } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+    import ArrowRight from '@lucide/svelte/icons/arrow-right';
     import ChevronRight from '@lucide/svelte/icons/chevron-right';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
     import Clock from '@lucide/svelte/icons/clock';
@@ -10,7 +11,11 @@
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+    import Store from '@lucide/svelte/icons/store';
     import AppHead from '@/components/AppHead.svelte';
+    import KunjunganTab, {
+        type VisitDataProp,
+    } from '@/components/attendance/KunjunganTab.svelte';
     import LiveCameraCapture from '@/components/LiveCameraCapture.svelte';
     import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
@@ -103,6 +108,8 @@
             clock_in_flags: string[];
             clock_out_flags: string[];
         }[];
+        activeTab?: 'absensi' | 'kunjungan';
+        visitData?: (VisitDataProp & { hasInProgressVisit?: boolean }) | null;
     };
 
     let {
@@ -112,7 +119,7 @@
         shift,
         isDayOff,
         hasApprovedTimeOff,
-        dinasLuar,
+        dinasLuar = null,
         effectiveStartIso,
         effectiveEndIso,
         closeDeadlineIso,
@@ -121,7 +128,11 @@
         rejectedLog,
         canRetryRejected,
         recentLogs,
+        activeTab = 'absensi',
+        visitData = null,
     }: OfficeProps = $props();
+
+    let currentTab = $derived<'absensi' | 'kunjungan'>(activeTab);
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
@@ -587,13 +598,6 @@
     });
 
     const accuracyM = $derived(gps?.accuracyM ?? null);
-    const hardBlockLimit = $derived(Math.max(200, office.radius_m));
-    const isHardBlocked = $derived(
-        !isClockOutMode &&
-            dinasLuar === null &&
-            distanceM !== null &&
-            distanceM > hardBlockLimit,
-    );
     const isOutsideRadius = $derived(
         distanceM !== null && distanceM > office.radius_m,
     );
@@ -646,13 +650,6 @@
 
         if (gps.lat === null || gps.lng === null) {
             return { label: 'Menunggu lokasi GPS…', className: 'text-muted-foreground' };
-        }
-
-        if (isHardBlocked) {
-            return {
-                label: `Terlalu jauh dari kantor (batas ${hardBlockLimit} m). Mendekat dulu untuk absen.`,
-                className: 'font-medium text-red-700 dark:text-red-400',
-            };
         }
 
         if (dinasLuar !== null) {
@@ -749,8 +746,11 @@
             !(rejectedLog !== null && !canRetryRejected),
     );
 
+    const hasInProgressVisit = $derived(Boolean(visitData?.hasInProgressVisit));
     const canClockIn = $derived(showForm && !isClockOutMode && !inAppWarning);
-    const canClockOut = $derived(showForm && isClockOutMode && !inAppWarning);
+    const canClockOut = $derived(
+        showForm && isClockOutMode && !inAppWarning && !hasInProgressVisit,
+    );
 
     const nextAttemptNo = $derived(
         isClockOutMode
@@ -765,7 +765,7 @@
             inAppWarning ||
             gps?.status === 'PERMISSION_DENIED' ||
             gps?.status === 'GPS_UNAVAILABLE' ||
-            isHardBlocked ||
+            (isClockOutMode && hasInProgressVisit) ||
             (rejectedLog !== null && !canRetryRejected),
     );
 
@@ -816,13 +816,6 @@
                 return {
                     label: 'Mencari sinyal GPS…',
                     dotClass: 'bg-[#E0A44A] animate-pulse',
-                };
-            }
-
-            if (isHardBlocked) {
-                return {
-                    label: `Di luar batas (${Math.round(distanceM ?? 0)} m)`,
-                    dotClass: 'bg-red-400',
                 };
             }
 
@@ -930,16 +923,11 @@
                 office.longitude,
             );
             const freshAccuracy = fresh.accuracyM;
-            const freshHardBlockLimit = Math.max(200, office.radius_m);
 
-            if (
-                !isClockOutMode &&
-                dinasLuar === null &&
-                freshDistance > freshHardBlockLimit
-            ) {
+            if (isClockOutMode && hasInProgressVisit) {
                 feedback = {
                     type: 'error',
-                    message: `Jarak Anda ${Math.round(freshDistance)} m dari kantor (batas ${freshHardBlockLimit} m). Mendekat dulu.`,
+                    message: 'Selesaikan Visit-Out terlebih dahulu sebelum Clock-Out.',
                 };
                 return;
             }
@@ -1072,7 +1060,7 @@
     }
 </script>
 
-<AppHead title="Absensi Kantor" />
+<AppHead title={currentTab === 'kunjungan' ? 'Kunjungan' : 'Absensi'} />
 
 {#snippet phaseRow(
     label: string,
@@ -1100,6 +1088,60 @@
 {/snippet}
 
 <div class="flex flex-col gap-4">
+    {#if visitData !== null}
+        <div
+            role="tablist"
+            aria-label="Pilih mode absensi atau kunjungan"
+            class="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-card p-1.5"
+        >
+            <button
+                type="button"
+                role="tab"
+                aria-selected={currentTab === 'absensi'}
+                class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
+                'absensi'
+                    ? 'bg-primary text-white'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+                onclick={() => {
+                    currentTab = 'absensi';
+                }}
+            >
+                <MapPin class="size-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Absensi</span>
+            </button>
+            <button
+                type="button"
+                role="tab"
+                aria-selected={currentTab === 'kunjungan'}
+                class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
+                'kunjungan'
+                    ? 'bg-primary text-white'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+                onclick={() => {
+                    currentTab = 'kunjungan';
+                }}
+            >
+                <Store class="size-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Kunjungan</span>
+                {#if hasInProgressVisit}
+                    <span
+                        class="inline-flex size-2 rounded-full bg-amber-400"
+                        title="Kunjungan sedang berlangsung"
+                    ></span>
+                {:else if visitData.todayVisits.length > 0}
+                    <span
+                        class="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums {currentTab ===
+                        'kunjungan'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-muted text-muted-foreground'}"
+                    >
+                        {visitData.todayVisits.length}
+                    </span>
+                {/if}
+            </button>
+        </div>
+    {/if}
+
     {#if inAppWarning}
         <div
             role="alert"
@@ -1114,6 +1156,24 @@
             </p>
         </div>
     {/if}
+
+    {#if currentTab === 'kunjungan' && visitData !== null}
+        <KunjunganTab
+            {visitData}
+            homeTimezone={office.timezone}
+            todayDate={workDate}
+            {isDayOff}
+            {hasApprovedTimeOff}
+            {inAppWarning}
+            {gps}
+            {refreshingGps}
+            {nowMs}
+            onRefreshGps={() => refreshGps(true)}
+            onSwitchToAbsensi={() => {
+                currentTab = 'absensi';
+            }}
+        />
+    {:else}
 
     <section
         class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
@@ -1364,6 +1424,37 @@
             </button>
         </div>
     </section>
+
+    {#if isClockOutMode && hasInProgressVisit && visitData !== null}
+        <section
+            class="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
+        >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                    <p class="flex items-center gap-1.5 font-semibold">
+                        <AlertTriangle class="size-4 shrink-0" strokeWidth={1.5} />
+                        Clock-Out dikunci
+                    </p>
+                    <p class="mt-1">
+                        Anda masih memiliki kunjungan toko yang sedang berjalan (IN_PROGRESS).
+                        Selesaikan Visit-Out terlebih dahulu sebelum Clock-Out.
+                    </p>
+                </div>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    class="h-9 shrink-0 cursor-pointer rounded-[10px] border-amber-300 bg-card text-xs font-medium text-foreground hover:bg-muted dark:border-amber-700"
+                    onclick={() => {
+                        currentTab = 'kunjungan';
+                    }}
+                >
+                    Ke tab Kunjungan
+                    <ArrowRight class="size-3.5" strokeWidth={1.5} />
+                </Button>
+            </div>
+        </section>
+    {/if}
 
     {#if feedback && !sheetOpen}
         <StatusNotificationCard
@@ -1812,4 +1903,5 @@
             {/if}
         </SheetContent>
     </Sheet>
+    {/if}
 </div>

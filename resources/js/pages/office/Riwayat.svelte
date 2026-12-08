@@ -30,46 +30,42 @@
         clock_out_photo_notice: string | null;
     };
 
-    type SalesHistoryItem = {
+    type SalesVisitHistoryItem = {
         id: number;
         date: string;
         outlet_name: string;
         outlet_code: string | null;
-        outlet_address: string;
         visit_in_at: string | null;
         visit_out_at: string | null;
-        duration_minutes: number | null;
-        category: string | null;
-        visit_notes: string | null;
-        visit_in_notes: string | null;
         visit_status: string;
         verification_status: string;
-        anomaly_flags: string[];
-        reject_reason: string | null;
-        source: string;
-        photo_url: string | null;
-        photo_expired_notice: string | null;
+        is_within_radius: boolean;
+        radius_label: string;
     };
 
     type HistoryProps = {
         office: {
             timezone: string;
         };
-        mode: 'office' | 'sales';
         range: 'month' | '30d';
         month: string;
         todayDate: string;
-        items: (OfficeHistoryItem | SalesHistoryItem)[];
+        items?: OfficeHistoryItem[];
+        attendanceLogs?: OfficeHistoryItem[];
+        salesVisits?: SalesVisitHistoryItem[];
     };
 
     let {
         office,
-        mode,
         range,
         month,
         todayDate,
-        items,
+        items = [],
+        attendanceLogs = undefined,
+        salesVisits = [],
     }: HistoryProps = $props();
+
+    let activeFilter = $state<'all' | 'attendance' | 'visits'>('all');
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
@@ -94,7 +90,6 @@
         LATE_PERMISSION: 'Izin masuk siang',
         MISSED_CLOCK_OUT: 'Belum Clock-Out',
         MISSED_VISIT_OUT: 'Belum Visit Out',
-        OFFSITE_DUTY: 'Dinas luar',
         OFF_DAY_ATTENDANCE: 'Hadir di hari libur',
         IMPOSSIBLE_TRAVEL: 'Perpindahan lokasi terlalu cepat',
         REPEATED_COORDS: 'Titik GPS berulang',
@@ -149,7 +144,7 @@
             return `${badgeBase} ${toneFraud}`;
         }
 
-        if (['OFFSITE_DUTY', 'OFF_DAY_ATTENDANCE'].includes(flag)) {
+        if (flag === 'OFF_DAY_ATTENDANCE') {
             return `${badgeBase} ${toneInfo}`;
         }
 
@@ -199,43 +194,69 @@
     const currentMonth = $derived(todayDate.slice(0, 7));
     const canGoNextMonth = $derived(month < currentMonth);
 
-    const officeItems = $derived(
-        mode === 'office' ? (items as OfficeHistoryItem[]) : [],
-    );
-    const salesItems = $derived(
-        mode === 'sales' ? (items as SalesHistoryItem[]) : [],
-    );
+    const resolvedAttendanceLogs = $derived(attendanceLogs ?? items);
+    const resolvedSalesVisits = $derived(salesVisits ?? []);
 
     const summaryStats = $derived.by(() => {
-        if (mode === 'office') {
-            const approved = officeItems.filter(
-                (i) =>
-                    i.clock_in_status === 'AUTO_APPROVED' ||
-                    i.clock_in_status === 'APPROVED',
-            ).length;
-            const attention = officeItems.filter(
-                (i) =>
-                    i.clock_in_status === 'PENDING_REVIEW' ||
-                    i.clock_in_status === 'REJECTED' ||
-                    i.clock_out_status === 'PENDING_REVIEW' ||
-                    i.clock_out_status === 'REJECTED',
-            ).length;
+        const attendanceApproved = resolvedAttendanceLogs.filter(
+            (i) =>
+                i.clock_in_status === 'AUTO_APPROVED' ||
+                i.clock_in_status === 'APPROVED',
+        ).length;
+        const attendanceAttention = resolvedAttendanceLogs.filter(
+            (i) =>
+                i.clock_in_status === 'PENDING_REVIEW' ||
+                i.clock_in_status === 'REJECTED' ||
+                i.clock_out_status === 'PENDING_REVIEW' ||
+                i.clock_out_status === 'REJECTED',
+        ).length;
 
-            return { total: officeItems.length, approved, attention };
-        }
-
-        const approved = salesItems.filter(
+        const visitsApproved = resolvedSalesVisits.filter(
             (i) =>
                 i.verification_status === 'AUTO_APPROVED' ||
                 i.verification_status === 'APPROVED',
         ).length;
-        const attention = salesItems.filter(
+        const visitsAttention = resolvedSalesVisits.filter(
             (i) =>
                 i.verification_status === 'PENDING_REVIEW' ||
                 i.verification_status === 'REJECTED',
         ).length;
 
-        return { total: salesItems.length, approved, attention };
+        return {
+            total: resolvedAttendanceLogs.length + resolvedSalesVisits.length,
+            approved: attendanceApproved + visitsApproved,
+            attention: attendanceAttention + visitsAttention,
+        };
+    });
+
+    type TimelineEntry =
+        | { kind: 'attendance'; sortKey: string; item: OfficeHistoryItem }
+        | { kind: 'visit'; sortKey: string; item: SalesVisitHistoryItem };
+
+    const visibleEntries = $derived.by((): TimelineEntry[] => {
+        const entries: TimelineEntry[] = [];
+
+        if (activeFilter !== 'visits') {
+            for (const item of resolvedAttendanceLogs) {
+                entries.push({
+                    kind: 'attendance',
+                    sortKey: `${item.date}-${item.clock_in_at ?? '00:00'}-a-${String(item.id).padStart(8, '0')}`,
+                    item,
+                });
+            }
+        }
+
+        if (activeFilter !== 'attendance') {
+            for (const item of resolvedSalesVisits) {
+                entries.push({
+                    kind: 'visit',
+                    sortKey: `${item.date}-${item.visit_in_at ?? '00:00'}-b-${String(item.id).padStart(8, '0')}`,
+                    item,
+                });
+            }
+        }
+
+        return entries.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
     });
 
     function applyRange(nextRange: 'month' | '30d') {
@@ -311,7 +332,7 @@
         <div class="flex items-start justify-between gap-3">
             <div>
                 <h1 class="text-lg leading-7 font-medium text-white">
-                    Riwayat {mode === 'sales' ? 'kunjungan sales' : 'absensi'}
+                    Riwayat absensi &amp; kunjungan
                 </h1>
                 <p class="mt-0.5 text-xs text-white/80">
                     {range === 'month'
@@ -412,7 +433,58 @@
         {/if}
     </section>
 
-    {#if items.length === 0}
+    {#if resolvedAttendanceLogs.length > 0 || resolvedSalesVisits.length > 0}
+        <div
+            class="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted p-1"
+            role="tablist"
+            aria-label="Filter jenis riwayat"
+        >
+            <button
+                type="button"
+                role="tab"
+                aria-selected={activeFilter === 'all'}
+                class="h-9 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeFilter ===
+                'all'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => {
+                    activeFilter = 'all';
+                }}
+            >
+                Semua ({summaryStats.total})
+            </button>
+            <button
+                type="button"
+                role="tab"
+                aria-selected={activeFilter === 'attendance'}
+                class="h-9 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeFilter ===
+                'attendance'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => {
+                    activeFilter = 'attendance';
+                }}
+            >
+                Absensi ({resolvedAttendanceLogs.length})
+            </button>
+            <button
+                type="button"
+                role="tab"
+                aria-selected={activeFilter === 'visits'}
+                class="h-9 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeFilter ===
+                'visits'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'}"
+                onclick={() => {
+                    activeFilter = 'visits';
+                }}
+            >
+                Kunjungan ({resolvedSalesVisits.length})
+            </button>
+        </div>
+    {/if}
+
+    {#if visibleEntries.length === 0}
         <div
             class="rounded-2xl border border-dashed border-border bg-card p-6 text-center"
         >
@@ -427,234 +499,207 @@
                 Belum ada absensi atau kunjungan pada periode ini.
             </p>
         </div>
-    {:else if mode === 'office'}
-        {#each officeItems as item (item.id)}
-            {@const clockInMeta = verificationMeta(item.clock_in_status)}
-            {@const clockOutMeta = verificationMeta(item.clock_out_status)}
-            {@const dateParts = shortDateParts(item.date)}
-            <article class="rounded-2xl border border-border bg-card p-4">
-                <div class="flex items-start justify-between gap-2.5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-12 shrink-0 rounded-xl bg-muted py-2 text-center">
-                            <p class="text-sm leading-none font-medium tabular-nums text-foreground">
-                                {dateParts.day}
-                            </p>
-                            <p class="mt-1 text-[11px] text-muted-foreground">
-                                {dateParts.month}
-                            </p>
+    {:else}
+        {#each visibleEntries as entry (`${entry.kind}-${entry.item.id}`)}
+            {#if entry.kind === 'attendance'}
+                {@const item = entry.item}
+                {@const clockInMeta = verificationMeta(item.clock_in_status)}
+                {@const clockOutMeta = verificationMeta(item.clock_out_status)}
+                {@const dateParts = shortDateParts(item.date)}
+                <article class="rounded-2xl border border-border bg-card p-4">
+                    <div class="flex items-start justify-between gap-2.5">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 shrink-0 rounded-xl bg-muted py-2 text-center">
+                                <p class="text-sm leading-none font-medium tabular-nums text-foreground">
+                                    {dateParts.day}
+                                </p>
+                                <p class="mt-1 text-[11px] text-muted-foreground">
+                                    {dateParts.month}
+                                </p>
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-foreground">
+                                    Shift {item.shift}
+                                </p>
+                                <p class="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                                    {formatDate(item.date)} (Percobaan #{item.attempt_no})
+                                </p>
+                            </div>
                         </div>
-                        <div>
-                            <p class="text-sm font-medium text-foreground">
-                                Shift {item.shift}
-                            </p>
-                            <p class="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                                {formatDate(item.date)} (Percobaan #{item.attempt_no})
-                            </p>
-                        </div>
-                    </div>
-                    {#if item.source === 'MANUAL_HR'}
-                        <span class={`${badgeBase} ${toneInfo}`}>
-                            Input manual HR
-                        </span>
-                    {/if}
-                </div>
-
-                <div class="mt-3 grid grid-cols-2 gap-2.5">
-                    <div class="rounded-xl border border-border bg-background p-3">
-                        <p class="text-[11px] text-muted-foreground">Masuk</p>
-                        <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span class="text-sm font-medium tabular-nums text-foreground">
-                                {item.clock_in_at ?? '-'}
-                            </span>
-                            <span class={clockInMeta.className}>
-                                {clockInMeta.label}
-                            </span>
-                        </div>
-                    </div>
-                    <div class="rounded-xl border border-border bg-background p-3">
-                        <p class="text-[11px] text-muted-foreground">Pulang</p>
-                        <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span class="text-sm font-medium tabular-nums text-foreground">
-                                {item.clock_out_at ?? '-'}
-                            </span>
-                            {#if item.clock_out_status}
-                                <span class={clockOutMeta.className}>
-                                    {clockOutMeta.label}
+                        <div class="flex flex-wrap items-center justify-end gap-1.5">
+                            <span class={`${badgeBase} ${toneNeutral}`}>Absensi</span>
+                            {#if item.source === 'MANUAL_HR'}
+                                <span class={`${badgeBase} ${toneInfo}`}>
+                                    Input manual HR
                                 </span>
                             {/if}
                         </div>
                     </div>
-                </div>
 
-                {#if item.late_minutes > 0 || item.early_leave_minutes > 0}
-                    <div class="mt-2.5 flex flex-wrap gap-1.5">
-                        {#if item.late_minutes > 0}
-                            <span class={`${badgeBase} ${toneWarning}`}>
-                                Terlambat {item.late_minutes} menit
-                            </span>
-                        {/if}
-                        {#if item.early_leave_minutes > 0}
-                            <span class={`${badgeBase} ${toneWarning}`}>
-                                Pulang awal {item.early_leave_minutes} menit
-                            </span>
-                        {/if}
-                    </div>
-                {/if}
-
-                {#if item.clock_in_flags.length > 0 || item.clock_out_flags.length > 0}
-                    <div class="mt-2.5 flex flex-wrap gap-1.5">
-                        {#each item.clock_in_flags as flag (flag)}
-                            <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
-                        {/each}
-                        {#each item.clock_out_flags as flag (flag)}
-                            <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
-                        {/each}
-                    </div>
-                {/if}
-
-                {#if item.clock_in_reject_reason || item.clock_out_reject_reason}
-                    <div
-                        class="mt-2.5 space-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                    >
-                        {#if item.clock_in_reject_reason}
-                            <p>Masuk ditolak: {item.clock_in_reject_reason}</p>
-                        {/if}
-                        {#if item.clock_out_reject_reason}
-                            <p>Pulang ditolak: {item.clock_out_reject_reason}</p>
-                        {/if}
-                    </div>
-                {/if}
-
-                {#if item.clock_in_notes || item.clock_out_notes}
-                    <div class="mt-2.5 space-y-0.5 text-xs text-muted-foreground">
-                        {#if item.clock_in_notes}
-                            <p>Catatan masuk: {item.clock_in_notes}</p>
-                        {/if}
-                        {#if item.clock_out_notes}
-                            <p>Catatan pulang: {item.clock_out_notes}</p>
-                        {/if}
-                    </div>
-                {/if}
-
-                {#if item.clock_in_at || item.clock_out_at || item.clock_in_photo_url || item.clock_out_photo_url || item.clock_in_photo_notice || item.clock_out_photo_notice}
-                    <div class="mt-3 flex items-end gap-3 border-t border-border pt-3">
-                        {#if item.clock_in_at || item.clock_in_photo_url || item.clock_in_photo_notice}
-                            <div class="space-y-1">
-                                <p class="text-[11px] text-muted-foreground">
-                                    Foto masuk
-                                </p>
-                                {@render photo(
-                                    item.clock_in_photo_url,
-                                    item.clock_in_photo_notice,
-                                    'Foto Clock-In',
-                                )}
+                    <div class="mt-3 grid grid-cols-2 gap-2.5">
+                        <div class="rounded-xl border border-border bg-background p-3">
+                            <p class="text-[11px] text-muted-foreground">Masuk</p>
+                            <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span class="text-sm font-medium tabular-nums text-foreground">
+                                    {item.clock_in_at ?? '-'}
+                                </span>
+                                <span class={clockInMeta.className}>
+                                    {clockInMeta.label}
+                                </span>
                             </div>
-                        {/if}
-                        {#if item.clock_out_at || item.clock_out_photo_url || item.clock_out_photo_notice}
-                            <div class="space-y-1">
-                                <p class="text-[11px] text-muted-foreground">
-                                    Foto pulang
-                                </p>
-                                {@render photo(
-                                    item.clock_out_photo_url,
-                                    item.clock_out_photo_notice,
-                                    'Foto Clock-Out',
-                                )}
+                        </div>
+                        <div class="rounded-xl border border-border bg-background p-3">
+                            <p class="text-[11px] text-muted-foreground">Pulang</p>
+                            <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span class="text-sm font-medium tabular-nums text-foreground">
+                                    {item.clock_out_at ?? '-'}
+                                </span>
+                                {#if item.clock_out_status}
+                                    <span class={clockOutMeta.className}>
+                                        {clockOutMeta.label}
+                                    </span>
+                                {/if}
                             </div>
-                        {/if}
+                        </div>
                     </div>
-                {/if}
-            </article>
-        {/each}
-    {:else}
-        {#each salesItems as item (item.id)}
-            {@const visitMeta = visitStatusMeta(item.visit_status)}
-            {@const verification = verificationMeta(item.verification_status)}
-            <article class="rounded-2xl border border-border bg-card p-4">
-                <div class="flex items-start justify-between gap-2.5">
-                    <div class="min-w-0">
-                        <p class="text-xs tabular-nums text-muted-foreground">
-                            {formatDate(item.date)}
-                        </p>
-                        <p class="mt-0.5 truncate text-sm font-medium text-foreground">
-                            {item.outlet_name}
-                        </p>
-                        <p class="mt-0.5 text-xs text-muted-foreground">
-                            {item.outlet_code ?? 'Toko baru'}, {item.outlet_address}
-                        </p>
-                    </div>
-                    <div class="flex shrink-0 flex-col items-end gap-1">
-                        <span class={visitMeta.className}>
-                            {visitMeta.label}
-                        </span>
-                        <span class={verification.className}>
-                            {verification.label}
-                        </span>
-                    </div>
-                </div>
 
-                <div class="mt-3 grid grid-cols-3 gap-2">
-                    <div class="rounded-xl border border-border bg-background p-2.5">
-                        <p class="text-[11px] text-muted-foreground">Visit In</p>
-                        <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
-                            {item.visit_in_at ?? '-'}
-                        </p>
-                    </div>
-                    <div class="rounded-xl border border-border bg-background p-2.5">
-                        <p class="text-[11px] text-muted-foreground">Visit Out</p>
-                        <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
-                            {item.visit_out_at ?? '-'}
-                        </p>
-                    </div>
-                    <div class="rounded-xl border border-border bg-background p-2.5">
-                        <p class="text-[11px] text-muted-foreground">Durasi</p>
-                        <p class="mt-0.5 text-sm font-medium tabular-nums text-foreground">
-                            {item.duration_minutes !== null
-                                ? `${item.duration_minutes} mnt`
-                                : '-'}
-                        </p>
-                    </div>
-                </div>
+                    {#if item.late_minutes > 0 || item.early_leave_minutes > 0}
+                        <div class="mt-2.5 flex flex-wrap gap-1.5">
+                            {#if item.late_minutes > 0}
+                                <span class={`${badgeBase} ${toneWarning}`}>
+                                    Terlambat {item.late_minutes} menit
+                                </span>
+                            {/if}
+                            {#if item.early_leave_minutes > 0}
+                                <span class={`${badgeBase} ${toneWarning}`}>
+                                    Pulang awal {item.early_leave_minutes} menit
+                                </span>
+                            {/if}
+                        </div>
+                    {/if}
 
-                {#if item.category}
-                    <p class="mt-2.5 text-xs text-muted-foreground">
-                        Aktivitas: <span class="text-foreground">{item.category}</span>
-                    </p>
-                {/if}
+                    {#if item.clock_in_flags.length > 0 || item.clock_out_flags.length > 0}
+                        <div class="mt-2.5 flex flex-wrap gap-1.5">
+                            {#each item.clock_in_flags as flag (flag)}
+                                <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
+                            {/each}
+                            {#each item.clock_out_flags as flag (flag)}
+                                <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
+                            {/each}
+                        </div>
+                    {/if}
 
-                {#if item.visit_notes || item.visit_in_notes}
-                    <p class="mt-1.5 text-xs leading-5 text-muted-foreground">
-                        {item.visit_notes ?? item.visit_in_notes}
-                    </p>
-                {/if}
+                    {#if item.clock_in_reject_reason || item.clock_out_reject_reason}
+                        <div
+                            class="mt-2.5 space-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                        >
+                            {#if item.clock_in_reject_reason}
+                                <p>Masuk ditolak: {item.clock_in_reject_reason}</p>
+                            {/if}
+                            {#if item.clock_out_reject_reason}
+                                <p>Pulang ditolak: {item.clock_out_reject_reason}</p>
+                            {/if}
+                        </div>
+                    {/if}
 
-                {#if item.anomaly_flags.length > 0}
-                    <div class="mt-2.5 flex flex-wrap gap-1.5">
-                        {#each item.anomaly_flags as flag (flag)}
-                            <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
-                        {/each}
+                    {#if item.clock_in_notes || item.clock_out_notes}
+                        <div class="mt-2.5 space-y-0.5 text-xs text-muted-foreground">
+                            {#if item.clock_in_notes}
+                                <p>Catatan masuk: {item.clock_in_notes}</p>
+                            {/if}
+                            {#if item.clock_out_notes}
+                                <p>Catatan pulang: {item.clock_out_notes}</p>
+                            {/if}
+                        </div>
+                    {/if}
+
+                    {#if item.clock_in_at || item.clock_out_at || item.clock_in_photo_url || item.clock_out_photo_url || item.clock_in_photo_notice || item.clock_out_photo_notice}
+                        <div class="mt-3 flex items-end gap-3 border-t border-border pt-3">
+                            {#if item.clock_in_at || item.clock_in_photo_url || item.clock_in_photo_notice}
+                                <div class="space-y-1">
+                                    <p class="text-[11px] text-muted-foreground">
+                                        Foto masuk
+                                    </p>
+                                    {@render photo(
+                                        item.clock_in_photo_url,
+                                        item.clock_in_photo_notice,
+                                        'Foto Clock-In',
+                                    )}
+                                </div>
+                            {/if}
+                            {#if item.clock_out_at || item.clock_out_photo_url || item.clock_out_photo_notice}
+                                <div class="space-y-1">
+                                    <p class="text-[11px] text-muted-foreground">
+                                        Foto pulang
+                                    </p>
+                                    {@render photo(
+                                        item.clock_out_photo_url,
+                                        item.clock_out_photo_notice,
+                                        'Foto Clock-Out',
+                                    )}
+                                </div>
+                            {/if}
+                        </div>
+                    {/if}
+                </article>
+            {:else}
+                {@const item = entry.item}
+                {@const visitMeta = visitStatusMeta(item.visit_status)}
+                {@const verification = verificationMeta(item.verification_status)}
+                {@const dateParts = shortDateParts(item.date)}
+                <article class="rounded-2xl border border-border bg-card p-4">
+                    <div class="flex items-start justify-between gap-2.5">
+                        <div class="flex items-start gap-3">
+                            <div class="w-12 shrink-0 rounded-xl bg-muted py-2 text-center">
+                                <p class="text-sm leading-none font-medium tabular-nums text-foreground">
+                                    {dateParts.day}
+                                </p>
+                                <p class="mt-1 text-[11px] text-muted-foreground">
+                                    {dateParts.month}
+                                </p>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="truncate text-sm font-medium text-foreground">
+                                    {item.outlet_name}
+                                </p>
+                                <p class="mt-0.5 text-xs text-muted-foreground">
+                                    {item.outlet_code ?? 'Toko'} · {formatDate(item.date)}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex shrink-0 flex-col items-end gap-1">
+                            <span class={visitMeta.className}>
+                                {visitMeta.label}
+                            </span>
+                            <span class={verification.className}>
+                                {verification.label}
+                            </span>
+                            <span
+                                class="{badgeBase} {item.is_within_radius
+                                    ? toneSuccess
+                                    : toneWarning}"
+                            >
+                                {item.radius_label}
+                            </span>
+                        </div>
                     </div>
-                {/if}
 
-                {#if item.reject_reason}
-                    <p
-                        class="mt-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                    >
-                        Alasan ditolak: {item.reject_reason}
-                    </p>
-                {/if}
-
-                <div class="mt-3 flex items-end gap-3 border-t border-border pt-3">
-                    <div class="space-y-1">
-                        <p class="text-[11px] text-muted-foreground">Foto Visit In</p>
-                        {@render photo(
-                            item.photo_url,
-                            item.photo_expired_notice,
-                            'Foto Visit In',
-                        )}
+                    <div class="mt-3 grid grid-cols-2 gap-2.5">
+                        <div class="rounded-xl border border-border bg-background p-3">
+                            <p class="text-[11px] text-muted-foreground">Visit In</p>
+                            <p class="mt-1 text-sm font-medium tabular-nums text-foreground">
+                                {item.visit_in_at ?? '-'}
+                            </p>
+                        </div>
+                        <div class="rounded-xl border border-border bg-background p-3">
+                            <p class="text-[11px] text-muted-foreground">Visit Out</p>
+                            <p class="mt-1 text-sm font-medium tabular-nums text-foreground">
+                                {item.visit_out_at ?? '-'}
+                            </p>
+                        </div>
                     </div>
-                </div>
-            </article>
+                </article>
+            {/if}
         {/each}
     {/if}
 </div>

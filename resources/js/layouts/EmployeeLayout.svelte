@@ -31,7 +31,6 @@
     import {
         history,
         office as attendanceOffice,
-        sales as attendanceSales,
     } from '@/routes/attendance';
     import { index as leaveIndex } from '@/routes/leave';
     import { edit as profileEdit } from '@/routes/profile';
@@ -211,43 +210,32 @@
     }
 
     const url = currentUrlState();
-    const role = $derived(auth?.user?.role ?? 'EMPLOYEE_OFFICE');
+    const role = $derived(auth?.user?.role ?? 'EMPLOYEE');
     const isHrAdmin = $derived(role === 'HR_ADMIN');
-    const isSales = $derived(role === 'EMPLOYEE_SALES');
     const timezoneLabel = $derived(formatTimezoneLabel(office?.timezone));
 
-    const navItems = $derived.by<NavItem[]>(() => {
-        const primary: NavItem = isSales
-            ? {
-                  label: 'Kunjungan',
-                  href: toUrl(attendanceSales()),
-                  icon: MapPin,
-              }
-            : {
-                  label: 'Absen',
-                  href: toUrl(attendanceOffice()),
-                  icon: MapPin,
-              };
-
-        return [
-            primary,
-            {
-                label: isSales ? 'Cuti & Izin' : 'Cuti & Dinas',
-                href: toUrl(leaveIndex()),
-                icon: CalendarCheck,
-            },
-            {
-                label: 'Riwayat',
-                href: toUrl(history()),
-                icon: Clock,
-            },
-            {
-                label: 'Profil',
-                href: toUrl(profileEdit()),
-                icon: User,
-            },
-        ];
-    });
+    const navItems = $derived<NavItem[]>([
+        {
+            label: 'Absen',
+            href: toUrl(attendanceOffice()),
+            icon: MapPin,
+        },
+        {
+            label: 'Cuti & Izin',
+            href: toUrl(leaveIndex()),
+            icon: CalendarCheck,
+        },
+        {
+            label: 'Riwayat',
+            href: toUrl(history()),
+            icon: Clock,
+        },
+        {
+            label: 'Profil',
+            href: toUrl(profileEdit()),
+            icon: User,
+        },
+    ]);
 
     onMount(() => {
         if (!isInAppBrowser() && !isDismissedInSession()) {

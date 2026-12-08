@@ -116,7 +116,6 @@
         CUTI: 'Cuti Tahunan',
         IZIN: 'Izin',
         SAKIT: 'Sakit',
-        DINAS_LUAR: 'Dinas Luar',
     };
 
     function statusLabel(status: string): string {
@@ -144,9 +143,6 @@
     }
 
     function typeBadgeClass(type: string): string {
-        if (type === 'DINAS_LUAR') {
-            return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300`;
-        }
         if (type === 'SAKIT') {
             return `${badgeBase} border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300`;
         }
@@ -336,7 +332,7 @@
             <h1
                 class="text-lg font-semibold tracking-tight text-white md:text-xl"
             >
-                Persetujuan Cuti, Izin, Sakit &amp; Dinas
+                Persetujuan Cuti, Izin &amp; Sakit
             </h1>
             <p class="text-xs text-white/80">
                 Verifikasi pengajuan karyawan dan pembatalan parsial HR
@@ -412,7 +408,6 @@
                     <option value="CUTI">Cuti Tahunan</option>
                     <option value="IZIN">Izin</option>
                     <option value="SAKIT">Sakit</option>
-                    <option value="DINAS_LUAR">Dinas Luar</option>
                 </select>
             </div>
 
@@ -470,19 +465,6 @@
                                         <span class={typeBadgeClass(req.type)}>
                                             {typeLabel(req.type)}
                                         </span>
-                                        {#if req.type === 'DINAS_LUAR' && req.destination_location}
-                                            <p
-                                                class="mt-1 text-[11px] text-muted-foreground"
-                                            >
-                                                {req.destination_location}
-                                                {#if req.scheduled_start_time}
-                                                    ({req.scheduled_start_time.slice(
-                                                        0,
-                                                        5,
-                                                    )})
-                                                {/if}
-                                            </p>
-                                        {/if}
                                         {#if req.hr_conflict_warning}
                                             <p class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                                                 HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.

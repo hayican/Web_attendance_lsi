@@ -16,7 +16,7 @@
     import { readXsrfToken } from '@/lib/gpsClient';
     import { notify } from '@/lib/statusNotify.svelte';
 
-    type LeaveType = 'CUTI' | 'IZIN' | 'SAKIT' | 'DINAS_LUAR';
+    type LeaveType = 'CUTI' | 'IZIN' | 'SAKIT';
 
     type LeaveDay = {
         id: number;
@@ -52,7 +52,6 @@
             CUTI: string | null;
             IZIN: string;
             SAKIT: string;
-            DINAS_LUAR: string;
         };
     };
 
@@ -73,7 +72,6 @@
         };
         requests: LeaveRequestItem[];
         todayDate: string;
-        canSubmitDinasLuar: boolean;
         calendar: LeaveCalendar;
         cutiDaysByMonth: Record<string, number>;
     };
@@ -87,7 +85,6 @@
         balance,
         requests,
         todayDate,
-        canSubmitDinasLuar,
         calendar,
         cutiDaysByMonth,
         desktop = false,
@@ -113,8 +110,6 @@
                 return { label: 'Izin', className: `${badgeBase} ${toneInfo}` };
             case 'SAKIT':
                 return { label: 'Sakit', className: `${badgeBase} ${toneError}` };
-            case 'DINAS_LUAR':
-                return { label: 'Dinas Luar', className: `${badgeBase} ${toneInfo}` };
             default:
                 return { label: type, className: `${badgeBase} ${toneNeutral}` };
         }
@@ -184,8 +179,6 @@
     // svelte-ignore state_referenced_locally
     let endDate = $state(desktop ? todayDate : '');
     let reason = $state('');
-    let destinationLocation = $state('');
-    let scheduledStartTime = $state('09:00');
     let attachment = $state<File | null>(null);
     let attachmentError = $state<string | null>(null);
     let fileInput = $state<HTMLInputElement | null>(null);
@@ -237,14 +230,6 @@
             label: 'Sakit',
             hint: 'Boleh susulan maksimal 2 hari kerja dan wajib lampirkan surat dokter (SKD).',
         });
-
-        if (canSubmitDinasLuar) {
-            options.push({
-                value: 'DINAS_LUAR',
-                label: 'Dinas Luar',
-                hint: 'Ajukan minimal H-1, wajib isi lokasi tujuan dan jam mulai.',
-            });
-        }
 
         return options;
     });
@@ -300,18 +285,12 @@
     const outsideAllowedWindow = $derived(
         startDate < minStartDate || endDate > calendar.max_date,
     );
-    const noEffectiveDays = $derived(
-        type !== 'DINAS_LUAR' && previewTotalDays <= 0,
-    );
+    const noEffectiveDays = $derived(previewTotalDays <= 0);
     const exceedsBalance = $derived(
         type === 'CUTI' && previewTotalDays > balance.available_balance,
     );
     const izinTooLong = $derived(type === 'IZIN' && previewTotalDays > 2);
     const hasUnpublishedDates = $derived(unpublishedDates.length > 0);
-    const dinasIncomplete = $derived(
-        type === 'DINAS_LUAR' &&
-            (destinationLocation.trim() === '' || scheduledStartTime === ''),
-    );
     const reasonInvalid = $derived(reason.trim().length < 3);
     const attachmentMissing = $derived(
         type === 'SAKIT' && attachment === null,
@@ -326,7 +305,6 @@
             !exceedsBalance &&
             !izinTooLong &&
             !hasUnpublishedDates &&
-            !dinasIncomplete &&
             !reasonInvalid &&
             !attachmentMissing &&
             attachmentError === null,
@@ -351,8 +329,6 @@
         serverWarnings = [];
         formError = null;
         reason = '';
-        destinationLocation = '';
-        scheduledStartTime = '09:00';
         clearAttachment();
         type = 'IZIN';
         startDate = todayDate;
@@ -414,15 +390,8 @@
             form.append('end_date', endDate);
             form.append('reason', reason.trim());
 
-            if (type === 'DINAS_LUAR') {
-                form.append('destination_location', destinationLocation.trim());
-                form.append('scheduled_start_time', scheduledStartTime);
-            }
-
             if (
-                (type === 'SAKIT' ||
-                    type === 'IZIN' ||
-                    type === 'DINAS_LUAR') &&
+                (type === 'SAKIT' || type === 'IZIN') &&
                 attachment !== null
             ) {
                 form.append('attachment', attachment);
@@ -477,7 +446,6 @@
                 'Pengajuan terkirim. Menunggu cek HR.',
             );
             reason = '';
-            destinationLocation = '';
             clearAttachment();
             router.reload();
         } catch {
@@ -544,7 +512,7 @@
     }
 </script>
 
-<AppHead title={canSubmitDinasLuar ? 'Pengajuan' : 'Cuti & Izin'} />
+<AppHead title="Cuti & Izin" />
 
 <div
     class={desktop
@@ -653,9 +621,7 @@
 
         {#if !balance.eligible_for_annual_leave}
             <p class="mt-1 text-xs leading-5 text-white/90">
-                {canSubmitDinasLuar
-                    ? 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin, Sakit, dan Dinas Luar.'
-                    : 'Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.'}
+                Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.
             </p>
         {:else if calendar.min_start_dates.CUTI === null}
             <p class="mt-1 text-xs leading-5 text-amber-200">
@@ -671,11 +637,7 @@
                 onclick={openForm}
             >
                 <Plus class="size-4" strokeWidth={1.5} />
-                <span>
-                    {canSubmitDinasLuar
-                        ? 'Buat pengajuan baru'
-                        : 'Ajukan cuti / izin / sakit'}
-                </span>
+                <span>Ajukan cuti / izin / sakit</span>
             </button>
         {/if}
     </section>
@@ -707,11 +669,7 @@
                         Belum ada pengajuan
                     </p>
                     <p class="mt-1 text-xs text-muted-foreground">
-                        Pengajuan
-                        {canSubmitDinasLuar
-                            ? 'cuti, izin, sakit, dan dinas luar'
-                            : 'cuti, izin, dan sakit'}
-                        akan tampil di sini.
+                        Pengajuan cuti, izin, dan sakit akan tampil di sini.
                     </p>
                 </div>
             {:else}
@@ -749,15 +707,6 @@
                         <p class="mt-2 text-xs leading-5 text-muted-foreground">
                             {item.reason}
                         </p>
-
-                        {#if item.type === 'DINAS_LUAR'}
-                            <p class="mt-1.5 text-xs leading-5 font-medium text-primary">
-                                {item.destination_location ?? '-'}, mulai
-                                <span class="tabular-nums">
-                                    {item.scheduled_start_time?.slice(0, 5) ?? '-'}
-                                </span>
-                            </p>
-                        {/if}
 
                         {#if item.reject_reason}
                             <p
@@ -850,9 +799,7 @@
     <div class="flex flex-col gap-4">
         <div class="pr-8">
             <h2 class="text-base font-medium text-foreground">
-                {canSubmitDinasLuar
-                    ? 'Ajukan cuti, izin, sakit, atau dinas'
-                    : 'Ajukan cuti, izin, atau sakit'}
+                Ajukan cuti, izin, atau sakit
             </h2>
             <p class="mt-1 text-xs leading-5 text-muted-foreground">
                 Satu pengajuan untuk minimal 1 hari kerja penuh. Izin setengah
@@ -940,19 +887,6 @@
                 </p>
             {/if}
 
-            {#if dinasIncomplete}
-                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
-                    Lengkapi lokasi tujuan dan jam mulai agenda dinas.
-                </p>
-            {/if}
-
-            {#if type === 'DINAS_LUAR' && previewTotalDays === 0}
-                <p class="mt-1.5 text-xs text-primary">
-                    Dinas pada hari libur/akhir pekan tetap dapat diajukan dengan
-                    0 hari kerja efektif.
-                </p>
-            {/if}
-
             {#if hasUnpublishedDates}
                 <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                     Jadwal kerja belum terbit untuk {unpublishedDates
@@ -986,27 +920,6 @@
             {/if}
         </div>
 
-        {#if type === 'DINAS_LUAR'}
-            <div class="grid gap-3 sm:grid-cols-2">
-                <label class="block text-xs font-medium text-foreground">
-                    Lokasi / kota tujuan
-                    <Input
-                        bind:value={destinationLocation}
-                        placeholder="Contoh: Bandung"
-                        class="mt-1.5 h-12 rounded-[10px] bg-background"
-                    />
-                </label>
-                <label class="block text-xs font-medium text-foreground">
-                    Jam mulai agenda
-                    <Input
-                        type="time"
-                        bind:value={scheduledStartTime}
-                        class="mt-1.5 h-12 rounded-[10px] bg-background"
-                    />
-                </label>
-            </div>
-        {/if}
-
         <div>
             <label class="block text-xs font-medium text-foreground">
                 Alasan pengajuan
@@ -1025,7 +938,7 @@
             {/if}
         </div>
 
-        {#if type === 'SAKIT' || type === 'IZIN' || type === 'DINAS_LUAR'}
+        {#if type === 'SAKIT' || type === 'IZIN'}
             <div
                 class="rounded-2xl border p-3.5 {type === 'SAKIT'
                     ? hasAttachment
@@ -1049,9 +962,6 @@
                             <FileText class="size-4" strokeWidth={1.5} />
                             Surat Keterangan Dokter (wajib)
                         {/if}
-                    {:else if type === 'DINAS_LUAR'}
-                        <Paperclip class="size-4" strokeWidth={1.5} />
-                        Surat tugas (opsional)
                     {:else}
                         <Paperclip class="size-4" strokeWidth={1.5} />
                         Lampiran (opsional)

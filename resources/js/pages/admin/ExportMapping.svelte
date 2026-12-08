@@ -46,7 +46,6 @@
     });
 
     const booleanKeys = new Set([
-        'use_offsite_schedule_for_export',
         'export_offday_overtime_to_export',
     ]);
 
@@ -58,7 +57,6 @@
         timeoff_collective_unpaid: 'Cuti Bersama Tanpa Gaji (< 1 tahun)',
         timeoff_izin: 'Izin',
         timeoff_sakit: 'Sakit',
-        use_offsite_schedule_for_export: 'Pakai jam dinas luar untuk jadwal masuk/pulang',
         export_offday_overtime_to_export: 'Ekspor lembur hari libur ke kolom lembur',
     };
 
@@ -75,7 +73,7 @@
         },
         {
             title: 'Opsi laporan kehadiran',
-            subtitle: 'Atur pencatatan dinas luar dan lembur di hari libur pada laporan.',
+            subtitle: 'Atur pencatatan lembur di hari libur pada laporan.',
             items: mappings.filter((m) => booleanKeys.has(m.mapping_key)),
         },
     ]);

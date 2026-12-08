@@ -22,11 +22,6 @@
         review_locked?: boolean;
         visit_status?: 'IN_PROGRESS' | 'COMPLETED' | 'AUTO_CLOSED' | 'CANCELLED';
         default_out_time?: string | null;
-        dinas_info?: {
-            destination_location: string;
-            scheduled_start_time: string | null;
-            status: string;
-        } | null;
         is_collective_leave_date?: boolean;
         shared_device_peers?: { nik: string; name: string; time: string | null }[];
     };
@@ -60,7 +55,6 @@
         LATE_PERMISSION: 'Izin masuk siang',
         MISSED_CLOCK_OUT: 'Belum Clock-Out',
         MISSED_VISIT_OUT: 'Belum Visit Out',
-        OFFSITE_DUTY: 'Dinas luar',
         OFF_DAY_ATTENDANCE: 'Hadir di hari libur',
         UNVERIFIED_OUTLET: 'Toko baru belum diverifikasi',
         SHORT_DURATION: 'Kunjungan terlalu singkat',
@@ -383,16 +377,6 @@
                             </div>
                         {/if}
 
-                        {#if item.dinas_info}
-                            <div class="rounded-xl border border-primary/25 bg-background p-3 text-xs text-foreground">
-                                <p class="font-medium text-primary">Info Dinas Luar ({verificationLabel(item.dinas_info.status)})</p>
-                                <p class="mt-0.5 text-muted-foreground">Tujuan: {item.dinas_info.destination_location}</p>
-                                <p class="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                                    Jam mulai terjadwal: {item.dinas_info.scheduled_start_time ?? '-'}
-                                </p>
-                            </div>
-                        {/if}
-
                         {#if item.shared_device_peers && item.shared_device_peers.length > 0}
                             <div class="rounded-md border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-900 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-200">
                                 <p class="font-semibold">Akun lain di perangkat yang sama</p>
@@ -471,11 +455,9 @@
                             <span class="mr-auto text-xs text-red-700 dark:text-red-400">
                                 Dilarang menyetujui atau menolak absensi milik sendiri.
                             </span>
-                        {:else if item.review_locked}
+                        {:else if item.review_locked && item.kind === 'visit'}
                             <span class="mr-auto text-xs text-amber-700 dark:text-amber-400">
-                                {item.kind === 'visit'
-                                    ? 'Kunjungan masih berlangsung. Tunggu Visit Out sebelum diverifikasi.'
-                                    : 'Menunggu persetujuan Dinas Luar sebelum absensi ini dapat diverifikasi.'}
+                                Kunjungan masih berlangsung. Tunggu Visit Out sebelum diverifikasi.
                             </span>
                         {/if}
                         <Button

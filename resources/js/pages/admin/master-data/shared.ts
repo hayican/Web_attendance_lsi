@@ -13,7 +13,7 @@ export type UserItem = {
     nik: string;
     email: string;
     name: string;
-    role: 'EMPLOYEE_OFFICE' | 'EMPLOYEE_SALES' | 'HR_ADMIN';
+    role: 'EMPLOYEE' | 'HR_ADMIN';
     office_location_id: number;
     default_shift_pattern_id: number | null;
     join_date: string;

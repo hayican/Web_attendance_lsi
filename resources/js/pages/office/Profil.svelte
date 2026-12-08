@@ -194,12 +194,9 @@
 
     function roleLabel(role?: string | null): string {
         switch (role) {
-            case 'EMPLOYEE_OFFICE':
-                return 'Staf Kantor';
-            case 'EMPLOYEE_SALES':
-                return 'Tim Sales';
             case 'HR_ADMIN':
                 return 'HR Admin';
+            case 'EMPLOYEE':
             default:
                 return 'Karyawan';
         }

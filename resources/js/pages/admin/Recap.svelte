@@ -86,7 +86,6 @@
             return `${badgeBase} text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/60`;
         }
         if (
-            status === 'Dinas Luar' ||
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
@@ -241,8 +240,7 @@
                         class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
                     >
                         <option value="">Semua peran</option>
-                        <option value="EMPLOYEE_OFFICE">Staf Kantor</option>
-                        <option value="EMPLOYEE_SALES">Tim Sales</option>
+                        <option value="EMPLOYEE">Karyawan</option>
                         <option value="HR_ADMIN">HR Admin</option>
                     </select>
                 </label>
@@ -255,7 +253,6 @@
                         <option value="">Semua status</option>
                         <option value="Hadir">Hadir</option>
                         <option value="Terlambat">Terlambat</option>
-                        <option value="Dinas Luar">Dinas Luar</option>
                         <option value="Belum Absen">Belum Absen</option>
                         <option value="Alpa">Alpa</option>
                         <option value="Cuti">Cuti</option>
@@ -284,7 +281,6 @@
                         <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
                         <option value="UNVERIFIED_OUTLET">Toko baru belum diverifikasi</option>
                         <option value="SHORT_DURATION">Kunjungan terlalu singkat</option>
-                        <option value="OFFSITE_DUTY">Dinas luar</option>
                         <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
                     </select>
                 </label>
