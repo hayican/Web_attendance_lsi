@@ -360,7 +360,6 @@ class HrDashboardController extends Controller
         $visitCategoryNames = $this->activityCategoryNames($visitsByUser->flatten(1));
 
         $salesVisits = $users
-            ->where('role', UserRole::EMPLOYEE)
             ->flatMap(function (User $u) use ($visitsByUser, $visitCategoryNames): Collection {
                 $tz = $u->officeLocation->timezone;
 

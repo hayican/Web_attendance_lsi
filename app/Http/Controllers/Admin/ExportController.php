@@ -734,7 +734,7 @@ class ExportController extends Controller
                     '-', '-', '-', '', '', '-', '-', '-', '', '', '',
                 ];
 
-                if ($user->role === UserRole::EMPLOYEE && $visitsByUserDate->has($key)) {
+                if ($visitsByUserDate->has($key)) {
                     $dayVisits = $visitsByUserDate->get($key, Collection::empty());
 
                     if ($leaveLabel !== null) {

@@ -2516,3 +2516,25 @@ test('dashboard landing redirects HR by device type', function () {
 
     $this->actingAs($hr)->get('/admin/dashboard')->assertOk();
 });
+
+test('dashboard visit recap includes visits owned by HR admins', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $hrVisitor = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+
+    $visit = SalesVisit::query()->create([
+        'user_id' => $hrVisitor->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-12-01',
+        'visit_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_status' => VisitStatus::IN_PROGRESS,
+        'verification_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $res = $this->actingAs($hr)->get('/admin/dashboard?date=2026-12-01')->assertOk();
+    $visits = $res->original->getData()['page']['props']['salesVisits'];
+
+    expect(collect($visits)->firstWhere('id', $visit->id))->not->toBeNull();
+});
