@@ -3,12 +3,20 @@ export type ContractAlertStatus = 'EXPIRED' | 'EXPIRING_SOON' | null;
 export type EmployeeRole = 'EMPLOYEE' | 'HR_ADMIN';
 
 export type EmployeeOptions = {
-    employment_status: string[];
-    marital_status: string[];
-    religion: string[];
+    employment_status?: string[];
+    marital_status?: string[];
+    religion?: string[];
+    banks?: string[];
 };
 
 export type EmployeeLocationRef = {
+    id: number;
+    name: string;
+    default_shift_pattern_id?: number | null;
+    default_shift_pattern_name?: string | null;
+};
+
+export type EmployeeDivisionRef = {
     id: number;
     name: string;
 };
@@ -40,14 +48,15 @@ export type EmployeeProfileDetail = {
     contract_end_date: string | null;
     organization: string | null;
     job_position: string | null;
-    job_level: string | null;
+    division_id: number | null;
+    division_name: string | null;
     bank_account_number: string | null;
     bank_name: string | null;
     is_active: boolean;
     reference_photo_url: string | null;
 };
 
-export const DEFAULT_EMPLOYEE_OPTIONS: EmployeeOptions = {
+export const DEFAULT_EMPLOYEE_OPTIONS: Required<EmployeeOptions> = {
     employment_status: ['KONTRAK', 'TETAP'],
     marital_status: ['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'],
     religion: [
@@ -58,6 +67,7 @@ export const DEFAULT_EMPLOYEE_OPTIONS: EmployeeOptions = {
         'BUDDHA',
         'KHONGHUCU',
     ],
+    banks: [],
 };
 
 const MARITAL_LABELS: Record<string, string> = {

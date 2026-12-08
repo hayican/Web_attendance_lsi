@@ -20,6 +20,7 @@
         activeBadge,
         BADGE_BASE,
         readCsvFile,
+        type DivisionItem,
         type EligibleGantiHariOrigin,
         type LocationItem,
         type PatternItem,
@@ -34,6 +35,8 @@
         activeOffices,
         activeShifts,
         activePatterns,
+        divisions = [],
+        options = {},
         currentYear,
         currentUserId,
         currentUserNik,
@@ -47,6 +50,8 @@
         activeOffices: LocationItem[];
         activeShifts: ShiftItem[];
         activePatterns: PatternItem[];
+        divisions?: DivisionItem[];
+        options?: { banks?: string[] };
         currentYear: number;
         currentUserId: number;
         currentUserNik: string;
@@ -58,19 +63,14 @@
     } = $props();
 
     let userRoleFilter = $state('');
-    let userOrgFilter = $state('');
-
-    const userOrganizations = $derived(
-        users
-            .map((u) => u.organization?.trim() ?? '')
-            .filter((org, idx, arr) => org !== '' && arr.indexOf(org) === idx)
-            .sort(),
-    );
+    let userDivisionFilter = $state('');
 
     const filteredUsers = $derived(
         users.filter((u) => {
             if (userRoleFilter && u.role !== userRoleFilter) return false;
-            if (userOrgFilter && (u.organization?.trim() ?? '') !== userOrgFilter) return false;
+            if (userDivisionFilter && String(u.division_id ?? '') !== userDivisionFilter) {
+                return false;
+            }
             if (search.trim()) {
                 const q = search.trim().toLowerCase();
                 if (
@@ -257,12 +257,12 @@
                 <option value="HR_ADMIN">HR Admin</option>
             </select>
             <select
-                bind:value={userOrgFilter}
+                bind:value={userDivisionFilter}
                 class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
             >
-                <option value="">Semua Organisasi</option>
-                {#each userOrganizations as org (org)}
-                    <option value={org}>{org}</option>
+                <option value="">Semua Divisi</option>
+                {#each divisions as div (div.id)}
+                    <option value={String(div.id)}>{div.name}</option>
                 {/each}
             </select>
         </div>
@@ -296,7 +296,7 @@
                     <th class="px-2.5">NIK / Nama</th>
                     <th class="px-2.5">KTP &amp; Rekening</th>
                     <th class="px-2.5">Role</th>
-                    <th class="px-2.5">Organisasi</th>
+                    <th class="px-2.5">Divisi</th>
                     <th class="px-2.5">Kantor</th>
                     <th class="px-2.5">Pola Shift</th>
                     <th class="px-2.5">Tgl Masuk</th>
@@ -341,7 +341,7 @@
                             </p>
                         </td>
                         <td class="px-2.5 py-2 text-xs">{roleLabel(u.role)}</td>
-                        <td class="px-2.5 py-2 text-xs">{u.organization ?? '-'}</td>
+                        <td class="px-2.5 py-2 text-xs">{u.division_name ?? u.organization ?? '-'}</td>
                         <td class="px-2.5 py-2 text-xs">{u.office_location?.name ?? '-'}</td>
                         <td class="px-2.5 py-2 text-xs">{u.default_shift_pattern?.name ?? 'Fleksibel'}</td>
                         <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{u.join_date.slice(0, 10)}</td>
@@ -451,7 +451,8 @@
 <EmployeeWizardModal
     bind:open={createWizardOpen}
     offices={activeOffices}
-    patterns={activePatterns}
+    {divisions}
+    {options}
 />
 
 <EmployeeEditModal
@@ -459,6 +460,8 @@
     {currentUserId}
     offices={activeOffices}
     patterns={activePatterns}
+    {divisions}
+    {options}
 />
 
 {#if resetTarget}

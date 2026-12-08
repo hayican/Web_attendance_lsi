@@ -16,6 +16,7 @@
     import AppHead from '@/components/AppHead.svelte';
     import { readXsrfToken } from '@/lib/gpsClient';
     import CategoriesTab from './master-data/CategoriesTab.svelte';
+    import DivisionsTab from './master-data/DivisionsTab.svelte';
     import HolidaysTab from './master-data/HolidaysTab.svelte';
     import OfficesTab from './master-data/OfficesTab.svelte';
     import OutletsTab from './master-data/OutletsTab.svelte';
@@ -34,6 +35,8 @@
         activeHrCount,
         users,
         locations,
+        divisions = [],
+        options = {},
         shifts,
         patterns,
         holidays,
@@ -177,6 +180,7 @@
                 label: `Outlet & NOO (${outlets.length})${pendingNooCount ? `, ${pendingNooCount} NOO` : ''}`,
             },
             { key: 'categories', label: `Kategori Aktivitas (${categories.length})` },
+            { key: 'divisions', label: `Divisi (${divisions.length})` },
             { key: 'holidays', label: `Hari Libur (${holidays.length})` },
         ] as tab (tab.key)}
             <button
@@ -201,6 +205,8 @@
             {activeOffices}
             {activeShifts}
             {activePatterns}
+            {divisions}
+            {options}
             {currentYear}
             {currentUserId}
             {currentUserNik}
@@ -213,9 +219,11 @@
     {:else if activeTab === 'shifts'}
         <ShiftsTab {shifts} {patterns} {activeShifts} {busy} {sendJson} />
     {:else if activeTab === 'offices'}
-        <OfficesTab {offices} {busy} {sendJson} />
+        <OfficesTab {offices} {activePatterns} {busy} {sendJson} />
     {:else if activeTab === 'outlets'}
         <OutletsTab {outlets} {busy} {sendJson} bind:search={outletSearch} />
+    {:else if activeTab === 'divisions'}
+        <DivisionsTab {divisions} {busy} {sendJson} />
     {:else if activeTab === 'categories'}
         <CategoriesTab {categories} {busy} {sendJson} />
     {:else if activeTab === 'holidays'}

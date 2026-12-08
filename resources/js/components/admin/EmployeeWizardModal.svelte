@@ -19,25 +19,34 @@
         generateStrongPassword,
         maritalStatusLabel,
         religionLabel,
+        type EmployeeDivisionRef,
         type EmployeeLocationRef,
         type EmployeeOptions,
-        type EmployeePatternRef,
         type EmployeeRole,
     } from './employeeProfileHelpers';
 
     let {
         open = $bindable(false),
         offices,
-        patterns,
-        options = DEFAULT_EMPLOYEE_OPTIONS,
+        divisions = [],
+        options,
         onCreated,
     }: {
         open: boolean;
         offices: EmployeeLocationRef[];
-        patterns: EmployeePatternRef[];
+        divisions?: EmployeeDivisionRef[];
         options?: EmployeeOptions;
         onCreated?: () => void;
     } = $props();
+
+    const resolvedOptions = $derived({
+        employment_status:
+            options?.employment_status ?? DEFAULT_EMPLOYEE_OPTIONS.employment_status,
+        marital_status:
+            options?.marital_status ?? DEFAULT_EMPLOYEE_OPTIONS.marital_status,
+        religion: options?.religion ?? DEFAULT_EMPLOYEE_OPTIONS.religion,
+        banks: options?.banks ?? DEFAULT_EMPLOYEE_OPTIONS.banks,
+    });
 
     let step = $state<1 | 2 | 3>(1);
     let busy = $state(false);
@@ -62,15 +71,17 @@
     let nik = $state('');
     let role = $state<EmployeeRole>('EMPLOYEE');
     let officeLocationId = $state<number>(0);
-    let defaultShiftPatternId = $state<number | ''>('');
     let joinDate = $state('');
     let employmentStatus = $state('KONTRAK');
     let contractEndDate = $state('');
     let bankName = $state('');
     let bankAccountNumber = $state('');
-    let organization = $state('');
+    let divisionId = $state<number | ''>('');
     let jobPosition = $state('');
-    let jobLevel = $state('');
+
+    const selectedOffice = $derived(
+        offices.find((o) => o.id === officeLocationId) ?? null,
+    );
 
     // Step 3: Password
     let password = $state('');
@@ -90,8 +101,8 @@
         phone = '';
         nikKtp = '';
         birthDate = '';
-        maritalStatus = options.marital_status[0] ?? 'BELUM_MENIKAH';
-        religion = options.religion[0] ?? 'ISLAM';
+        maritalStatus = resolvedOptions.marital_status[0] ?? 'BELUM_MENIKAH';
+        religion = resolvedOptions.religion[0] ?? 'ISLAM';
         ktpAddress = '';
         currentAddress = '';
         sameAsKtp = false;
@@ -100,15 +111,13 @@
         nik = '';
         role = 'EMPLOYEE';
         officeLocationId = offices[0]?.id ?? 0;
-        defaultShiftPatternId = patterns[0]?.id ?? '';
         joinDate = new Date().toISOString().slice(0, 10);
-        employmentStatus = options.employment_status[0] ?? 'KONTRAK';
+        employmentStatus = resolvedOptions.employment_status[0] ?? 'KONTRAK';
         contractEndDate = '';
         bankName = '';
         bankAccountNumber = '';
-        organization = '';
+        divisionId = '';
         jobPosition = '';
-        jobLevel = '';
 
         password = '';
         passwordConfirmation = '';
@@ -129,6 +138,12 @@
     $effect(() => {
         if (sameAsKtp) {
             currentAddress = ktpAddress;
+        }
+    });
+
+    $effect(() => {
+        if (employmentStatus !== 'KONTRAK' && contractEndDate !== '') {
+            contractEndDate = '';
         }
     });
 
@@ -153,7 +168,6 @@
     function validateStep2(): string | null {
         if (!nik.trim()) return 'ID Karyawan (NIK) wajib diisi.';
         if (!officeLocationId) return 'Kantor cabang (homebase) wajib dipilih.';
-        if (!defaultShiftPatternId) return 'Pola shift default wajib dipilih.';
         if (!joinDate) return 'Tanggal bergabung wajib diisi.';
         if (!employmentStatus) return 'Status kerja wajib dipilih.';
         if (employmentStatus === 'KONTRAK') {
@@ -250,7 +264,6 @@
             fd.append('password_confirmation', passwordConfirmation);
             fd.append('role', role);
             fd.append('office_location_id', String(officeLocationId));
-            fd.append('default_shift_pattern_id', String(defaultShiftPatternId));
             fd.append('join_date', joinDate);
             fd.append('employment_status', employmentStatus);
             if (employmentStatus === 'KONTRAK' && contractEndDate) {
@@ -258,9 +271,8 @@
             }
             fd.append('bank_account_number', bankAccountNumber.trim());
             if (bankName.trim()) fd.append('bank_name', bankName.trim());
-            if (organization.trim()) fd.append('organization', organization.trim());
+            if (divisionId !== '') fd.append('division_id', String(divisionId));
             if (jobPosition.trim()) fd.append('job_position', jobPosition.trim());
-            if (jobLevel.trim()) fd.append('job_level', jobLevel.trim());
             if (photoFile) fd.append('reference_photo', photoFile);
 
             const res = await fetch('/admin/users', {
@@ -402,7 +414,7 @@
                             bind:value={maritalStatus}
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
-                            {#each options.marital_status as opt (opt)}
+                            {#each resolvedOptions.marital_status as opt (opt)}
                                 <option value={opt}>{maritalStatusLabel(opt)}</option>
                             {/each}
                         </select>
@@ -413,7 +425,7 @@
                             bind:value={religion}
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
-                            {#each options.religion as opt (opt)}
+                            {#each resolvedOptions.religion as opt (opt)}
                                 <option value={opt}>{religionLabel(opt)}</option>
                             {/each}
                         </select>
@@ -479,7 +491,7 @@
                             <option value="HR_ADMIN">HR Admin</option>
                         </select>
                     </label>
-                    <label class="block">
+                    <label class="block md:col-span-2">
                         <span class="mb-1 block font-medium">Kantor Cabang (Homebase) *</span>
                         <select
                             bind:value={officeLocationId}
@@ -489,54 +501,59 @@
                                 <option value={o.id}>{o.name}</option>
                             {/each}
                         </select>
+                        <p class="mt-1 text-[11px] text-muted-foreground">
+                            {#if selectedOffice?.default_shift_pattern_name}
+                                Pola shift otomatis mengikuti kantor cabang terpilih ({selectedOffice.default_shift_pattern_name}).
+                            {:else}
+                                Pola shift otomatis mengikuti kantor cabang yang dipilih.
+                            {/if}
+                        </p>
                     </label>
-                    <label class="block">
-                        <span class="mb-1 block font-medium">Pola Shift Default *</span>
-                        <select
-                            bind:value={defaultShiftPatternId}
-                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                        >
-                            <option value="">-- Pilih Pola --</option>
-                            {#each patterns as p (p.id)}
-                                <option value={p.id}>{p.name}</option>
-                            {/each}
-                        </select>
-                    </label>
-                    <label class="block">
-                        <span class="mb-1 block font-medium">Tanggal Masuk (Join Date) *</span>
-                        <Input bind:value={joinDate} type="date" class="h-9 text-xs" />
-                    </label>
-                    <label class="block">
+                    <label class="block md:col-span-2">
                         <span class="mb-1 block font-medium">Status Kerja *</span>
                         <select
                             bind:value={employmentStatus}
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
-                            {#each options.employment_status as opt (opt)}
+                            {#each resolvedOptions.employment_status as opt (opt)}
                                 <option value={opt}>{employmentStatusLabel(opt)}</option>
                             {/each}
                         </select>
                     </label>
-                    {#if employmentStatus === 'KONTRAK'}
-                        <label class="block md:col-span-2">
-                            <span class="mb-1 block font-medium">
-                                Tanggal Berakhir Kontrak *
-                            </span>
-                            <Input
-                                bind:value={contractEndDate}
-                                type="date"
-                                min={joinDate || undefined}
-                                class="h-9 text-xs"
-                            />
+                    <div class="grid gap-3 md:col-span-2 md:grid-cols-2">
+                        <label
+                            class={employmentStatus === 'KONTRAK'
+                                ? 'block'
+                                : 'block md:col-span-2'}
+                        >
+                            <span class="mb-1 block font-medium">Tanggal Masuk (Join Date) *</span>
+                            <Input bind:value={joinDate} type="date" class="h-9 text-xs" />
                         </label>
-                    {/if}
+                        {#if employmentStatus === 'KONTRAK'}
+                            <label class="block">
+                                <span class="mb-1 block font-medium">
+                                    Tanggal Berakhir Kontrak *
+                                </span>
+                                <Input
+                                    bind:value={contractEndDate}
+                                    type="date"
+                                    min={joinDate || undefined}
+                                    class="h-9 text-xs"
+                                />
+                            </label>
+                        {/if}
+                    </div>
                     <label class="block">
                         <span class="mb-1 block font-medium">Nama Bank</span>
-                        <Input
+                        <select
                             bind:value={bankName}
-                            placeholder="Contoh: BCA / Mandiri"
-                            class="h-9 text-xs"
-                        />
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            <option value="">-- Pilih Bank (Opsional) --</option>
+                            {#each resolvedOptions.banks as bank (bank)}
+                                <option value={bank}>{bank}</option>
+                            {/each}
+                        </select>
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Nomor Rekening Bank *</span>
@@ -548,16 +565,20 @@
                         />
                     </label>
                     <label class="block">
-                        <span class="mb-1 block font-medium">Organisasi / Divisi</span>
-                        <Input bind:value={organization} class="h-9 text-xs" />
+                        <span class="mb-1 block font-medium">Divisi</span>
+                        <select
+                            bind:value={divisionId}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            <option value="">-- Pilih Divisi (Opsional) --</option>
+                            {#each divisions as div (div.id)}
+                                <option value={div.id}>{div.name}</option>
+                            {/each}
+                        </select>
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Jabatan</span>
                         <Input bind:value={jobPosition} class="h-9 text-xs" />
-                    </label>
-                    <label class="block md:col-span-2">
-                        <span class="mb-1 block font-medium">Job Level</span>
-                        <Input bind:value={jobLevel} class="h-9 text-xs" />
                     </label>
                 </div>
             {:else}

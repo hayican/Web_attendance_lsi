@@ -26,7 +26,8 @@ export type UserItem = {
     is_active: boolean;
     organization?: string | null;
     job_position?: string | null;
-    job_level?: string | null;
+    division_id?: number | null;
+    division_name?: string | null;
     employment_status?: string | null;
     reference_photo_signed_url?: string | null;
     office_location?: { id: number; name: string; timezone?: string } | null;
@@ -45,8 +46,16 @@ export type LocationItem = {
     radius_m: number;
     timezone: string;
     work_days: number[];
+    default_shift_pattern_id?: number | null;
+    default_shift_pattern_name?: string | null;
     status: 'ACTIVE' | 'PENDING_VERIFICATION' | 'INACTIVE';
     reject_reason?: string | null;
+};
+
+export type DivisionItem = {
+    id: number;
+    name: string;
+    is_active?: boolean;
 };
 
 export type ShiftItem = {
@@ -110,6 +119,10 @@ export type MasterDataProps = {
     activeHrCount: number;
     users: UserItem[];
     locations: LocationItem[];
+    divisions?: DivisionItem[];
+    options?: {
+        banks?: string[];
+    };
     shifts: ShiftItem[];
     patterns: PatternItem[];
     holidays: HolidayItem[];
@@ -123,6 +136,7 @@ export type TabKey =
     | 'shifts'
     | 'offices'
     | 'outlets'
+    | 'divisions'
     | 'categories'
     | 'holidays';
 
@@ -131,6 +145,7 @@ export const VALID_TABS: readonly TabKey[] = [
     'shifts',
     'offices',
     'outlets',
+    'divisions',
     'categories',
     'holidays',
 ];

@@ -75,7 +75,8 @@
         bank_name?: string | null;
         organization?: string | null;
         job_position?: string | null;
-        job_level?: string | null;
+        division_id?: number | null;
+        division_name?: string | null;
     };
 
     type ProfileUser = {
@@ -398,16 +399,15 @@
                 </div>
             {/if}
             <div>
-                <dt class="text-muted-foreground">Organisasi / Divisi</dt>
+                <dt class="text-muted-foreground">Divisi</dt>
                 <dd class="mt-0.5 font-medium text-foreground">
-                    {profile?.organization ?? '—'}
+                    {profile?.division_name ?? profile?.organization ?? '—'}
                 </dd>
             </div>
             <div>
-                <dt class="text-muted-foreground">Jabatan &amp; Level</dt>
+                <dt class="text-muted-foreground">Jabatan</dt>
                 <dd class="mt-0.5 font-medium text-foreground">
                     {profile?.job_position ?? '—'}
-                    {profile?.job_level ? ` (${profile.job_level})` : ''}
                 </dd>
             </div>
             <div>

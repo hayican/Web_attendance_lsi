@@ -3,12 +3,19 @@
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { requestFreshGps } from '@/lib/gpsClient';
-    import { DAY_LABELS, type LocationItem, type SendJsonFn } from './shared';
+    import {
+        DAY_LABELS,
+        type LocationItem,
+        type PatternItem,
+        type SendJsonFn,
+    } from './shared';
 
     let {
+        patterns = [],
         busy,
         sendJson,
     }: {
+        patterns?: PatternItem[];
         busy: boolean;
         sendJson: SendJsonFn;
     } = $props();
@@ -25,6 +32,7 @@
     let lRadius = $state(100);
     let lTimezone = $state('Asia/Jakarta');
     let lWorkDays = $state<number[]>([1, 2, 3, 4, 5]);
+    let lDefaultShiftPatternId = $state<number | ''>('');
     let locGpsBusy = $state(false);
 
     export function open(type: 'OFFICE' | 'OUTLET', loc: LocationItem | null) {
@@ -38,6 +46,10 @@
         lRadius = loc?.radius_m ?? 100;
         lTimezone = loc?.timezone ?? 'Asia/Jakarta';
         lWorkDays = loc?.work_days ? [...loc.work_days] : [1, 2, 3, 4, 5, 6];
+        lDefaultShiftPatternId =
+            (loc?.type ?? type) === 'OFFICE'
+                ? (loc?.default_shift_pattern_id ?? '')
+                : '';
         modalError = null;
         locModalOpen = true;
     }
@@ -78,6 +90,10 @@
             radius_m: Number(lRadius),
             timezone: lTimezone,
             work_days: lWorkDays.length ? lWorkDays : [1, 2, 3, 4, 5],
+            default_shift_pattern_id:
+                lType === 'OFFICE' && lDefaultShiftPatternId !== ''
+                    ? Number(lDefaultShiftPatternId)
+                    : null,
         };
         const onErr = (msg: string) => {
             modalError = msg;
@@ -153,6 +169,20 @@
                         <option value="Asia/Makassar">WITA</option>
                     </select>
                 </label>
+                {#if lType === 'OFFICE'}
+                    <label class="block md:col-span-2">
+                        <span class="mb-1 block font-medium">Pola Shift Default Cabang (Opsional)</span>
+                        <select
+                            bind:value={lDefaultShiftPatternId}
+                            class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                        >
+                            <option value="">-- Ikuti Default Sistem / Tidak Diatur --</option>
+                            {#each patterns as p (p.id)}
+                                <option value={p.id}>{p.name}</option>
+                            {/each}
+                        </select>
+                    </label>
+                {/if}
                 <div class="md:col-span-2">
                     <p class="mb-1 font-medium">Hari Kerja Cabang</p>
                     <div class="flex flex-wrap gap-2">

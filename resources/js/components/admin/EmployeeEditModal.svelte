@@ -13,6 +13,7 @@
         fetchEmployeeDetail,
         maritalStatusLabel,
         religionLabel,
+        type EmployeeDivisionRef,
         type EmployeeLocationRef,
         type EmployeeOptions,
         type EmployeePatternRef,
@@ -24,16 +25,27 @@
         currentUserId,
         offices,
         patterns,
-        options = DEFAULT_EMPLOYEE_OPTIONS,
+        divisions = [],
+        options,
         onUpdated,
     }: {
         userId: number | null;
         currentUserId: number;
         offices: EmployeeLocationRef[];
         patterns: EmployeePatternRef[];
+        divisions?: EmployeeDivisionRef[];
         options?: EmployeeOptions;
         onUpdated?: () => void;
     } = $props();
+
+    const resolvedOptions = $derived({
+        employment_status:
+            options?.employment_status ?? DEFAULT_EMPLOYEE_OPTIONS.employment_status,
+        marital_status:
+            options?.marital_status ?? DEFAULT_EMPLOYEE_OPTIONS.marital_status,
+        religion: options?.religion ?? DEFAULT_EMPLOYEE_OPTIONS.religion,
+        banks: options?.banks ?? DEFAULT_EMPLOYEE_OPTIONS.banks,
+    });
 
     let loading = $state(false);
     let busy = $state(false);
@@ -61,17 +73,37 @@
     let contractEndDate = $state('');
     let bankName = $state('');
     let bankAccountNumber = $state('');
-    let organization = $state('');
+    let divisionId = $state<number | ''>('');
+    let loadedDivisionName = $state<string | null>(null);
     let jobPosition = $state('');
-    let jobLevel = $state('');
     let isActive = $state(true);
     let photoFile = $state<File | null>(null);
+
+    const bankOptions = $derived(
+        bankName && !resolvedOptions.banks.includes(bankName)
+            ? [...resolvedOptions.banks, bankName]
+            : resolvedOptions.banks,
+    );
+
+    const divisionOptions = $derived(
+        divisionId !== '' &&
+            loadedDivisionName &&
+            !divisions.some((d) => d.id === Number(divisionId))
+            ? [...divisions, { id: Number(divisionId), name: loadedDivisionName }]
+            : divisions,
+    );
 
     const isSelfEdit = $derived(userId !== null && userId === currentUserId);
 
     $effect(() => {
         if (sameAsKtp) {
             currentAddress = ktpAddress;
+        }
+    });
+
+    $effect(() => {
+        if (employmentStatus !== 'KONTRAK' && contractEndDate !== '') {
+            contractEndDate = '';
         }
     });
 
@@ -129,9 +161,9 @@
                     : '';
                 bankName = detail.bank_name ?? '';
                 bankAccountNumber = detail.bank_account_number ?? '';
-                organization = detail.organization ?? '';
+                divisionId = detail.division_id ?? '';
+                loadedDivisionName = detail.division_name ?? null;
                 jobPosition = detail.job_position ?? '';
-                jobLevel = detail.job_level ?? '';
                 isActive = detail.is_active;
             } catch (err) {
                 if ((err as { name?: string })?.name === 'AbortError') return;
@@ -196,9 +228,8 @@
             );
             fd.append('bank_name', bankName.trim());
             fd.append('bank_account_number', bankAccountNumber.trim());
-            fd.append('organization', organization.trim());
+            fd.append('division_id', divisionId !== '' ? String(divisionId) : '');
             fd.append('job_position', jobPosition.trim());
-            fd.append('job_level', jobLevel.trim());
 
             if (!isSelfEdit) {
                 fd.append('role', role);
@@ -330,7 +361,7 @@
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
                             <option value="">-- Pilih --</option>
-                            {#each options.marital_status as opt (opt)}
+                            {#each resolvedOptions.marital_status as opt (opt)}
                                 <option value={opt}>{maritalStatusLabel(opt)}</option>
                             {/each}
                         </select>
@@ -342,7 +373,7 @@
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
                             <option value="">-- Pilih --</option>
-                            {#each options.religion as opt (opt)}
+                            {#each resolvedOptions.religion as opt (opt)}
                                 <option value={opt}>{religionLabel(opt)}</option>
                             {/each}
                         </select>
@@ -408,42 +439,56 @@
                             {/each}
                         </select>
                     </label>
-                    <label class="block">
-                        <span class="mb-1 block font-medium">Tanggal Masuk (Join Date)</span>
-                        <Input
-                            bind:value={joinDate}
-                            type="date"
-                            disabled={isSelfEdit}
-                            class="h-9 text-xs"
-                        />
-                    </label>
-                    <label class="block">
+                    <label class="block md:col-span-2">
                         <span class="mb-1 block font-medium">Status Kerja</span>
                         <select
                             bind:value={employmentStatus}
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
-                            {#each options.employment_status as opt (opt)}
+                            {#each resolvedOptions.employment_status as opt (opt)}
                                 <option value={opt}>{employmentStatusLabel(opt)}</option>
                             {/each}
                         </select>
                     </label>
-                    {#if employmentStatus === 'KONTRAK'}
-                        <label class="block md:col-span-2">
-                            <span class="mb-1 block font-medium">
-                                Tanggal Berakhir Kontrak *
-                            </span>
+                    <div class="grid gap-3 md:col-span-2 md:grid-cols-2">
+                        <label
+                            class={employmentStatus === 'KONTRAK'
+                                ? 'block'
+                                : 'block md:col-span-2'}
+                        >
+                            <span class="mb-1 block font-medium">Tanggal Masuk (Join Date)</span>
                             <Input
-                                bind:value={contractEndDate}
+                                bind:value={joinDate}
                                 type="date"
-                                min={joinDate || undefined}
+                                disabled={isSelfEdit}
                                 class="h-9 text-xs"
                             />
                         </label>
-                    {/if}
+                        {#if employmentStatus === 'KONTRAK'}
+                            <label class="block">
+                                <span class="mb-1 block font-medium">
+                                    Tanggal Berakhir Kontrak *
+                                </span>
+                                <Input
+                                    bind:value={contractEndDate}
+                                    type="date"
+                                    min={joinDate || undefined}
+                                    class="h-9 text-xs"
+                                />
+                            </label>
+                        {/if}
+                    </div>
                     <label class="block">
                         <span class="mb-1 block font-medium">Nama Bank</span>
-                        <Input bind:value={bankName} class="h-9 text-xs" />
+                        <select
+                            bind:value={bankName}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            <option value="">-- Pilih Bank (Opsional) --</option>
+                            {#each bankOptions as bank (bank)}
+                                <option value={bank}>{bank}</option>
+                            {/each}
+                        </select>
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Nomor Rekening Bank</span>
@@ -454,16 +499,20 @@
                         />
                     </label>
                     <label class="block">
-                        <span class="mb-1 block font-medium">Organisasi / Divisi</span>
-                        <Input bind:value={organization} class="h-9 text-xs" />
+                        <span class="mb-1 block font-medium">Divisi</span>
+                        <select
+                            bind:value={divisionId}
+                            class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                        >
+                            <option value="">-- Pilih Divisi (Opsional) --</option>
+                            {#each divisionOptions as div (div.id)}
+                                <option value={div.id}>{div.name}</option>
+                            {/each}
+                        </select>
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Jabatan</span>
                         <Input bind:value={jobPosition} class="h-9 text-xs" />
-                    </label>
-                    <label class="block md:col-span-2">
-                        <span class="mb-1 block font-medium">Job Level</span>
-                        <Input bind:value={jobLevel} class="h-9 text-xs" />
                     </label>
                     <label class="block md:col-span-2">
                         <span class="mb-1 block font-medium">

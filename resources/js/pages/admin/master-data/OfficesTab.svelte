@@ -7,15 +7,18 @@
         locStatusBadge,
         locStatusLabel,
         type LocationItem,
+        type PatternItem,
         type SendJsonFn,
     } from './shared';
 
     let {
         offices,
+        activePatterns,
         busy,
         sendJson,
     }: {
         offices: LocationItem[];
+        activePatterns: PatternItem[];
         busy: boolean;
         sendJson: SendJsonFn;
     } = $props();
@@ -42,6 +45,7 @@
                     <th class="px-2.5">Nama &amp; Alamat</th>
                     <th class="px-2.5">Koordinat / Radius</th>
                     <th class="px-2.5">Timezone</th>
+                    <th class="px-2.5">Pola Shift Default</th>
                     <th class="px-2.5">Hari Kerja</th>
                     <th class="px-2.5">Status</th>
                     <th class="px-2.5">Aksi</th>
@@ -59,6 +63,9 @@
                             {loc.latitude}, {loc.longitude} (radius {loc.radius_m} m)
                         </td>
                         <td class="px-2.5 py-2 font-mono text-xs">{timezoneLabel(loc.timezone)}</td>
+                        <td class="px-2.5 py-2 text-xs">
+                            {loc.default_shift_pattern_name ?? '—'}
+                        </td>
                         <td class="px-2.5 py-2 font-mono text-xs tabular-nums">{loc.work_days?.join(',')}</td>
                         <td class="px-2.5 py-2">
                             <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
@@ -99,4 +106,4 @@
     </div>
 </section>
 
-<LocationModal bind:this={locModal} {busy} {sendJson} />
+<LocationModal bind:this={locModal} patterns={activePatterns} {busy} {sendJson} />

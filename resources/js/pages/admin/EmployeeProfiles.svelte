@@ -29,6 +29,7 @@
         religionLabel,
         roleDisplayLabel,
         type ContractAlertStatus,
+        type EmployeeDivisionRef,
         type EmployeeLocationRef,
         type EmployeeOptions,
         type EmployeePatternRef,
@@ -52,6 +53,8 @@
         office_location_name: string | null;
         default_shift_pattern_id: number | null;
         default_shift_pattern_name: string | null;
+        division_id: number | null;
+        division_name: string | null;
         employment_status: string | null;
         is_active: boolean;
         join_date: string;
@@ -62,6 +65,7 @@
     type DirectoryFilters = {
         office_location_id?: number | string | null;
         employment_status?: string | null;
+        division_id?: number | string | null;
         is_active?: boolean | string | number | null;
         search?: string | null;
     };
@@ -70,12 +74,14 @@
         users,
         offices,
         shiftPatterns,
+        divisions = [],
         filters,
         options,
     }: {
         users: DirectoryUser[];
         offices: EmployeeLocationRef[];
         shiftPatterns: EmployeePatternRef[];
+        divisions?: EmployeeDivisionRef[];
         filters: DirectoryFilters;
         options: EmployeeOptions;
     } = $props();
@@ -84,6 +90,7 @@
 
     let filterOffice = $state('');
     let filterEmployment = $state('');
+    let filterDivision = $state('');
     let filterActive = $state('');
     let searchQuery = $state('');
 
@@ -92,6 +99,7 @@
             ? String(filters.office_location_id)
             : '';
         const nextEmployment = filters.employment_status ?? '';
+        const nextDivision = filters.division_id ? String(filters.division_id) : '';
         const nextActive =
             filters.is_active === undefined ||
             filters.is_active === null ||
@@ -107,6 +115,7 @@
         untrack(() => {
             filterOffice = nextOffice;
             filterEmployment = nextEmployment;
+            filterDivision = nextDivision;
             filterActive = nextActive;
             searchQuery = nextSearch;
         });
@@ -136,6 +145,7 @@
         const params: Record<string, string> = {};
         if (filterOffice) params.office_location_id = filterOffice;
         if (filterEmployment) params.employment_status = filterEmployment;
+        if (filterDivision) params.division_id = filterDivision;
         if (filterActive !== '') params.is_active = filterActive;
         if (searchQuery.trim()) params.search = searchQuery.trim();
 
@@ -149,6 +159,7 @@
     function resetFilters() {
         filterOffice = '';
         filterEmployment = '';
+        filterDivision = '';
         filterActive = '';
         searchQuery = '';
         router.get(
@@ -304,8 +315,22 @@
                 class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
             >
                 <option value="">Semua status kerja</option>
-                {#each options.employment_status as opt (opt)}
+                {#each options.employment_status ?? [] as opt (opt)}
                     <option value={opt}>{employmentStatusLabel(opt)}</option>
+                {/each}
+            </select>
+        </label>
+
+        <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+            <span>Divisi</span>
+            <select
+                bind:value={filterDivision}
+                onchange={applyFilters}
+                class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua divisi</option>
+                {#each divisions as div (div.id)}
+                    <option value={String(div.id)}>{div.name}</option>
                 {/each}
             </select>
         </label>
@@ -331,7 +356,7 @@
             >
                 Terapkan
             </Button>
-            {#if filterOffice || filterEmployment || filterActive !== '' || searchQuery}
+            {#if filterOffice || filterEmployment || filterDivision || filterActive !== '' || searchQuery}
                 <Button
                     type="button"
                     size="sm"
@@ -362,6 +387,7 @@
                 <thead>
                     <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
                         <th class="px-3 font-medium">NIK / Nama</th>
+                        <th class="px-3 font-medium">Divisi</th>
                         <th class="px-3 font-medium">Cabang &amp; Shift</th>
                         <th class="px-3 font-medium">NIK KTP</th>
                         <th class="px-3 font-medium">Rekening Bank</th>
@@ -387,6 +413,9 @@
                                 <p class="text-[11px] text-muted-foreground">
                                     {u.email}{u.phone ? ` · ${u.phone}` : ''}
                                 </p>
+                            </td>
+                            <td class="px-3 py-2.5 text-xs text-foreground">
+                                {u.division_name ?? '—'}
                             </td>
                             <td class="px-3 py-2.5 text-xs">
                                 <p class="font-medium text-foreground">
@@ -598,14 +627,15 @@
                                 <dd class="mt-0.5 font-medium">{detailUser.is_active ? 'Aktif' : 'Nonaktif'}</dd>
                             </div>
                             <div>
-                                <dt class="text-muted-foreground">Organisasi / Divisi</dt>
-                                <dd class="mt-0.5 font-medium">{detailUser.organization ?? '—'}</dd>
+                                <dt class="text-muted-foreground">Divisi</dt>
+                                <dd class="mt-0.5 font-medium">
+                                    {detailUser.division_name ?? detailUser.organization ?? '—'}
+                                </dd>
                             </div>
                             <div>
-                                <dt class="text-muted-foreground">Jabatan &amp; Level</dt>
+                                <dt class="text-muted-foreground">Jabatan</dt>
                                 <dd class="mt-0.5 font-medium">
                                     {detailUser.job_position ?? '—'}
-                                    {detailUser.job_level ? ` (${detailUser.job_level})` : ''}
                                 </dd>
                             </div>
                             <div>
@@ -648,7 +678,7 @@
 <EmployeeWizardModal
     bind:open={wizardOpen}
     {offices}
-    patterns={shiftPatterns}
+    {divisions}
     {options}
 />
 
@@ -657,5 +687,6 @@
     {currentUserId}
     {offices}
     patterns={shiftPatterns}
+    {divisions}
     {options}
 />
