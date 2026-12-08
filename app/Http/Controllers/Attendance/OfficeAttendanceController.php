@@ -483,7 +483,6 @@ class OfficeAttendanceController extends Controller
                     $flags[] = 'OFF_DAY_ATTENDANCE';
                 }
                 if ($dinasLuar !== null) {
-                    $flags[] = 'OFFSITE_DUTY';
                 }
                 if ($isLatePermission) {
                     $flags[] = 'LATE_PERMISSION';
@@ -665,7 +664,6 @@ class OfficeAttendanceController extends Controller
             $flags[] = 'OFF_DAY_ATTENDANCE';
         }
         if ($dinasLuar !== null) {
-            $flags[] = 'OFFSITE_DUTY';
         }
 
         if ((! $isDayOff || $dinasLuar !== null) && $effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {

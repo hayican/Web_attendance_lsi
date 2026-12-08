@@ -15,7 +15,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ExportMapping extends Model
 {
     public const array BOOLEAN_KEYS = [
-        'use_offsite_schedule_for_export',
         'export_offday_overtime_to_export',
     ];
 
@@ -30,7 +29,6 @@ class ExportMapping extends Model
         ['mapping_key' => 'timeoff_collective_unpaid', 'mapping_value' => 'CBU', 'description' => 'Time Off Code Cuti Bersama Unpaid (< 1 tahun)'],
         ['mapping_key' => 'timeoff_izin', 'mapping_value' => 'IZ', 'description' => 'Time Off Code Izin'],
         ['mapping_key' => 'timeoff_sakit', 'mapping_value' => 'SK', 'description' => 'Time Off Code Sakit'],
-        ['mapping_key' => 'use_offsite_schedule_for_export', 'mapping_value' => 'true', 'description' => 'Isi Schedule In/Out File 1 memakai jam dinas saat DINAS_LUAR'],
         ['mapping_key' => 'export_offday_overtime_to_export', 'mapping_value' => 'false', 'description' => 'Ekspor lembur hari OFF/libur disetujui HR ke Overtime Check In/Out File 1'],
     ];
 

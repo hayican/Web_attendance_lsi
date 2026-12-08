@@ -386,7 +386,7 @@ class LeaveBalanceService
                         ->sum('day_value');
 
                     $updates = ['total_days' => $newTotal];
-                    if ($newTotal <= 0.0 && $leaveRequest->type !== LeaveType::DINAS_LUAR) {
+                    if ($newTotal <= 0.0) {
                         $updates['status'] = LeaveStatus::CANCELLED;
                         $leaveRequest->days()
                             ->whereIn('status', [LeaveDayStatus::PENDING, LeaveDayStatus::APPROVED])

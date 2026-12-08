@@ -105,7 +105,6 @@ class LeaveController extends Controller
             ],
             'requests' => $requests,
             'todayDate' => $todayLocal->toDateString(),
-            'canSubmitDinasLuar' => true,
             'calendar' => $calendar,
             'cutiDaysByMonth' => $cutiDaysByMonth,
         ]);
@@ -143,27 +142,6 @@ class LeaveController extends Controller
             throw ValidationException::withMessages([
                 'end_date' => ['Rentang tanggal pengajuan maksimal 90 hari.'],
             ]);
-        }
-
-        if ($type === LeaveType::DINAS_LUAR) {
-            if ($startDate->lessThanOrEqualTo($todayLocal)) {
-                throw ValidationException::withMessages([
-                    'start_date' => ['Dinas Luar terjadwal wajib diajukan paling lambat H-1 sebelum tanggal dinas.'],
-                ]);
-            }
-            if (trim((string) ($validated['destination_location'] ?? '')) === '' || empty($validated['scheduled_start_time'])) {
-                throw ValidationException::withMessages([
-                    'destination_location' => ['Lokasi tujuan dan jam mulai agenda dinas wajib diisi untuk Dinas Luar.'],
-                ]);
-            }
-
-            $dinasStart = substr((string) $validated['scheduled_start_time'], 0, 5);
-
-            if ($this->minutesBetween($dinasStart, '23:59') < 8 * 60) {
-                throw ValidationException::withMessages([
-                    'scheduled_start_time' => ['Dinas Luar wajib menyisakan durasi minimal 8 jam sebelum pukul 23:59, termasuk saat rentang jatuh di akhir pekan/libur.'],
-                ]);
-            }
         }
 
         if ($type === LeaveType::CUTI) {
@@ -342,28 +320,6 @@ class LeaveController extends Controller
             $daySchedule = $schedulesByDate->get($dateStr);
             $val = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, isset($holidaySet[$dateStr]), $daySchedule) ? 1.0 : 0.0;
 
-            if ($type === LeaveType::DINAS_LUAR && $val > 0.0) {
-                $scheduledStart = substr((string) $validated['scheduled_start_time'], 0, 5);
-                $shiftEnd = $daySchedule?->shift?->end_time;
-
-                if ($shiftEnd !== null && $scheduledStart > substr($shiftEnd, 0, 5)) {
-                    throw ValidationException::withMessages([
-                        'scheduled_start_time' => ["Jam mulai Dinas Luar melewati jam pulang shift pada {$dateStr}."],
-                    ]);
-                }
-
-                $shiftStart = $daySchedule?->shift?->start_time;
-                $durationMinutes = ($shiftStart !== null && $shiftEnd !== null)
-                    ? max(0, $this->minutesBetween(substr($shiftStart, 0, 5), substr($shiftEnd, 0, 5)))
-                    : 8 * 60;
-
-                if ($this->minutesBetween($scheduledStart, '23:59') < $durationMinutes) {
-                    throw ValidationException::withMessages([
-                        'scheduled_start_time' => ["Dinas Luar pada {$dateStr} akan melewati pukul 23:59. Geser jam mulai lebih awal."],
-                    ]);
-                }
-            }
-
             $dayRows[] = [
                 'date' => $dateStr,
                 'year' => $cursor->year,
@@ -379,7 +335,7 @@ class LeaveController extends Controller
             $cursor = $cursor->addDay();
         }
 
-        if ($type !== LeaveType::DINAS_LUAR && $totalDays <= 0.0) {
+        if ($totalDays <= 0.0) {
             throw ValidationException::withMessages([
                 'start_date' => ['Rentang tanggal yang dipilih seluruhnya jatuh pada hari libur atau jadwal OFF (0 hari kerja efektif).'],
             ]);
@@ -562,8 +518,8 @@ class LeaveController extends Controller
                     'start_date' => $startStr,
                     'end_date' => $endStr,
                     'total_days' => $totalDays,
-                    'destination_location' => $type === LeaveType::DINAS_LUAR ? trim((string) $validated['destination_location']) : null,
-                    'scheduled_start_time' => $type === LeaveType::DINAS_LUAR ? ((string) $validated['scheduled_start_time']).':00' : null,
+                    'destination_location' => null,
+                    'scheduled_start_time' => null,
                     'reason' => trim((string) $validated['reason']),
                     'attachment_path' => $attachmentPath,
                     'status' => LeaveStatus::PENDING,
@@ -599,7 +555,7 @@ class LeaveController extends Controller
         }
 
         $hrConflictWarning = false;
-        if ($user->role === UserRole::HR_ADMIN && in_array($type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)) {
+        if ($user->role === UserRole::HR_ADMIN && in_array($type, [LeaveType::CUTI, LeaveType::IZIN], true)) {
             $warningDates = collect($dayRows)
                 ->filter(fn (array $row): bool => $row['value'] > 0.0)
                 ->pluck('date')
@@ -664,16 +620,6 @@ class LeaveController extends Controller
                 ]);
             }
 
-            if ($lockedRequest->type === LeaveType::DINAS_LUAR && AttendanceLog::query()
-                ->where('leave_request_id', $lockedRequest->id)
-                ->where('is_active_attempt', 1)
-                ->lockForUpdate()
-                ->exists()) {
-                throw ValidationException::withMessages([
-                    'leave' => ['Pengajuan Dinas Luar ini sudah dipakai Clock-In aktif. Minta HR membatalkannya.'],
-                ]);
-            }
-
             $pendingDays = $lockedRequest->days()
                 ->where('status', LeaveDayStatus::PENDING)
                 ->lockForUpdate()
@@ -714,7 +660,7 @@ class LeaveController extends Controller
      *     work_dates: list<string>,
      *     published_dates: list<string>,
      *     requires_published_schedule: bool,
-     *     min_start_dates: array{CUTI: string|null, IZIN: string, SAKIT: string, DINAS_LUAR: string}
+     *     min_start_dates: array{CUTI: string|null, IZIN: string, SAKIT: string}
      * }
      */
     private function buildCalendarContext(User $user, CarbonImmutable $todayLocal): array
@@ -799,7 +745,6 @@ class LeaveController extends Controller
             'CUTI' => null,
             'IZIN' => $minBackdate,
             'SAKIT' => $minBackdate,
-            'DINAS_LUAR' => $todayLocal->addDay()->toDateString(),
         ];
 
         $workDateSet = array_fill_keys($workDates, true);
@@ -848,14 +793,6 @@ class LeaveController extends Controller
         }
 
         return $byMonth;
-    }
-
-    private function minutesBetween(string $from, string $to): int
-    {
-        [$fromHour, $fromMinute] = array_map('intval', explode(':', $from));
-        [$toHour, $toMinute] = array_map('intval', explode(':', $to));
-
-        return (($toHour * 60) + $toMinute) - (($fromHour * 60) + $fromMinute);
     }
 
     private function findMinBackdateDate(User $user, CarbonImmutable $todayLocal, int $effectiveWorkDays): CarbonImmutable

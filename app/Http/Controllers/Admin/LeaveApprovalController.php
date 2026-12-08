@@ -9,7 +9,6 @@ use App\Enums\LeaveType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
-use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -25,7 +24,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -57,7 +55,7 @@ class LeaveApprovalController extends Controller
                 ? $this->imageEvidence->signedUrl($item->attachment_path)
                 : null;
             $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
-                && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
+                && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN], true)
                 && $this->hasHrConflict($item, $hrContext);
             $arr['monthly_limit_warning'] = $this->checkExceedsMonthlyLimit($item, $monthlyLimitContext);
 
@@ -257,42 +255,7 @@ class LeaveApprovalController extends Controller
                 'reject_reason' => $reason,
             ]);
 
-            if ($locked->type === LeaveType::DINAS_LUAR) {
-                $reviewedAt = now('UTC');
-
-                AttendanceLog::query()
-                    ->where('leave_request_id', $locked->id)
-                    ->lockForUpdate()
-                    ->get()
-                    ->each(function (AttendanceLog $log) use ($actor, $reason, $reviewedAt): void {
-                        $updates = [
-                            'clock_in_status' => VerificationStatus::REJECTED,
-                            'is_active_attempt' => null,
-                            'clock_in_reviewed_by' => $actor->id,
-                            'clock_in_reviewed_at' => $reviewedAt,
-                            'clock_in_reject_reason' => $reason,
-                        ];
-
-                        if ($log->clock_out_status !== null || $log->clock_out_at !== null) {
-                            $updates['clock_out_status'] = VerificationStatus::REJECTED;
-                            $updates['clock_out_reviewed_by'] = $actor->id;
-                            $updates['clock_out_reviewed_at'] = $reviewedAt;
-                            $updates['clock_out_reject_reason'] = $reason;
-                        }
-
-                        $log->update($updates);
-                    });
-            }
         });
-
-        if ($leaveRequest->type === LeaveType::DINAS_LUAR) {
-            Mail::to($leaveRequest->user->email)->queue(new AttendanceRejectedMail(
-                employeeName: $leaveRequest->user->name,
-                dateLabel: $leaveRequest->start_date->toDateString(),
-                phaseLabel: 'Dinas Luar',
-                rejectReason: $reason,
-            ));
-        }
 
         $leaveRequest->user->notify(new StatusChangedNotification(
             title: 'Pengajuan ditolak',
@@ -359,21 +322,6 @@ class LeaveApprovalController extends Controller
                     throw ValidationException::withMessages([
                         'day_ids' => ["Tanggal {$dateString} sudah lewat dan terkunci untuk integritas rekap."],
                     ]);
-                }
-
-                if ($locked->type === LeaveType::DINAS_LUAR) {
-                    $hasActiveAttendance = AttendanceLog::query()
-                        ->where('user_id', $locked->user_id)
-                        ->whereDate('work_date', $dateString)
-                        ->where('is_active_attempt', 1)
-                        ->lockForUpdate()
-                        ->exists();
-
-                    if ($hasActiveAttendance) {
-                        throw ValidationException::withMessages([
-                            'day_ids' => ["Tanggal {$dateString} sudah memiliki absensi Dinas Luar aktif dan tidak dapat dibatalkan."],
-                        ]);
-                    }
                 }
 
                 $day->update([
@@ -538,7 +486,7 @@ class LeaveApprovalController extends Controller
     private function hrConflictContext(Collection $items): array
     {
         $hrItems = $items->filter(fn (LeaveRequest $item): bool => $item->user->role === UserRole::HR_ADMIN
-            && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN, LeaveType::DINAS_LUAR], true)
+            && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN], true)
             && $item->days->contains(fn (LeaveRequestDay $day): bool => $this->isCountedLeaveDay($day)));
 
         if ($hrItems->isEmpty()) {

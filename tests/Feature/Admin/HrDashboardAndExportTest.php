@@ -465,54 +465,6 @@ test('file 1 export writes off-day overtime only when enabled and origin not swa
     CarbonImmutable::setTestNow();
 });
 
-test('file 1 export uses dinas times for schedule when mapping enabled', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2023-01-01']);
-    $employee = makePatternUserWithoutSchedules($office, '2023-01-01');
-    $employee->update(['nik' => 'DNS01']);
-
-    UserShiftSchedule::query()->create([
-        'user_id' => $employee->id,
-        'work_date' => '2026-11-23',
-        'shift_id' => $employee->defaultShiftPattern?->mon_shift_id,
-        'is_day_off' => false,
-        'source' => ScheduleSource::PATTERN,
-        'created_by' => $hr->id,
-    ]);
-
-    $leave = LeaveRequest::query()->create([
-        'user_id' => $employee->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'total_days' => 1.0,
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00:00',
-        'reason' => 'Meeting klien',
-        'status' => LeaveStatus::APPROVED,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $leave->id,
-        'user_id' => $employee->id,
-        'leave_date' => '2026-11-23',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-
-    $res = $this->actingAs($hr)
-        ->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
-        ->assertOk();
-    $row = collect(exportRows($res->streamedContent()))->first(fn (array $row): bool => $row[0] === 'DNS01');
-
-    expect($row)->not->toBeNull()
-        ->and($row[4])->toBe('09:00')
-        ->and($row[5])->toBe('17:00');
-
-    CarbonImmutable::setTestNow();
-});
-
 test('sales visit export hides unverified visits unless requested', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
@@ -1502,56 +1454,6 @@ test('reviewAttendance rejects clock_out with clock_in, reviewVisit validates vi
     CarbonImmutable::setTestNow();
 });
 
-test('partialCancel blocks cancelling DINAS_LUAR day that has active attendance log', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
-    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
-
-    $dinas = LeaveRequest::query()->create([
-        'user_id' => $emp->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-11-25',
-        'end_date' => '2026-11-26',
-        'total_days' => 2.0,
-        'reason' => 'Dinas ke klien',
-        'status' => LeaveStatus::APPROVED,
-    ]);
-    $day1 = LeaveRequestDay::query()->create([
-        'leave_request_id' => $dinas->id,
-        'user_id' => $emp->id,
-        'leave_date' => '2026-11-25',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $dinas->id,
-        'user_id' => $emp->id,
-        'leave_date' => '2026-11-26',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-
-    AttendanceLog::query()->create([
-        'user_id' => $emp->id,
-        'location_id' => $office->id,
-        'leave_request_id' => $dinas->id,
-        'source' => AttendanceSource::APP,
-        'work_date' => '2026-11-25',
-        'attempt_no' => 1,
-        'is_active_attempt' => 1,
-        'clock_in_at' => CarbonImmutable::parse('2026-11-25 08:00:00', 'Asia/Jakarta')->utc(),
-        'clock_in_status' => VerificationStatus::APPROVED,
-    ]);
-
-    $this->actingAs($hr)->postJson("/admin/leaves/{$dinas->id}/partial-cancel", [
-        'day_ids' => [$day1->id],
-        'cancel_reason' => 'Batal dinas hari pertama',
-    ])->assertUnprocessable()->assertJsonValidationErrors(['day_ids']);
-
-    CarbonImmutable::setTestNow();
-});
-
 test('CsvSanitizer preserves negative coordinates and dash while neutralizing formulas and leading control characters', function () {
     $sanitizer = app(CsvSanitizer::class);
 
@@ -2072,72 +1974,6 @@ test('manual clock-out review uses branch timezone and recalculates early leave'
 
     expect($outAt->format('H:i'))->toBe('15:00')
         ->and($response->json('attendance.early_leave_minutes'))->toBe(60);
-
-    CarbonImmutable::setTestNow();
-});
-
-test('dashboard pending queue extends today cutoff using DINAS_LUAR leave type', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
-    $shift = Shift::query()->create([
-        'code' => 'DIN',
-        'name' => 'Dinas Shift',
-        'start_time' => '08:00:00',
-        'end_time' => '16:00:00',
-        'grace_period_minutes' => 10,
-        'auto_close_hours' => 5,
-        'is_active' => true,
-    ]);
-
-    $leave = LeaveRequest::query()->create([
-        'user_id' => $employee->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'total_days' => 1.0,
-        'destination_location' => 'Surabaya',
-        'scheduled_start_time' => '10:00:00',
-        'reason' => 'Kunjungan klien',
-        'status' => LeaveStatus::APPROVED,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $leave->id,
-        'user_id' => $employee->id,
-        'leave_date' => '2026-11-23',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-
-    $log = AttendanceLog::query()->create([
-        'user_id' => $employee->id,
-        'location_id' => $office->id,
-        'shift_id' => $shift->id,
-        'leave_request_id' => $leave->id,
-        'source' => AttendanceSource::APP,
-        'work_date' => '2026-11-23',
-        'attempt_no' => 1,
-        'is_active_attempt' => 1,
-        'schedule_start_time' => '08:00:00',
-        'schedule_end_time' => '16:00:00',
-        'clock_in_at' => CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta')->utc(),
-        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
-        'clock_out_status' => VerificationStatus::PENDING_REVIEW,
-        'clock_out_anomaly_flags' => ['MISSED_CLOCK_OUT'],
-    ]);
-
-    $response = $this->actingAs($hr)->get('/admin/dashboard?date=2026-11-23')->assertOk();
-    $props = $response->original->getData()['page']['props'];
-    $item = collect($props['pendingQueue'])->first(
-        fn (array $row): bool => $row['kind'] === 'attendance'
-            && $row['id'] === $log->id
-            && $row['phase'] === 'clock_out'
-    );
-
-    expect($item)->not->toBeNull();
-    expect($item['default_out_time'])->toBe('18:00');
 
     CarbonImmutable::setTestNow();
 });

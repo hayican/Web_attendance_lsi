@@ -2,16 +2,11 @@
 
 use App\Enums\AttendanceSource;
 use App\Enums\HolidayType;
-use App\Enums\LeaveDayStatus;
-use App\Enums\LeaveStatus;
-use App\Enums\LeaveType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Middleware\EnsureDeviceCookie;
 use App\Models\AttendanceLog;
 use App\Models\Holiday;
-use App\Models\LeaveRequest;
-use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
@@ -109,65 +104,6 @@ test('office clock-in validates radius vs accuracy, idempotency replay, and on-t
             'photo' => UploadedFile::fake()->image('selfie.jpg', 320, 240),
             'notes' => 'Sinyal dalam gedung',
         ])->assertOk()->assertJsonPath('idempotent_replay', true);
-
-    CarbonImmutable::setTestNow();
-});
-
-test('office clock-in hard-blocks distance over max(200m, R) unless DINAS_LUAR is approved', function () {
-    Storage::fake('local');
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 08:05:00', 'Asia/Jakarta'));
-
-    [$user] = setupOfficeUser();
-    $tokens = app(TokenGuardService::class);
-    $gps = $tokens->issueGpsSessionToken($user->id);
-    $cam = $tokens->issueCameraToken($user->id);
-
-    // ~500m away -> blocked 422
-    $this->actingAs($user)
-        ->postJson('/attendance/office/clock-in', [
-            'idempotency_key' => (string) Str::uuid(),
-            'lat' => -6.2045000,
-            'lng' => 106.8166667,
-            'accuracy_m' => 15,
-            'gps_session_token' => $gps['token'],
-            'camera_token' => $cam['token'],
-            'photo' => UploadedFile::fake()->image('selfie.jpg', 320, 240),
-        ])->assertUnprocessable();
-
-    // Approve DINAS_LUAR -> radius unlocked & leave_request_id linked
-    $leave = LeaveRequest::query()->create([
-        'user_id' => $user->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'total_days' => 1.0,
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00:00',
-        'reason' => 'Meeting klien',
-        'status' => LeaveStatus::APPROVED,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $leave->id,
-        'user_id' => $user->id,
-        'leave_date' => '2026-11-23',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-
-    $dinasResponse = $this->actingAs($user)
-        ->postJson('/attendance/office/clock-in', [
-            'idempotency_key' => (string) Str::uuid(),
-            'lat' => -6.9175000,
-            'lng' => 107.6191000,
-            'accuracy_m' => 15,
-            'gps_session_token' => $gps['token'],
-            'camera_token' => $cam['token'],
-            'photo' => UploadedFile::fake()->image('selfie.jpg', 320, 240),
-        ])->assertCreated()
-        ->assertJsonPath('attendance.leave_request_id', $leave->id)
-        ->assertJsonPath('attendance.clock_in_status', VerificationStatus::PENDING_REVIEW->value);
-
-    expect($dinasResponse->json('attendance.clock_in_anomaly_flags'))->toContain('OFFSITE_DUTY');
 
     CarbonImmutable::setTestNow();
 });
@@ -316,91 +252,6 @@ test('office clock-in stores snapshots and close-missed uses the snapshot deadli
     $this->artisan('attendance:close-missed')->assertSuccessful();
     expect($log->fresh()->clock_out_status)->toBe(VerificationStatus::PENDING_REVIEW)
         ->and($log->fresh()->clock_out_anomaly_flags)->toContain('MISSED_CLOCK_OUT');
-
-    CarbonImmutable::setTestNow();
-});
-
-test('pending dinas luar opens the radius, locks review, and rejection syncs the attendance', function () {
-    Storage::fake('local');
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 08:05:00', 'Asia/Jakarta'));
-
-    [$user, $location] = setupOfficeUser('Asia/Jakarta', '08:00:00', '16:00:00');
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $location->id]);
-
-    $leave = LeaveRequest::query()->create([
-        'user_id' => $user->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'total_days' => 1.0,
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '08:00:00',
-        'reason' => 'Meeting klien',
-        'status' => LeaveStatus::PENDING,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $leave->id,
-        'user_id' => $user->id,
-        'leave_date' => '2026-11-23',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::PENDING,
-    ]);
-
-    $tokens = app(TokenGuardService::class);
-    $gps = $tokens->issueGpsSessionToken($user->id);
-    $cam = $tokens->issueCameraToken($user->id);
-
-    $res = $this->actingAs($user)
-        ->postJson('/attendance/office/clock-in', [
-            'idempotency_key' => (string) Str::uuid(),
-            'lat' => -6.2045000,
-            'lng' => 106.8166667,
-            'accuracy_m' => 10,
-            'gps_session_token' => $gps['token'],
-            'camera_token' => $cam['token'],
-            'photo' => UploadedFile::fake()->image('selfie.jpg', 320, 240),
-        ])->assertCreated()
-        ->assertJsonPath('attendance.clock_in_status', VerificationStatus::PENDING_REVIEW->value);
-
-    expect($res->json('attendance.leave_request_id'))->toBe($leave->id)
-        ->and($res->json('attendance.clock_in_anomaly_flags'))->toContain('OFFSITE_DUTY');
-
-    $reviewLog = AttendanceLog::query()->findOrFail((int) $res->json('attendance.id'));
-    expect($reviewLog->leave_request_id)->toBe($leave->id)
-        ->and($reviewLog->leaveRequest?->status)->toBe(LeaveStatus::PENDING);
-
-    $reviewLog->update(['clock_in_anomaly_flags' => null]);
-    $this->actingAs($hr)->postJson('/admin/reviews/bulk-approve', [
-        'items' => [['kind' => 'attendance', 'id' => $reviewLog->id, 'phase' => 'clock_in']],
-    ])->assertOk()->assertJsonPath('approved_count', 0);
-    expect($reviewLog->fresh()->clock_in_status)->toBe(VerificationStatus::PENDING_REVIEW);
-
-    $this->actingAs($hr)
-        ->postJson("/admin/attendance/{$res->json('attendance.id')}/review", [
-            'phase' => 'clock_in',
-            'decision' => 'APPROVED',
-        ])->assertUnprocessable()
-        ->assertJsonValidationErrors('attendance');
-
-    $reviewLog->update([
-        'clock_out_at' => CarbonImmutable::parse('2026-11-23 16:00:00', 'Asia/Jakarta')->utc(),
-        'clock_out_status' => VerificationStatus::PENDING_REVIEW,
-    ]);
-
-    $this->actingAs($hr)
-        ->postJson("/admin/leaves/{$leave->id}/reject", ['reject_reason' => 'Tidak sesuai agenda'])
-        ->assertOk();
-
-    $log = AttendanceLog::query()->findOrFail((int) $res->json('attendance.id'));
-    expect($log->clock_in_status)->toBe(VerificationStatus::REJECTED)
-        ->and($log->clock_out_status)->toBe(VerificationStatus::REJECTED)
-        ->and($log->is_active_attempt)->toBeNull()
-        ->and($log->clock_in_reviewed_by)->toBe($hr->id)
-        ->and($log->clock_out_reviewed_by)->toBe($hr->id)
-        ->and($log->clock_in_reviewed_at)->not->toBeNull()
-        ->and($log->clock_out_reviewed_at)->not->toBeNull()
-        ->and($log->clock_in_reject_reason)->toBe('Tidak sesuai agenda')
-        ->and($log->clock_out_reject_reason)->toBe('Tidak sesuai agenda');
 
     CarbonImmutable::setTestNow();
 });

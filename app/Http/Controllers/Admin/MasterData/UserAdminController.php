@@ -3,8 +3,6 @@
 namespace App\Http\Controllers\Admin\MasterData;
 
 use App\Enums\AuditAction;
-use App\Enums\LeaveStatus;
-use App\Enums\LeaveType;
 use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use App\Enums\UserRole;
@@ -12,7 +10,6 @@ use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureSingleSession;
 use App\Models\AttendanceLog;
-use App\Models\LeaveRequest;
 use App\Models\SalesVisit;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -225,7 +222,7 @@ class UserAdminController extends Controller
             $timezone = $lockedUser->officeLocation->timezone ?? 'Asia/Jakarta';
             $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
 
-            // Prevent role change while active today's session or future DINAS_LUAR (when moving to SALES) exists
+            // Prevent role change while an active session exists
             if ($newRole !== $oldRole) {
                 $hasOpenVisit = SalesVisit::query()
                     ->where('user_id', $lockedUser->id)
@@ -247,29 +244,6 @@ class UserAdminController extends Controller
                 }
 
                 if ($newRole === UserRole::EMPLOYEE) {
-                    $hasFutureDinas = LeaveRequest::query()
-                        ->where('user_id', $lockedUser->id)
-                        ->where('type', LeaveType::DINAS_LUAR)
-                        ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED])
-                        ->whereDate('end_date', '>=', $todayLocal)
-                        ->lockForUpdate()
-                        ->exists();
-
-                    $hasFutureApprovedLeaveInPartial = LeaveRequest::query()
-                        ->where('user_id', $lockedUser->id)
-                        ->where('type', LeaveType::DINAS_LUAR)
-                        ->where('status', LeaveStatus::PARTIALLY_CANCELLED)
-                        ->whereHas('days', fn ($query) => $query
-                            ->where('status', 'APPROVED')
-                            ->whereDate('leave_date', '>=', $todayLocal))
-                        ->lockForUpdate()
-                        ->exists();
-
-                    if ($hasFutureDinas || $hasFutureApprovedLeaveInPartial) {
-                        throw ValidationException::withMessages([
-                            'role' => ['Tidak dapat mengubah role menjadi Sales karena masih ada DINAS_LUAR PENDING/APPROVED atau hari cuti APPROVED pada pengajuan PARTIALLY_CANCELLED untuk tanggal >= hari ini. Batalkan terlebih dahulu.'],
-                        ]);
-                    }
                 }
             }
 

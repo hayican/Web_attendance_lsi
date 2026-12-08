@@ -7,7 +7,6 @@ use App\Enums\AuditAction;
 use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
-use App\Enums\LeaveType;
 use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use App\Enums\ScheduleSource;
@@ -48,7 +47,6 @@ class HrDashboardController extends Controller
         'CONSTANT_ACCURACY',
         'STALE_TIMESTAMP',
         'UNVERIFIED_OUTLET',
-        'OFFSITE_DUTY',
         'OFF_DAY_ATTENDANCE',
     ];
 
@@ -180,7 +178,7 @@ class HrDashboardController extends Controller
                 : null;
 
             $status = 'Belum Absen';
-            if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null && $approvedLeave->leaveRequest->type !== LeaveType::DINAS_LUAR) {
+            if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null) {
                 $status = $approvedLeave->leaveRequest->type->label();
             } elseif ($activeLog !== null) {
                 $status = $activeLog->leave_request_id !== null
@@ -205,11 +203,7 @@ class HrDashboardController extends Controller
                     $patternShiftId = $u->defaultShiftPattern->shiftIdForIsoDay($dayOfWeekIso);
                     $effectiveShift = $patternShiftId !== null ? $patternShiftsById->get($patternShiftId) : null;
                 }
-                $dinasLeave = ($approvedLeave !== null && $approvedLeave->leaveRequest?->type === LeaveType::DINAS_LUAR)
-                    ? $approvedLeave->leaveRequest
-                    : (($pendingLeave !== null && $pendingLeave->leaveRequest?->type === LeaveType::DINAS_LUAR)
-                        ? $pendingLeave->leaveRequest
-                        : null);
+                $dinasLeave = null;
                 $effectiveEnd = $selectedDate === $todayLocal
                     ? $this->scheduleResolver->effectiveEndTime($selectedDate, $tz, $effectiveShift, $dinasLeave)
                     : null;
@@ -451,8 +445,7 @@ class HrDashboardController extends Controller
     }
 
     /**
-     * Snapshot-aware effective end time: schedule_end_time wins, then a DINAS_LUAR
-     * scheduled start + shift duration can extend it (PRD US-008).
+     * Snapshot-aware effective end time: schedule_end_time wins over shift end.
      */
     private function effectiveEndForLog(AttendanceLog $log, string $date, string $timezone): ?CarbonImmutable
     {
@@ -463,25 +456,7 @@ class HrDashboardController extends Controller
         $effectiveEnd = $snapshotEnd
             ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift, $log->leaveRequest);
 
-        $dinas = $log->leaveRequest;
-
-        if ($dinas === null || $dinas->type !== LeaveType::DINAS_LUAR || $dinas->scheduled_start_time === null) {
-            return $effectiveEnd;
-        }
-
-        $dinasStart = CarbonImmutable::parse("{$date} {$dinas->scheduled_start_time}", $timezone);
-        $durationSeconds = 8 * 3600;
-
-        if ($log->schedule_start_time !== null && $log->schedule_end_time !== null) {
-            $snapshotStart = CarbonImmutable::parse("{$date} {$log->schedule_start_time}", $timezone);
-            $durationSeconds = max(3600, (int) $snapshotStart->diffInSeconds(CarbonImmutable::parse("{$date} {$log->schedule_end_time}", $timezone)));
-        }
-
-        $dinasEnd = $dinasStart->addSeconds($durationSeconds);
-
-        return $effectiveEnd === null || $dinasEnd->greaterThan($effectiveEnd)
-            ? $dinasEnd
-            : $effectiveEnd;
+        return $effectiveEnd;
     }
 
     /**

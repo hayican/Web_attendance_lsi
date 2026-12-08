@@ -8,7 +8,6 @@ use App\Enums\LeaveType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
-use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
 use App\Models\Holiday;
@@ -24,7 +23,6 @@ use App\Services\LeaveBalanceService;
 use App\Services\ShiftScheduleGeneratorService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -129,16 +127,6 @@ test('SAKIT requires SKD, DINAS_LUAR forbidden for sales, monthly > 2 days requi
     ]);
 
     app(ShiftScheduleGeneratorService::class)->generateForUser($office, CarbonImmutable::parse('2026-11-18', 'Asia/Jakarta'), 95);
-
-    // Sales cannot submit DINAS_LUAR
-    $this->actingAs($sales)->postJson('/leave', [
-        'type' => LeaveType::DINAS_LUAR->value,
-        'start_date' => '2026-11-24',
-        'end_date' => '2026-11-24',
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00',
-        'reason' => 'Visit',
-    ])->assertCreated();
 
     // SAKIT without attachment fails; with SKD succeeds (H-2 backdate allowed)
     $this->actingAs($office)->postJson('/leave', [
@@ -307,33 +295,6 @@ test('sales effective workday honors a manual day-off override', function () {
     expect($service->isEffectiveWorkDay($sales, '2026-11-23'))->toBeFalse();
 });
 
-test('dinas luar scheduled start cannot pass the shift end on an effective day', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-20 09:00:00', 'Asia/Jakarta'));
-
-    $user = makePatternedUser('2024-01-01');
-    $shiftId = $user->defaultShiftPattern?->mon_shift_id;
-
-    UserShiftSchedule::query()->create([
-        'user_id' => $user->id,
-        'work_date' => '2026-11-23',
-        'shift_id' => $shiftId,
-        'is_day_off' => false,
-        'source' => ScheduleSource::PATTERN,
-        'created_by' => $user->id,
-    ]);
-
-    $this->actingAs($user)->postJson('/leave', [
-        'type' => LeaveType::DINAS_LUAR->value,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-23',
-        'reason' => 'Meeting klien pagi',
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '17:00',
-    ])->assertUnprocessable()->assertJsonValidationErrors('scheduled_start_time');
-
-    CarbonImmutable::setTestNow();
-});
-
 test('leave page exposes calendar context and monthly cuti usage', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 
@@ -438,140 +399,6 @@ test('SAKIT and IZIN reject ancient start_date exceeding 90-day lookback guard',
         ->assertJsonValidationErrors('start_date');
 
     CarbonImmutable::setTestNow();
-});
-
-test('DINAS_LUAR rejects scheduled_start_time that would push 9-hour shift past 23:59', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
-
-    $loc = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
-    $shift = Shift::query()->create([
-        'code' => 'S9-'.Str::random(4),
-        'name' => 'Nine Hour Shift',
-        'start_time' => '08:00:00',
-        'end_time' => '17:00:00',
-        'grace_period_minutes' => 10,
-        'auto_close_hours' => 5,
-        'is_active' => true,
-    ]);
-    $pattern = ShiftPattern::query()->create([
-        'name' => 'Pat9-'.Str::random(4),
-        'mon_shift_id' => $shift->id,
-        'tue_shift_id' => $shift->id,
-        'wed_shift_id' => $shift->id,
-        'thu_shift_id' => $shift->id,
-        'fri_shift_id' => $shift->id,
-        'sat_shift_id' => null,
-        'sun_shift_id' => null,
-        'is_active' => true,
-    ]);
-    $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE,
-        'office_location_id' => $loc->id,
-        'default_shift_pattern_id' => $pattern->id,
-        'join_date' => '2024-01-01',
-    ]);
-    app(ShiftScheduleGeneratorService::class)->generateForUser($user);
-
-    // 9-hour shift (08:00-17:00) starting at 15:30 would end at 00:30 (> 23:59) -> must fail 422
-    $this->actingAs($user)
-        ->postJson('/leave', [
-            'type' => LeaveType::DINAS_LUAR->value,
-            'start_date' => '2026-11-24',
-            'end_date' => '2026-11-24',
-            'reason' => 'Kunjungan klien luar kota',
-            'destination_location' => 'PT Klien Bandung',
-            'scheduled_start_time' => '15:30',
-        ])->assertUnprocessable()
-        ->assertJsonValidationErrors('scheduled_start_time');
-
-    CarbonImmutable::setTestNow();
-});
-
-test('DINAS_LUAR is allowed on a non-effective day with zero effective days', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
-
-    $user = makePatternedUser('2024-01-01');
-    UserShiftSchedule::query()->create([
-        'user_id' => $user->id,
-        'work_date' => '2026-11-28',
-        'shift_id' => null,
-        'is_day_off' => true,
-        'source' => ScheduleSource::PATTERN,
-        'created_by' => null,
-    ]);
-
-    $this->actingAs($user)->postJson('/leave', [
-        'type' => LeaveType::DINAS_LUAR->value,
-        'start_date' => '2026-11-28',
-        'end_date' => '2026-11-28',
-        'reason' => 'Dinas akhir pekan',
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00',
-    ])->assertCreated()
-        ->assertJsonPath('leave_request.total_days', '0.0');
-
-    CarbonImmutable::setTestNow();
-});
-
-test('rejecting a pending DINAS_LUAR queues the rejection email', function () {
-    Mail::fake();
-
-    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
-    $dinas = LeaveRequest::query()->create([
-        'user_id' => $employee->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-12-02',
-        'end_date' => '2026-12-02',
-        'total_days' => 1,
-        'reason' => 'Kunjungan klien',
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00:00',
-        'status' => LeaveStatus::PENDING,
-    ]);
-
-    $this->actingAs($hr)->postJson("/admin/leaves/{$dinas->id}/reject", [
-        'reject_reason' => 'Jadwal bentrok',
-    ])->assertOk();
-
-    Mail::assertQueued(AttendanceRejectedMail::class);
-});
-
-test('employee cannot self-cancel a pending dinas luar already used for clock-in', function () {
-    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
-
-    $dinas = LeaveRequest::query()->create([
-        'user_id' => $employee->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-12-01',
-        'end_date' => '2026-12-01',
-        'total_days' => 1,
-        'reason' => 'Kunjungan klien',
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00:00',
-        'status' => LeaveStatus::PENDING,
-    ]);
-
-    AttendanceLog::query()->create([
-        'user_id' => $employee->id,
-        'location_id' => $office->id,
-        'leave_request_id' => $dinas->id,
-        'source' => AttendanceSource::APP,
-        'work_date' => '2026-12-01',
-        'attempt_no' => 1,
-        'is_active_attempt' => 1,
-        'clock_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
-        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
-    ]);
-
-    $this->actingAs($employee)
-        ->postJson("/leave/{$dinas->id}/cancel")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('leave');
-
-    expect($dinas->fresh()?->status)->toBe(LeaveStatus::PENDING);
 });
 
 test('approving a partly cancelled request marks it partially cancelled', function () {
@@ -722,33 +549,6 @@ test('collective leave deduction only forgives fully approved attendance', funct
     CarbonImmutable::setTestNow();
 });
 
-test('DINAS_LUAR still enforces the eight hour window on a zero-effective-day weekend', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-27 09:00:00', 'Asia/Jakarta'));
-
-    $user = makePatternedUser('2024-01-01');
-    UserShiftSchedule::query()->create([
-        'user_id' => $user->id,
-        'work_date' => '2026-11-28',
-        'shift_id' => null,
-        'is_day_off' => true,
-        'source' => ScheduleSource::PATTERN,
-        'created_by' => null,
-    ]);
-
-    $this->actingAs($user)->postJson('/leave', [
-        'type' => LeaveType::DINAS_LUAR->value,
-        'start_date' => '2026-11-28',
-        'end_date' => '2026-11-28',
-        'reason' => 'Dinas luar akhir pekan',
-        'destination_location' => 'Surabaya',
-        'scheduled_start_time' => '20:00',
-    ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('scheduled_start_time');
-
-    CarbonImmutable::setTestNow();
-});
-
 test('backdate labels are limited to genuinely late pending sakit and izin requests', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
@@ -780,7 +580,6 @@ test('backdate labels are limited to genuinely late pending sakit and izin reque
 
     $approvedSakit = $makeRequest(LeaveType::SAKIT, LeaveStatus::APPROVED, '2026-11-21', '2026-11-23 08:00:00');
     $pendingCuti = $makeRequest(LeaveType::CUTI, LeaveStatus::PENDING, '2026-11-20', '2026-11-23 08:00:00');
-    $pendingDinas = $makeRequest(LeaveType::DINAS_LUAR, LeaveStatus::PENDING, '2026-11-20', '2026-11-23 08:00:00');
     $preSubmittedIzin = $makeRequest(LeaveType::IZIN, LeaveStatus::PENDING, '2026-11-05', '2026-11-01 08:00:00');
     $lateIzin = $makeRequest(LeaveType::IZIN, LeaveStatus::PENDING, '2026-11-22', '2026-11-23 08:00:00');
 
@@ -790,7 +589,6 @@ test('backdate labels are limited to genuinely late pending sakit and izin reque
     expect($items[$approvedSakit->id]['is_backdate'])->toBeFalse()
         ->and($items[$approvedSakit->id]['backdate_label'])->toBeNull()
         ->and($items[$pendingCuti->id]['is_backdate'])->toBeFalse()
-        ->and($items[$pendingDinas->id]['is_backdate'])->toBeFalse()
         ->and($items[$preSubmittedIzin->id]['is_backdate'])->toBeFalse()
         ->and($items[$lateIzin->id]['is_backdate'])->toBeTrue()
         ->and($items[$lateIzin->id]['backdate_label'])->toBe('Izin (Susulan)')

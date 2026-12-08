@@ -2,17 +2,12 @@
 
 use App\Enums\AttendanceSource;
 use App\Enums\AuditAction;
-use App\Enums\LeaveDayStatus;
-use App\Enums\LeaveStatus;
-use App\Enums\LeaveType;
 use App\Enums\LocationType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
-use App\Models\LeaveRequest;
-use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
@@ -361,51 +356,6 @@ test('HR can cancel and reschedule ganti hari and MasterData exposes eligible or
         ->postJson("/admin/users/{$sales->id}/schedule-override/cancel", [
             'work_date' => '2026-11-24',
         ])->assertUnprocessable()->assertJsonValidationErrors('work_date');
-
-    CarbonImmutable::setTestNow();
-});
-
-test('schedule override keeps an approved DINAS_LUAR at zero effective days', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-24 09:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create([
-        'type' => LocationType::OFFICE,
-        'timezone' => 'Asia/Jakarta',
-        'work_days' => [1, 2, 3, 4, 5],
-    ]);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE,
-        'office_location_id' => $office->id,
-        'default_shift_pattern_id' => null,
-    ]);
-
-    $dinas = LeaveRequest::query()->create([
-        'user_id' => $employee->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => '2026-11-28',
-        'end_date' => '2026-11-28',
-        'total_days' => 1,
-        'reason' => 'Dinas akhir pekan',
-        'destination_location' => 'Bandung',
-        'scheduled_start_time' => '09:00:00',
-        'status' => LeaveStatus::APPROVED,
-    ]);
-    LeaveRequestDay::query()->create([
-        'leave_request_id' => $dinas->id,
-        'user_id' => $employee->id,
-        'leave_date' => '2026-11-28',
-        'day_value' => 1.0,
-        'status' => LeaveDayStatus::APPROVED,
-    ]);
-
-    $this->actingAs($hr)->postJson("/admin/users/{$employee->id}/schedule-override", [
-        'work_date' => '2026-11-28',
-        'is_day_off' => true,
-    ])->assertOk();
-
-    expect($dinas->fresh()?->status)->toBe(LeaveStatus::APPROVED)
-        ->and((float) $dinas->fresh()?->total_days)->toBe(0.0);
 
     CarbonImmutable::setTestNow();
 });

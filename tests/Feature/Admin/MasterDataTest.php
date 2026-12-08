@@ -181,24 +181,6 @@ test('HR can CRUD shifts, shift patterns with 90-day generation, offices, outlet
     // Pattern deactivation blocked while active employee uses it
     $this->actingAs($hr)->postJson("/admin/shift-patterns/{$patternId}/deactivate")->assertUnprocessable();
 
-    // Role change to SALES blocked if future DINAS_LUAR exists, succeeds after cancellation and clears pattern
-    $dinas = LeaveRequest::query()->create([
-        'user_id' => $staff->id,
-        'type' => LeaveType::DINAS_LUAR,
-        'start_date' => $tomorrow,
-        'end_date' => $tomorrow,
-        'total_days' => 1,
-        'reason' => 'Visit klien',
-        'destination_location' => 'Surabaya',
-        'scheduled_start_time' => '09:00:00',
-        'status' => LeaveStatus::PENDING,
-    ]);
-
-    $this->actingAs($hr)->patchJson("/admin/users/{$staff->id}", [
-        'role' => UserRole::EMPLOYEE->value,
-    ])->assertOk();
-
-    $dinas->update(['status' => LeaveStatus::CANCELLED]);
     $this->actingAs($hr)->patchJson("/admin/users/{$staff->id}", [
         'role' => UserRole::EMPLOYEE->value,
     ])->assertOk();
@@ -483,13 +465,13 @@ test('manual balance adjustment and atomic CSV import preserve used/pending days
     CarbonImmutable::setTestNow();
 });
 
-test('HR can view all 9 export mappings, update code and boolean options with validation and audit logging', function () {
+test('HR can view all 8 export mappings, update code and boolean options with validation and audit logging', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
-    // Visiting /admin/export-mapping auto-seeds all 9 canonical PRD keys
+    // Visiting /admin/export-mapping auto-seeds all 8 canonical PRD keys
     $this->actingAs($hr)->get('/admin/export-mapping')->assertOk();
-    expect(ExportMapping::query()->count())->toBe(9);
+    expect(ExportMapping::query()->count())->toBe(8);
 
     $present = ExportMapping::query()->where('mapping_key', 'attendance_present')->firstOrFail();
     $overtimeOpt = ExportMapping::query()->where('mapping_key', 'export_offday_overtime_to_export')->firstOrFail();

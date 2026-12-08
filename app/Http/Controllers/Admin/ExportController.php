@@ -52,7 +52,6 @@ class ExportController extends Controller
         $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
         $presentCode = (string) ($mappings['attendance_present'] ?? 'H');
         $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
-        $useOffsiteSchedule = (bool) filter_var($mappings['use_offsite_schedule_for_export'] ?? 'true', FILTER_VALIDATE_BOOLEAN);
         $exportOffdayOvertime = (bool) filter_var($mappings['export_offday_overtime_to_export'] ?? 'false', FILTER_VALIDATE_BOOLEAN);
 
         /** @var Collection<string, Collection<int, Holiday>> $holidaysByDate */
@@ -159,9 +158,7 @@ class ExportController extends Controller
             }
 
             $todayLeave = $leaveDaysByUserDate->get($user->id.'|'.$todayLocal);
-            $dinasLeave = $todayLeave?->leaveRequest?->type === LeaveType::DINAS_LUAR
-                ? $todayLeave->leaveRequest
-                : null;
+            $dinasLeave = null;
 
             $todayHolidays = $holidaysByDate->get($todayLocal, Collection::empty())
                 ->filter(fn (Holiday $holiday): bool => $holiday->location_id === null
@@ -173,11 +170,11 @@ class ExportController extends Controller
                 $schedule,
             );
 
-            if (! $isEffectiveWorkDay && $dinasLeave === null) {
+            if (! $isEffectiveWorkDay) {
                 continue;
             }
 
-            if ($schedule === null && $shift === null && $dinasLeave === null) {
+            if ($schedule === null && $shift === null) {
                 continue;
             }
 
@@ -280,9 +277,7 @@ class ExportController extends Controller
                 $isDayOff = ! $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $isHoliday, $schedule) || $shift === null;
 
                 $approvedLeave = $leaveDaysByUserDate->get($key);
-                $dinasLeave = $approvedLeave?->leaveRequest?->type === LeaveType::DINAS_LUAR
-                    ? $approvedLeave->leaveRequest
-                    : null;
+                $dinasLeave = null;
 
                 $dayLogs = $logsByUserDate->get($key, Collection::empty());
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
@@ -311,20 +306,6 @@ class ExportController extends Controller
                     }
                 }
 
-                if (! $isDayOff && $useOffsiteSchedule && $dinasLeave?->scheduled_start_time !== null) {
-                    $shiftStart = CarbonImmutable::parse("{$dateStr} {$shift->start_time}", $tz);
-                    $shiftEnd = CarbonImmutable::parse("{$dateStr} {$shift->end_time}", $tz);
-                    $dinasStart = CarbonImmutable::parse("{$dateStr} {$dinasLeave->scheduled_start_time}", $tz);
-                    $dinasEnd = $dinasStart->addSeconds(max(3600, (int) $shiftStart->diffInSeconds($shiftEnd)));
-
-                    if ($dinasEnd->lessThan($shiftEnd)) {
-                        $dinasEnd = $shiftEnd;
-                    }
-
-                    $schedIn = $dinasStart->format('H:i');
-                    $schedOut = $dinasEnd->format('H:i');
-                }
-
                 $attCode = '';
                 $checkIn = '';
                 $checkOut = '';
@@ -332,7 +313,7 @@ class ExportController extends Controller
                 $overtimeOut = '';
                 $timeOffCode = '';
 
-                if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null && $approvedLeave->leaveRequest->type !== LeaveType::DINAS_LUAR) {
+                if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null) {
                     $timeOffCode = match ($approvedLeave->leaveRequest->type) {
                         LeaveType::CUTI => (string) ($mappings['timeoff_annual'] ?? 'CT'),
                         LeaveType::IZIN => (string) ($mappings['timeoff_izin'] ?? 'IZ'),
@@ -611,7 +592,6 @@ class ExportController extends Controller
                         LeaveType::CUTI => 'Cuti Tahunan ('.(string) ($mappings['timeoff_annual'] ?? 'CT').')',
                         LeaveType::IZIN => 'Izin ('.(string) ($mappings['timeoff_izin'] ?? 'IZ').')',
                         LeaveType::SAKIT => 'Sakit ('.(string) ($mappings['timeoff_sakit'] ?? 'SK').')',
-                        LeaveType::DINAS_LUAR => 'Dinas Luar',
                     };
                     $statusLabel = 'Approved';
                 } elseif ($isCollectiveLeave) {
@@ -898,16 +878,6 @@ class ExportController extends Controller
                     $row[11] = ! $isEffectiveWorkDay
                         ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
                         : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
-                    $rows[] = $row;
-
-                    continue;
-                }
-
-                if ($leave !== null && $leaveLabel !== null && $leave->type !== LeaveType::DINAS_LUAR) {
-                    $row = $baseRow;
-                    $row[11] = $leaveLabel;
-                    $row[16] = $leave->reason;
-                    $row[17] = $leave->reject_reason ?? '';
                     $rows[] = $row;
 
                     continue;

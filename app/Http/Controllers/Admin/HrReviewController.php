@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\AuditAction;
 use App\Enums\LeaveStatus;
-use App\Enums\LeaveType;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
@@ -36,7 +35,6 @@ class HrReviewController extends Controller
         'CONSTANT_ACCURACY',
         'STALE_TIMESTAMP',
         'UNVERIFIED_OUTLET',
-        'OFFSITE_DUTY',
         'OFF_DAY_ATTENDANCE',
     ];
 
@@ -134,7 +132,7 @@ class HrReviewController extends Controller
                         $outAt = CarbonImmutable::parse((string) $validated['clock_out_at'], $locked->location->timezone)->utc();
                         $manualOut = true;
                     } else {
-                        // PRD: snapshot schedule_end_time + DINAS_LUAR factor.
+                        // PRD: snapshot schedule_end_time wins.
                         $effectiveEnd = $this->effectiveEndForLog(
                             $locked,
                             $locked->work_date->toDateString(),
@@ -252,16 +250,11 @@ class HrReviewController extends Controller
                 $timeUpdates['clock_in_at'] = $newClockInAt;
 
                 $isNonEffective = in_array('OFF_DAY_ATTENDANCE', $locked->clock_in_anomaly_flags ?? [], true);
-                $isDinas = $locked->leaveRequest?->type === LeaveType::DINAS_LUAR
-                    && $locked->leaveRequest->scheduled_start_time !== null;
+                $effectiveStart = $locked->schedule_start_time !== null
+                    ? CarbonImmutable::parse("{$workDate} {$locked->schedule_start_time}", $tz)
+                    : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift, $locked->leaveRequest);
 
-                $effectiveStart = $isDinas
-                    ? CarbonImmutable::parse("{$workDate} {$locked->leaveRequest->scheduled_start_time}", $tz)
-                    : ($locked->schedule_start_time !== null
-                        ? CarbonImmutable::parse("{$workDate} {$locked->schedule_start_time}", $tz)
-                        : $this->scheduleResolver->effectiveStartTime($workDate, $tz, $locked->shift, $locked->leaveRequest));
-
-                if ($isNonEffective && ! $isDinas) {
+                if ($isNonEffective) {
                     $timeUpdates['late_minutes'] = 0;
                     $oldValues['late_minutes'] = $locked->late_minutes;
                     $newValues['late_minutes'] = 0;
@@ -583,7 +576,7 @@ class HrReviewController extends Controller
 
     /**
      * Non-effective days (COLLECTIVE_LEAVE / OFF_DAY_ATTENDANCE) never carry
-     * EARLY_LEAVE unless a DINAS_LUAR agenda extends the effective window.
+     * EARLY_LEAVE against the effective end time.
      */
     private function earlyLeaveMinutesFor(AttendanceLog $log, CarbonImmutable $clockOutUtc, string $timezone): int
     {
@@ -592,10 +585,7 @@ class HrReviewController extends Controller
             ...($log->clock_out_anomaly_flags ?? []),
         ];
         $isNonEffective = in_array('OFF_DAY_ATTENDANCE', $flags, true);
-        $isDinas = $log->leaveRequest?->type === LeaveType::DINAS_LUAR
-            && $log->leaveRequest->scheduled_start_time !== null;
-
-        if ($isNonEffective && ! $isDinas) {
+        if ($isNonEffective) {
             return 0;
         }
 
@@ -613,8 +603,7 @@ class HrReviewController extends Controller
     }
 
     /**
-     * Snapshot-aware effective end time: schedule_end_time wins, then a DINAS_LUAR
-     * scheduled start + shift duration can extend it (PRD US-008).
+     * Snapshot-aware effective end time: schedule_end_time wins over shift end.
      */
     private function effectiveEndForLog(AttendanceLog $log, string $date, string $timezone): ?CarbonImmutable
     {
@@ -625,25 +614,7 @@ class HrReviewController extends Controller
         $effectiveEnd = $snapshotEnd
             ?? $this->scheduleResolver->effectiveEndTime($date, $timezone, $log->shift, $log->leaveRequest);
 
-        $dinas = $log->leaveRequest;
-
-        if ($dinas === null || $dinas->type !== LeaveType::DINAS_LUAR || $dinas->scheduled_start_time === null) {
-            return $effectiveEnd;
-        }
-
-        $dinasStart = CarbonImmutable::parse("{$date} {$dinas->scheduled_start_time}", $timezone);
-        $durationSeconds = 8 * 3600;
-
-        if ($log->schedule_start_time !== null && $log->schedule_end_time !== null) {
-            $snapshotStart = CarbonImmutable::parse("{$date} {$log->schedule_start_time}", $timezone);
-            $durationSeconds = max(3600, (int) $snapshotStart->diffInSeconds(CarbonImmutable::parse("{$date} {$log->schedule_end_time}", $timezone)));
-        }
-
-        $dinasEnd = $dinasStart->addSeconds($durationSeconds);
-
-        return $effectiveEnd === null || $dinasEnd->greaterThan($effectiveEnd)
-            ? $dinasEnd
-            : $effectiveEnd;
+        return $effectiveEnd;
     }
 
     /** PRD US-008: any HR decision touching a COLLECTIVE_LEAVE date refreshes the yearly deduction. */
