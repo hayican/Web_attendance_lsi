@@ -17,6 +17,16 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property string $nik
+ * @property string|null $nik_ktp
+ * @property string|null $phone
+ * @property Carbon|null $birth_date
+ * @property string|null $marital_status
+ * @property string|null $religion
+ * @property string|null $ktp_address
+ * @property string|null $current_address
+ * @property Carbon|null $contract_end_date
+ * @property string|null $bank_account_number
+ * @property string|null $bank_name
  * @property string $email
  * @property string $name
  * @property string $password
@@ -41,6 +51,16 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'nik',
+    'nik_ktp',
+    'phone',
+    'birth_date',
+    'marital_status',
+    'religion',
+    'ktp_address',
+    'current_address',
+    'contract_end_date',
+    'bank_account_number',
+    'bank_name',
     'email',
     'name',
     'password',
@@ -77,6 +97,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'can_view_audit_logs' => 'boolean',
             'deactivated_at' => 'datetime',
             'join_date' => 'date',
+            'birth_date' => 'date',
+            'contract_end_date' => 'date',
             'consent_accepted_at' => 'datetime',
             'email_verified_at' => 'datetime',
             'password' => 'hashed',

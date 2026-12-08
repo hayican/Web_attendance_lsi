@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Http\Controllers\Admin\EmployeeProfileController;
 use App\Http\Controllers\Admin\ExportController;
 use App\Http\Controllers\Admin\HrDashboardController;
 use App\Http\Controllers\Admin\HrManualAttendanceController;
@@ -98,6 +99,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('leaves/{leaveRequest}/reject', [LeaveApprovalController::class, 'reject'])->name('leaves.reject');
         Route::post('leaves/{leaveRequest}/partial-cancel', [LeaveApprovalController::class, 'partialCancel'])->name('leaves.partial-cancel');
 
+        Route::get('employees', [EmployeeProfileController::class, 'index'])->name('employees.index');
+        Route::get('employees/{user}', [EmployeeProfileController::class, 'show'])->name('employees.show');
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');

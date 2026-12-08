@@ -56,12 +56,23 @@ class MasterDataController extends Controller
             }
         }
 
-        $users = $userModels->map(function (User $u): array {
+        $users = $userModels->map(function (User $u) use ($nowJakarta): array {
             $arr = $u->toArray();
             $arr['join_date'] = $u->join_date->toDateString();
             $arr['reference_photo_signed_url'] = $u->reference_photo_url !== null
                 ? $this->imageEvidence->signedUrl($u->reference_photo_url)
                 : null;
+            $arr['nik_ktp_masked'] = $u->nik_ktp !== null
+                ? str_repeat('*', max(0, strlen($u->nik_ktp) - 4)).substr($u->nik_ktp, -4)
+                : null;
+            $arr['bank_account_number_masked'] = $u->bank_account_number !== null
+                ? str_repeat('*', max(0, strlen($u->bank_account_number) - 4)).substr($u->bank_account_number, -4)
+                : null;
+            $arr['contract_alert'] = $u->contract_end_date === null
+                ? null
+                : ($u->contract_end_date->lt($nowJakarta->startOfDay())
+                    ? 'EXPIRED'
+                    : ($u->contract_end_date->lte($nowJakarta->startOfDay()->addDays(30)) ? 'EXPIRING_SOON' : null));
 
             return $arr;
         });

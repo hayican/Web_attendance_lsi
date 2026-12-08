@@ -523,10 +523,21 @@ test('HR-created user has non-null email_verified_at, can access security settin
         'name' => 'Verified Employee',
         'email' => 'verified.emp@lsi.co.id',
         'password' => 'TempPass123!',
+        'password_confirmation' => 'TempPass123!',
         'role' => UserRole::EMPLOYEE->value,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => $pattern->id,
         'join_date' => '2026-01-10',
+        'phone' => '081234567890',
+        'nik_ktp' => '1234567890123456',
+        'birth_date' => '2000-01-01',
+        'marital_status' => 'BELUM_MENIKAH',
+        'religion' => 'ISLAM',
+        'ktp_address' => 'Jl. KTP No. 1',
+        'current_address' => 'Jl. Domisili No. 2',
+        'employment_status' => 'TETAP',
+        'bank_account_number' => '1234567890',
+        'bank_name' => 'BCA',
     ])->assertCreated();
 
     $createdUser = User::query()->findOrFail($createRes->json('user.id'));

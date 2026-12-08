@@ -47,7 +47,14 @@ class UserAdminController extends Controller
             'nik' => ['required', 'string', 'max:50', 'unique:users,nik'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'name' => ['required', 'string', 'max:255'],
-            'password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
+            'phone' => ['required', 'string', 'max:30'],
+            'nik_ktp' => ['required', 'digits:16', 'unique:users,nik_ktp'],
+            'birth_date' => ['required', 'date', 'before:today'],
+            'marital_status' => ['required', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
+            'religion' => ['required', Rule::in(['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'])],
+            'ktp_address' => ['required', 'string', 'max:1000'],
+            'current_address' => ['required', 'string', 'max:1000'],
+            'password' => ['required', 'confirmed', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
             'role' => ['required', Rule::enum(UserRole::class)],
             'office_location_id' => [
                 'required',
@@ -57,26 +64,23 @@ class UserAdminController extends Controller
                     ->where('status', LocationStatus::ACTIVE->value),
             ],
             'default_shift_pattern_id' => [
-                'nullable',
+                'required',
                 'integer',
                 Rule::exists('shift_patterns', 'id')->where('is_active', true),
             ],
             'join_date' => ['required', 'date'],
+            'employment_status' => ['required', Rule::in(['KONTRAK', 'TETAP'])],
+            'contract_end_date' => ['nullable', 'date', 'required_if:employment_status,KONTRAK', 'after_or_equal:join_date'],
+            'bank_account_number' => ['required', 'string', 'max:50'],
+            'bank_name' => ['nullable', 'string', 'max:100'],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
             'job_level' => ['nullable', 'string', 'max:100'],
-            'employment_status' => ['nullable', 'string', 'max:50'],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
         ]);
 
         $role = UserRole::from((string) $validated['role']);
-        $patternId = isset($validated['default_shift_pattern_id']) ? (int) $validated['default_shift_pattern_id'] : null;
-
-        if ($role !== UserRole::EMPLOYEE && $patternId === null) {
-            throw ValidationException::withMessages([
-                'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
-            ]);
-        }
+        $patternId = (int) $validated['default_shift_pattern_id'];
 
         $user = DB::transaction(function () use ($request, $validated, $actor, $role, $patternId): User {
             $created = User::query()->create([
@@ -89,10 +93,20 @@ class UserAdminController extends Controller
                 'office_location_id' => (int) $validated['office_location_id'],
                 'default_shift_pattern_id' => $patternId,
                 'join_date' => (string) $validated['join_date'],
+                'phone' => (string) $validated['phone'],
+                'nik_ktp' => (string) $validated['nik_ktp'],
+                'birth_date' => (string) $validated['birth_date'],
+                'marital_status' => (string) $validated['marital_status'],
+                'religion' => (string) $validated['religion'],
+                'ktp_address' => (string) $validated['ktp_address'],
+                'current_address' => (string) $validated['current_address'],
+                'employment_status' => (string) $validated['employment_status'],
+                'contract_end_date' => $validated['employment_status'] === 'KONTRAK' ? (string) $validated['contract_end_date'] : null,
+                'bank_account_number' => (string) $validated['bank_account_number'],
+                'bank_name' => $validated['bank_name'] ?? null,
                 'organization' => $validated['organization'] ?? null,
                 'job_position' => $validated['job_position'] ?? null,
                 'job_level' => $validated['job_level'] ?? null,
-                'employment_status' => $validated['employment_status'] ?? null,
                 'is_active' => true,
             ]);
 
@@ -127,6 +141,13 @@ class UserAdminController extends Controller
 
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'nik_ktp' => ['sometimes', 'nullable', 'digits:16', Rule::unique('users', 'nik_ktp')->ignore($user->id)],
+            'birth_date' => ['sometimes', 'nullable', 'date', 'before:today'],
+            'marital_status' => ['sometimes', 'nullable', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
+            'religion' => ['sometimes', 'nullable', Rule::in(['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'])],
+            'ktp_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'current_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'role' => ['sometimes', Rule::enum(UserRole::class)],
             'office_location_id' => [
                 'sometimes',
@@ -142,10 +163,13 @@ class UserAdminController extends Controller
             ],
             'join_date' => ['sometimes', 'date'],
             'is_active' => ['sometimes', 'boolean'],
+            'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
+            'contract_end_date' => ['sometimes', 'nullable', 'date', 'after_or_equal:join_date'],
+            'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'bank_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
             'job_level' => ['nullable', 'string', 'max:100'],
-            'employment_status' => ['nullable', 'string', 'max:50'],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
         ]);
 
@@ -165,16 +189,31 @@ class UserAdminController extends Controller
             ? UserRole::from((string) $validated['role'])
             : $user->role;
 
-        if (isset($validated['role'])) {
-            $finalPattern = array_key_exists('default_shift_pattern_id', $validated)
-                ? $validated['default_shift_pattern_id']
-                : $user->default_shift_pattern_id;
+        $finalEmployment = array_key_exists('employment_status', $validated)
+            ? $validated['employment_status']
+            : $user->employment_status;
+        $finalJoinDate = isset($validated['join_date']) ? (string) $validated['join_date'] : $user->join_date->toDateString();
 
-            if ($finalRole !== UserRole::EMPLOYEE && $finalPattern === null) {
+        if ($finalEmployment === 'TETAP') {
+            $validated['contract_end_date'] = null;
+        } elseif ($finalEmployment === 'KONTRAK') {
+            $contractEnd = array_key_exists('contract_end_date', $validated)
+                ? $validated['contract_end_date']
+                : $user->contract_end_date?->toDateString();
+
+            if ($contractEnd === null) {
                 throw ValidationException::withMessages([
-                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
+                    'contract_end_date' => ['Tanggal berakhir kontrak wajib diisi untuk status KONTRAK.'],
                 ]);
             }
+
+            if ($contractEnd < $finalJoinDate) {
+                throw ValidationException::withMessages([
+                    'contract_end_date' => ['Tanggal berakhir kontrak tidak boleh sebelum tanggal masuk.'],
+                ]);
+            }
+
+            $validated['contract_end_date'] = $contractEnd;
         }
 
         $deactivatedUser = false;
@@ -193,14 +232,6 @@ class UserAdminController extends Controller
             $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)
                 ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
                 : $lockedUser->default_shift_pattern_id;
-
-            if ($newRole !== UserRole::EMPLOYEE
-                && $oldRole === UserRole::EMPLOYEE
-                && $finalPatternId === null) {
-                throw ValidationException::withMessages([
-                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
-                ]);
-            }
 
             // Protect minimum 2 active HR_ADMINs atomically under row locks
             if ($lockedUser->role === UserRole::HR_ADMIN && ($newRole !== UserRole::HR_ADMIN || ! $newActive)) {

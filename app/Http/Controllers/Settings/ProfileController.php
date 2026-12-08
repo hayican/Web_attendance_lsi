@@ -32,6 +32,26 @@ class ProfileController extends Controller
             'profilePhotoUrl' => $user->reference_photo_url !== null
                 ? $this->imageEvidence->signedUrl($user->reference_photo_url)
                 : null,
+            'employeeProfile' => [
+                'nik' => $user->nik,
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'nik_ktp' => $user->nik_ktp,
+                'birth_date' => $user->birth_date?->toDateString(),
+                'marital_status' => $user->marital_status,
+                'religion' => $user->religion,
+                'ktp_address' => $user->ktp_address,
+                'current_address' => $user->current_address,
+                'join_date' => $user->join_date->toDateString(),
+                'employment_status' => $user->employment_status,
+                'contract_end_date' => $user->contract_end_date?->toDateString(),
+                'bank_account_number' => $user->bank_account_number,
+                'bank_name' => $user->bank_name,
+                'organization' => $user->organization,
+                'job_position' => $user->job_position,
+                'job_level' => $user->job_level,
+            ],
         ]);
     }
 }
