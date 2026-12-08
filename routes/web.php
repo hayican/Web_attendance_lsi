@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\UserRole;
 use App\Http\Controllers\Admin\EmployeeProfileController;
 use App\Http\Controllers\Admin\ExportController;
 use App\Http\Controllers\Admin\HrDashboardController;
@@ -27,6 +26,7 @@ use App\Http\Controllers\Auth\ConsentController;
 use App\Http\Controllers\Leave\LeaveController;
 use App\Http\Controllers\Security\EvidenceController;
 use App\Http\Controllers\Security\TokenController;
+use App\Http\Responses\LoginResponse;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -50,14 +50,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         /** @var User $user */
         $user = $request->user();
 
-        if ($user->role === UserRole::HR_ADMIN) {
-            $isMobile = $request->header('Sec-CH-UA-Mobile') === '?1'
-                || preg_match('/(Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile)/i', (string) $request->userAgent()) === 1;
-
-            return redirect()->to($isMobile ? '/admin/absen-saya' : '/admin/dashboard');
-        }
-
-        return redirect()->to('/attendance/office');
+        return redirect()->to(LoginResponse::landingPath($request, $user));
     })->name('dashboard');
 
     Route::middleware('role:EMPLOYEE,HR_ADMIN')->group(function () {
