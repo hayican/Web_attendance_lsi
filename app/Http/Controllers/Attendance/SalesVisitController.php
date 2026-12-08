@@ -29,13 +29,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 use Throwable;
 
 class SalesVisitController extends Controller
 {
-    private const MAX_CANCELS_PER_DAY = 3;
+    public const MAX_CANCELS_PER_DAY = 3;
 
     public function __construct(
         private readonly GeoLocationService $geo,
@@ -46,133 +44,6 @@ class SalesVisitController extends Controller
         private readonly AttendanceHelperService $helper,
         private readonly LeaveBalanceService $balanceService,
     ) {}
-
-    public function index(Request $request): Response
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $user->load('officeLocation');
-
-        /** @var Location $homeOffice */
-        $homeOffice = $user->officeLocation;
-        $nowUtc = CarbonImmutable::now('UTC');
-        $todayBranch = $nowUtc->setTimezone($homeOffice->timezone)->toDateString();
-
-        // On-the-fly auto-close stale IN_PROGRESS visits from prior dates (US-005)
-        $this->autoCloseStaleVisits($user->id, $todayBranch);
-
-        $activeVisit = SalesVisit::query()
-            ->with('outletLocation')
-            ->where('user_id', $user->id)
-            ->where('visit_status', VisitStatus::IN_PROGRESS)
-            ->first();
-
-        $recentOutletIds = SalesVisit::query()
-            ->where('user_id', $user->id)
-            ->where('visit_status', '!=', VisitStatus::CANCELLED)
-            ->latest('visit_in_at')
-            ->limit(30)
-            ->pluck('outlet_location_id')
-            ->unique()
-            ->take(5)
-            ->values();
-
-        $recentOutlets = Location::query()
-            ->whereIn('id', $recentOutletIds)
-            ->where(function ($query) use ($user): void {
-                $query->where('status', LocationStatus::ACTIVE)
-                    ->orWhere(function ($sub) use ($user): void {
-                        $sub->where('status', LocationStatus::PENDING_VERIFICATION)
-                            ->where('created_by', $user->id);
-                    });
-            })
-            ->get()
-            ->sortBy(fn (Location $loc): int => (int) $recentOutletIds->search($loc->id))
-            ->map(fn (Location $loc): array => $this->serializeOutlet($loc, null))
-            ->values();
-
-        $cancelledTodayCount = SalesVisit::query()
-            ->where('user_id', $user->id)
-            ->whereDate('visit_date', $todayBranch)
-            ->where('visit_status', VisitStatus::CANCELLED)
-            ->count();
-
-        $cancelRemainingToday = max(0, self::MAX_CANCELS_PER_DAY - $cancelledTodayCount);
-
-        $todayVisits = SalesVisit::query()
-            ->with(['outletLocation', 'activityCategory'])
-            ->where('user_id', $user->id)
-            ->whereDate('visit_date', $todayBranch)
-            ->orderBy('visit_in_at')
-            ->get()
-            ->map(fn (SalesVisit $visit): array => [
-                'id' => $visit->id,
-                'outlet_name' => $visit->outletLocation->name,
-                'outlet_code' => $visit->outletLocation->code,
-                'outlet_address' => $visit->outletLocation->address,
-                'outlet_timezone' => $visit->outletLocation->timezone,
-                'visit_in_time' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
-                'visit_out_time' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
-                'duration_minutes' => $visit->duration_minutes,
-                'activity_category_name' => $visit->activityCategory?->name,
-                'visit_notes' => $visit->visit_notes,
-                'visit_in_notes' => $visit->visit_in_notes,
-                'cancel_reason' => $visit->cancel_reason,
-                'visit_status' => $visit->visit_status->value,
-                'verification_status' => $visit->verification_status->value,
-                'source' => $visit->source->value,
-                'reject_reason' => $visit->reject_reason,
-            ])
-            ->values();
-
-        $categories = ActivityCategory::query()
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name', 'exempt_short_duration']);
-
-        $rejectedOutlets = Location::query()
-            ->where('type', LocationType::OUTLET)
-            ->where('created_by', $user->id)
-            ->where('status', LocationStatus::INACTIVE)
-            ->latest('updated_at')
-            ->limit(5)
-            ->get()
-            ->map(fn (Location $loc): array => [
-                'id' => $loc->id,
-                'name' => $loc->name,
-                'address' => $loc->address,
-                'reject_reason' => $loc->reject_reason,
-            ])
-            ->values();
-
-        return Inertia::render('sales/Kunjungan', [
-            'homeTimezone' => $homeOffice->timezone,
-            'todayDate' => $todayBranch,
-            'serverTimeIso' => $nowUtc->toIso8601String(),
-            'isDayOff' => ! $this->balanceService->isEffectiveWorkDay($user, $todayBranch),
-            'hasApprovedTimeOff' => $this->scheduleResolver->hasApprovedTimeOff($user->id, $todayBranch),
-            'rejectedOutlets' => $rejectedOutlets,
-            'activeVisit' => $activeVisit !== null ? [
-                'id' => $activeVisit->id,
-                'outlet_name' => $activeVisit->outletLocation->name,
-                'outlet_code' => $activeVisit->outletLocation->code,
-                'outlet_address' => $activeVisit->outletLocation->address,
-                'outlet_radius_m' => $activeVisit->outlet_radius_m ?? $activeVisit->outletLocation->radius_m,
-                'outlet_timezone' => $activeVisit->outletLocation->timezone,
-                'visit_in_at' => $activeVisit->visit_in_at?->toIso8601String(),
-                'visit_in_time' => $activeVisit->visit_in_at?->setTimezone($activeVisit->outletLocation->timezone)->format('H:i'),
-                'verification_status' => $activeVisit->verification_status->value,
-                'reject_reason' => $activeVisit->reject_reason,
-                'can_cancel' => $cancelRemainingToday > 0
-                    && $activeVisit->visit_in_at !== null
-                    && $activeVisit->visit_in_at->diffInSeconds($nowUtc) <= 300,
-                'cancel_remaining_today' => $cancelRemainingToday,
-            ] : null,
-            'recentOutlets' => $recentOutlets,
-            'todayVisits' => $todayVisits,
-            'categories' => $categories,
-        ]);
-    }
 
     public function searchOutlets(Request $request): JsonResponse
     {

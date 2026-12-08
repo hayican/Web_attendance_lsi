@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -145,5 +146,29 @@ class User extends Authenticatable implements MustVerifyEmail
     public function leaveBalances(): HasMany
     {
         return $this->hasMany(LeaveBalance::class, 'user_id');
+    }
+
+    public static function maskLastFour(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return str_repeat('*', max(0, strlen($value) - 4)).substr($value, -4);
+    }
+
+    public function contractAlert(CarbonImmutable $today): ?string
+    {
+        if ($this->contract_end_date === null) {
+            return null;
+        }
+
+        $start = $today->startOfDay();
+
+        if ($this->contract_end_date->lt($start)) {
+            return 'EXPIRED';
+        }
+
+        return $this->contract_end_date->lte($start->addDays(30)) ? 'EXPIRING_SOON' : null;
     }
 }

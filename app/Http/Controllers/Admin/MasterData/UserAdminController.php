@@ -164,7 +164,7 @@ class UserAdminController extends Controller
             'join_date' => ['sometimes', 'date'],
             'is_active' => ['sometimes', 'boolean'],
             'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
-            'contract_end_date' => ['sometimes', 'nullable', 'date', 'after_or_equal:join_date'],
+            'contract_end_date' => ['sometimes', 'nullable', 'date'],
             'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
             'bank_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'organization' => ['nullable', 'string', 'max:150'],
@@ -232,6 +232,13 @@ class UserAdminController extends Controller
             $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)
                 ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
                 : $lockedUser->default_shift_pattern_id;
+
+            if ($finalPatternId === null
+                && (array_key_exists('default_shift_pattern_id', $validated) || $newRole !== $oldRole)) {
+                throw ValidationException::withMessages([
+                    'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk semua role.'],
+                ]);
+            }
 
             // Protect minimum 2 active HR_ADMINs atomically under row locks
             if ($lockedUser->role === UserRole::HR_ADMIN && ($newRole !== UserRole::HR_ADMIN || ! $newActive)) {

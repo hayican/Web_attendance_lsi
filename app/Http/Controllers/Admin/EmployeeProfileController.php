@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\LocationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Location;
 use App\Models\ShiftPattern;
@@ -27,7 +28,6 @@ class EmployeeProfileController extends Controller
         ]);
 
         $today = CarbonImmutable::now('Asia/Jakarta')->startOfDay();
-        $soon = $today->addDays(30);
 
         $users = User::query()
             ->with(['officeLocation:id,name', 'defaultShiftPattern:id,name'])
@@ -36,13 +36,15 @@ class EmployeeProfileController extends Controller
             ->when(array_key_exists('is_active', $filters), fn ($q) => $q->where('is_active', (bool) $filters['is_active']))
             ->when(isset($filters['search']), function ($q) use ($filters): void {
                 $term = trim((string) $filters['search']);
-                $q->where(function ($inner) use ($term): void {
-                    $inner->where('name', 'like', "%{$term}%")
-                        ->orWhere('nik', 'like', "%{$term}%")
-                        ->orWhere('email', 'like', "%{$term}%");
+                $escaped = '%'.addcslashes($term, '%_\\').'%';
+                $q->where(function ($inner) use ($escaped): void {
+                    $inner->whereRaw("name LIKE ? ESCAPE '\\'", [$escaped])
+                        ->orWhereRaw("nik LIKE ? ESCAPE '\\'", [$escaped])
+                        ->orWhereRaw("email LIKE ? ESCAPE '\\'", [$escaped]);
                 });
             })
             ->orderBy('name')
+            // shortcut: full list per HR request; shape stays identical for the Vue table.
             ->get()
             ->map(fn (User $user): array => [
                 'id' => $user->id,
@@ -50,8 +52,8 @@ class EmployeeProfileController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'phone' => $user->phone,
-                'nik_ktp_masked' => $this->maskNikKtp($user->nik_ktp),
-                'bank_account_number_masked' => $this->maskBank($user->bank_account_number),
+                'nik_ktp_masked' => User::maskLastFour($user->nik_ktp),
+                'bank_account_number_masked' => User::maskLastFour($user->bank_account_number),
                 'bank_name' => $user->bank_name,
                 'role' => $user->role->value,
                 'office_location_id' => $user->office_location_id,
@@ -62,12 +64,12 @@ class EmployeeProfileController extends Controller
                 'is_active' => $user->is_active,
                 'join_date' => $user->join_date->toDateString(),
                 'contract_end_date' => $user->contract_end_date?->toDateString(),
-                'contract_alert' => $this->contractAlert($user->contract_end_date, $today, $soon),
+                'contract_alert' => $user->contractAlert($today),
             ]);
 
         return Inertia::render('admin/EmployeeProfiles', [
             'users' => $users,
-            'offices' => Location::query()->where('type', 'OFFICE')->orderBy('name')->get(['id', 'name']),
+            'offices' => Location::query()->where('type', 'OFFICE')->where('status', LocationStatus::ACTIVE)->orderBy('name')->get(['id', 'name']),
             'shiftPatterns' => ShiftPattern::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'filters' => $filters,
             'options' => [
@@ -112,38 +114,5 @@ class EmployeeProfileController extends Controller
                 ? $this->imageEvidence->signedUrl($user->reference_photo_url)
                 : null,
         ]);
-    }
-
-    private function maskNikKtp(?string $value): ?string
-    {
-        if ($value === null || $value === '') {
-            return null;
-        }
-
-        return str_repeat('*', max(0, strlen($value) - 4)).substr($value, -4);
-    }
-
-    private function maskBank(?string $value): ?string
-    {
-        if ($value === null || $value === '') {
-            return null;
-        }
-
-        return str_repeat('*', max(0, strlen($value) - 4)).substr($value, -4);
-    }
-
-    private function contractAlert(?\DateTimeInterface $end, CarbonImmutable $today, CarbonImmutable $soon): ?string
-    {
-        if ($end === null) {
-            return null;
-        }
-
-        $end = CarbonImmutable::instance($end);
-
-        if ($end->lt($today)) {
-            return 'EXPIRED';
-        }
-
-        return $end->lte($soon) ? 'EXPIRING_SOON' : null;
     }
 }
