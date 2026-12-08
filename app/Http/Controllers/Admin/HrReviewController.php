@@ -501,7 +501,7 @@ class HrReviewController extends Controller
 
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:100'],
-            'items.*.kind' => ['required', 'in:attendance,visit'],
+            'items.*.kind' => ['required', 'in:attendance'],
             'items.*.id' => ['required', 'integer'],
             'items.*.phase' => ['nullable', 'in:clock_in,clock_out'],
         ]);
@@ -535,25 +535,6 @@ class HrReviewController extends Controller
                             'clock_out_reviewed_at' => now('UTC'),
                         ]);
                         $this->syncCollectiveLeaveFor($log->user, $log->work_date->toDateString());
-                        $approved++;
-                    }
-                } else {
-                    $visit = SalesVisit::query()->lockForUpdate()->find((int) $item['id']);
-                    if ($visit === null
-                        || $visit->user_id === $actor->id
-                        || in_array($visit->visit_status, [VisitStatus::IN_PROGRESS, VisitStatus::CANCELLED], true)) {
-                        continue;
-                    }
-                    if (array_intersect($visit->anomaly_flags ?? [], self::BULK_EXCLUDED_FLAGS) !== []) {
-                        continue;
-                    }
-                    if ($visit->verification_status === VerificationStatus::PENDING_REVIEW) {
-                        $visit->update([
-                            'verification_status' => VerificationStatus::APPROVED,
-                            'reviewed_by' => $actor->id,
-                            'reviewed_at' => now('UTC'),
-                        ]);
-                        $this->syncCollectiveLeaveFor($visit->user, $visit->visit_date->toDateString());
                         $approved++;
                     }
                 }

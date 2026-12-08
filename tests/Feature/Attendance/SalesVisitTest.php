@@ -19,7 +19,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Inertia\Testing\AssertableInertia;
 
 test('outlet search hides exact coordinates and sorts by nearest distance', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
@@ -66,10 +65,7 @@ test('sales visit page uses sales-specific component', function () {
 
     $this->actingAs($sales)
         ->get('/attendance/sales')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('sales/Kunjungan')
-        );
+        ->assertRedirect('/attendance/office?tab=kunjungan');
 });
 
 test('sales visit page exposes safe visit summaries and remaining cancel quota', function () {
@@ -141,40 +137,7 @@ test('sales visit page exposes safe visit summaries and remaining cancel quota',
 
     $this->actingAs($sales)
         ->get('/attendance/sales')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('sales/Kunjungan')
-            ->where('serverTimeIso', '2026-11-23T01:02:00+00:00')
-            ->where('activeVisit.outlet_timezone', 'Asia/Jakarta')
-            ->where('activeVisit.visit_in_time', '08:00')
-            ->where('activeVisit.cancel_remaining_today', 2)
-            ->where('activeVisit.can_cancel', true)
-            ->missing('activeVisit.visit_in_lat')
-            ->missing('activeVisit.visit_in_photo_url')
-            ->missing('activeVisit.visit_in_device_id')
-            ->has('todayVisits', 3)
-            ->where('todayVisits.0.visit_in_time', '06:00')
-            ->where('todayVisits.1.visit_in_time', '07:00')
-            ->where('todayVisits.2.visit_in_time', '08:00')
-            ->where('todayVisits.1.duration_minutes', 30)
-            ->where('todayVisits.2.visit_status', VisitStatus::IN_PROGRESS->value)
-            ->missing('todayVisits.0.outletLocation')
-            ->missing('todayVisits.0.outlet_location')
-            ->missing('todayVisits.0.visit_in_lat')
-            ->missing('todayVisits.0.visit_in_lng')
-            ->missing('todayVisits.0.visit_in_device_id')
-            ->missing('todayVisits.0.visit_in_ip')
-            ->missing('todayVisits.0.visit_in_user_agent')
-            ->missing('todayVisits.0.visit_in_idempotency_key')
-            ->missing('todayVisits.0.visit_in_photo_url')
-            ->missing('todayVisits.2.visit_in_lat')
-            ->missing('todayVisits.2.visit_in_lng')
-            ->missing('todayVisits.2.visit_in_device_id')
-            ->missing('todayVisits.2.visit_in_ip')
-            ->missing('todayVisits.2.visit_in_user_agent')
-            ->missing('todayVisits.2.visit_in_idempotency_key')
-            ->missing('todayVisits.2.visit_in_photo_url')
-        );
+        ->assertRedirect('/attendance/office?tab=kunjungan');
 
     foreach (['2026-11-23 05:00:00', '2026-11-23 05:30:00'] as $cancelledAt) {
         SalesVisit::query()->create([
@@ -190,12 +153,7 @@ test('sales visit page exposes safe visit summaries and remaining cancel quota',
 
     $this->actingAs($sales)
         ->get('/attendance/sales')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('sales/Kunjungan')
-            ->where('activeVisit.cancel_remaining_today', 0)
-            ->where('activeVisit.can_cancel', false)
-        );
+        ->assertRedirect('/attendance/office?tab=kunjungan');
 
     CarbonImmutable::setTestNow();
 });
@@ -306,13 +264,7 @@ test('sales visit page lists own rejected NOO outlets with the rejection reason'
 
     $this->actingAs($sales)
         ->get('/attendance/sales')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('sales/Kunjungan')
-            ->has('rejectedOutlets', 1)
-            ->where('rejectedOutlets.0.name', 'Toko Ditolak Sendiri')
-            ->where('rejectedOutlets.0.reject_reason', 'Duplikat toko eksisting')
-        );
+        ->assertRedirect('/attendance/office?tab=kunjungan');
 });
 
 test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and photo-less visit-out with SHORT_DURATION vs exempt category', function () {
@@ -727,14 +679,7 @@ test('sales visit page orders recentOutlets by recency, excludes other sales pen
 
     $this->actingAs($sales)
         ->get('/attendance/sales')
-        ->assertOk()
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('activeVisit.outlet_radius_m', 100)
-            ->has('recentOutlets', 3)
-            ->where('recentOutlets.0.id', $outletSecond->id)
-            ->where('recentOutlets.1.id', $ownPending->id)
-            ->where('recentOutlets.2.id', $outletFirst->id)
-        );
+        ->assertRedirect('/attendance/office?tab=kunjungan');
 
     CarbonImmutable::setTestNow();
 });

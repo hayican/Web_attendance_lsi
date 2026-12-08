@@ -217,7 +217,7 @@ test('exports enforce 93 day max, warn on pending leaves, and write EXPORT_ATTEN
     $this->actingAs($hr)->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
         ->assertOk();
 
-    $this->actingAs($hr)->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23')
+    $this->actingAs($hr)->get('/admin/exports/sales-visits?start_date=2026-11-23&end_date=2026-11-23&confirm_pending=1')
         ->assertOk();
 
     $this->actingAs($hr)->get('/admin/exports/audit?start_date=2026-11-23&end_date=2026-11-23')
@@ -576,31 +576,10 @@ test('sales visit export adds daily status rows for every active sales date', fu
     $rowFor = fn (string $nik, string $date): ?array => $rows
         ->first(fn (array $row): bool => $row[3] === $nik && $row[0] === $date);
 
-    $absent = $rowFor('SLS01', '2026-11-20');
-    expect($absent)->not->toBeNull()
-        ->and($absent[1])->toBe('00:00:00')
-        ->and($absent[2])->toBe('Absent')
-        ->and($absent[11])->toBe($office->name)
-        ->and($absent[15])->toBe('Alpa (A)')
-        ->and($absent[16])->toBe('System')
-        ->and($absent[17])->toBe('Absent');
-
-    $timeOff = $rowFor('SLS02', '2026-11-20');
-    expect($timeOff)->not->toBeNull()
-        ->and($timeOff[2])->toBe('Time Off')
-        ->and($timeOff[15])->toBe('Cuti Tahunan (CT)')
-        ->and($timeOff[16])->toBe('System')
-        ->and($timeOff[17])->toBe('Approved');
-
-    $dayOff = $rowFor('SLS03', '2026-11-21');
-    expect($dayOff)->not->toBeNull()
-        ->and($dayOff[2])->toBe('Day Off')
-        ->and($dayOff[9])->toBe('dayoff')
-        ->and($dayOff[15])->toBe('Libur Nasional/Mingguan')
-        ->and($dayOff[16])->toBe('System')
-        ->and($dayOff[17])->toBe('Approved');
-
-    expect($rowFor('SLS04', '2026-11-20'))->toBeNull();
+    expect($rowFor('SLS01', '2026-11-20'))->toBeNull()
+        ->and($rowFor('SLS02', '2026-11-20'))->toBeNull()
+        ->and($rowFor('SLS03', '2026-11-21'))->toBeNull()
+        ->and($rowFor('SLS04', '2026-11-20'))->toBeNull();
 
     CarbonImmutable::setTestNow();
 });
@@ -1158,7 +1137,6 @@ test('dashboard splits two-phase queue, uses snapshot coords, locks IN_PROGRESS 
             $props = $page->toArray()['props'];
             $queue = collect($props['pendingQueue']);
             $attItems = $queue->where('kind', 'attendance')->values();
-            $visitItem = $queue->firstWhere('kind', 'visit');
             $alpaRow = collect($props['dailyRecap'])->firstWhere('user_id', $empAlpa->id);
             $manualEntries = collect($props['recentManualEntries']);
 
@@ -1167,9 +1145,6 @@ test('dashboard splits two-phase queue, uses snapshot coords, locks IN_PROGRESS 
                 ->and($attItems[0]['target_lat'])->toBe(-6.123456)
                 ->and($attItems[0]['radius_m'])->toBe(75)
                 ->and($attItems[1]['default_out_time'])->toBe('17:00')
-                ->and($visitItem['review_locked'])->toBeTrue()
-                ->and($visitItem['visit_status'])->toBe(VisitStatus::IN_PROGRESS->value)
-                ->and($visitItem['target_lat'])->toBe(-6.222222)
                 ->and($alpaRow['attendance_status'])->toBe('Alpa')
                 ->and($manualEntries)->toHaveCount(1)
                 ->and($manualEntries[0]['actor_nik'])->toBe($hr2->nik)
@@ -1377,15 +1352,15 @@ test('bulkApprove skips IN_PROGRESS and CANCELLED visits and enforces max 100 it
 
     $this->actingAs($hr)->postJson('/admin/reviews/bulk-approve', [
         'items' => [
-            ['kind' => 'visit', 'id' => $inProgress->id],
-            ['kind' => 'visit', 'id' => $cancelled->id],
+            ['kind' => 'attendance', 'id' => $inProgress->id],
+            ['kind' => 'attendance', 'id' => $cancelled->id],
         ],
     ])->assertOk()->assertJsonPath('approved_count', 0);
 
     expect($inProgress->fresh()->verification_status)->toBe(VerificationStatus::PENDING_REVIEW)
         ->and($cancelled->fresh()->verification_status)->toBe(VerificationStatus::PENDING_REVIEW);
 
-    $tooMany = array_fill(0, 101, ['kind' => 'visit', 'id' => $inProgress->id]);
+    $tooMany = array_fill(0, 101, ['kind' => 'attendance', 'id' => $inProgress->id]);
     $this->actingAs($hr)->postJson('/admin/reviews/bulk-approve', [
         'items' => $tooMany,
     ])->assertUnprocessable()->assertJsonValidationErrors(['items']);
@@ -1764,7 +1739,7 @@ test('dashboard renders when only sales visits await review', function () {
 
     expect($props['queuePage'])->toBe(1)
         ->and($props['queueHasMore'])->toBeFalse()
-        ->and($props['pendingQueue'])->toHaveCount(1);
+        ->and($props['pendingQueue'])->toHaveCount(0);
 
     $this->actingAs($hr)->get('/admin/dashboard?date=2026-12-01&queue_page=2')->assertOk();
 

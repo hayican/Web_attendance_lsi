@@ -383,6 +383,8 @@ class HrDashboardController extends Controller
                         'verification_status' => $v->verification_status->value,
                         'anomaly_flags' => $v->anomaly_flags ?? [],
                         'notes' => $v->visit_notes ?? $v->visit_in_notes,
+                        'is_within_radius' => (float) ($v->visit_in_distance_m ?? 0) <= ($v->outlet_radius_m ?? $v->outletLocation->radius_m),
+                        'radius_label' => (float) ($v->visit_in_distance_m ?? 0) <= ($v->outlet_radius_m ?? $v->outletLocation->radius_m) ? 'Di dalam radius' : 'Di luar radius',
                     ];
                 });
             })
@@ -433,7 +435,7 @@ class HrDashboardController extends Controller
             'activeHolidays' => $activeHolidays,
             'dailyRecap' => $dailyRecap,
             'salesVisits' => $salesVisits,
-            'pendingQueue' => $pendingAttendance->concat($pendingVisits)->values(),
+            'pendingQueue' => $pendingAttendance->values(),
             'queuePage' => $queuePage,
             'queueHasMore' => $queueHasMore,
             'recentManualEntries' => $recentManualEntries,

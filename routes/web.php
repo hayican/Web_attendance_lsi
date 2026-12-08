@@ -61,7 +61,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
     });
 
     Route::middleware('role:EMPLOYEE,HR_ADMIN')->group(function () {
-        Route::get('attendance/sales', [SalesVisitController::class, 'index'])->name('attendance.sales');
+        Route::get('attendance/sales', fn () => redirect('/attendance/office?tab=kunjungan'))->name('attendance.sales');
         Route::get('attendance/sales/outlets', [SalesVisitController::class, 'searchOutlets'])->name('attendance.sales.outlets');
         Route::post('attendance/sales/noo', [SalesVisitController::class, 'storeNoo'])->name('attendance.sales.noo');
         Route::post('attendance/sales/visit-in', [SalesVisitController::class, 'visitIn'])->name('attendance.sales.visit-in');

@@ -9,6 +9,7 @@ use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
+use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
@@ -52,7 +53,7 @@ class OfficeAttendanceController extends Controller
             ? 'admin/AbsenSayaMobile'
             : 'office/Absen';
 
-        return $this->renderAttendancePage($user, $component);
+        return $this->renderAttendancePage($request, $user, $component);
     }
 
     public function adminIndex(Request $request): Response
@@ -60,10 +61,10 @@ class OfficeAttendanceController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return $this->renderAttendancePage($user, 'admin/AbsenSaya');
+        return $this->renderAttendancePage($request, $user, 'admin/AbsenSaya');
     }
 
-    private function renderAttendancePage(User $user, string $component): Response
+    private function renderAttendancePage(Request $request, User $user, string $component): Response
     {
         $user->load(['officeLocation', 'defaultShiftPattern']);
 
@@ -135,6 +136,61 @@ class OfficeAttendanceController extends Controller
                 'clock_out_flags' => $log->clock_out_anomaly_flags ?? [],
             ]);
 
+        $activeVisit = SalesVisit::query()
+            ->with('outletLocation:id,name,code,address,timezone,latitude,longitude,radius_m')
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->where('visit_status', VisitStatus::IN_PROGRESS)
+            ->first();
+
+        $todayVisits = SalesVisit::query()
+            ->with('outletLocation:id,name,code,address,timezone,latitude,longitude,radius_m')
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->orderByDesc('visit_in_at')
+            ->get()
+            ->map(fn (SalesVisit $visit): array => [
+                'id' => $visit->id,
+                'outlet_name' => $visit->outletLocation->name,
+                'outlet_code' => $visit->outletLocation->code,
+                'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
+                'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
+                'visit_status' => $visit->visit_status->value,
+                'verification_status' => $visit->verification_status->value,
+                'is_within_radius' => (float) ($visit->visit_in_distance_m ?? 0) <= ($visit->outlet_radius_m ?? $visit->outletLocation->radius_m),
+                'radius_label' => (float) ($visit->visit_in_distance_m ?? 0) <= ($visit->outlet_radius_m ?? $visit->outletLocation->radius_m) ? 'Di dalam radius' : 'Di luar radius',
+            ])->values();
+
+        $recentOutlets = SalesVisit::query()
+            ->with('outletLocation:id,name,code')
+            ->where('user_id', $user->id)
+            ->latest('visit_date')
+            ->limit(5)
+            ->get()
+            ->pluck('outletLocation')
+            ->filter()
+            ->unique('id')
+            ->values()
+            ->map(fn ($outlet): array => ['id' => $outlet->id, 'name' => $outlet->name, 'code' => $outlet->code]);
+
+        $activityCategories = ActivityCategory::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $canVisitIn = $activeLog !== null
+            && $activeLog->clock_out_at === null
+            && $activeLog->clock_out_status === null
+            && in_array($activeLog->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::PENDING_REVIEW, VerificationStatus::APPROVED], true);
+
+        $cancelQuotaRemaining = max(0, 5 - SalesVisit::query()
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $workDate)
+            ->where('visit_status', VisitStatus::CANCELLED)
+            ->count());
+
+        $activeTab = $request->query('tab') === 'kunjungan' ? 'kunjungan' : 'absensi';
+
         return Inertia::render($component, [
             'office' => [
                 'id' => $office->id,
@@ -169,6 +225,17 @@ class OfficeAttendanceController extends Controller
             'rejectedLog' => $rejectedLog !== null ? $this->summarizeAttendanceLog($rejectedLog) : null,
             'canRetryRejected' => $canRetryRejected,
             'recentLogs' => $recentLogs,
+            'activeTab' => $activeTab,
+            'visitData' => [
+                'activeVisit' => $activeVisit,
+                'todayVisits' => $todayVisits,
+                'recentOutlets' => $recentOutlets,
+                'activityCategories' => $activityCategories,
+                'cancelQuotaRemaining' => $cancelQuotaRemaining,
+                'canVisitIn' => $canVisitIn,
+                'visitInBlockedReason' => $canVisitIn ? null : 'Clock-In aktif hari ini wajib dilakukan sebelum Visit-In.',
+                'hasInProgressVisit' => $activeVisit !== null,
+            ],
         ]);
     }
 

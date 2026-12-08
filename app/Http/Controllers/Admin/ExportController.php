@@ -397,7 +397,7 @@ class ExportController extends Controller
 
         $salesUsers = User::query()
             ->with(['officeLocation:id,name,address,timezone,work_days'])
-            ->where('role', UserRole::EMPLOYEE)
+            ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
             ->whereDate('join_date', '<=', $endDate)
             ->where(function ($query) use ($startDate): void {
                 $query->whereNull('deactivated_at')
@@ -563,72 +563,6 @@ class ExportController extends Controller
                     continue;
                 }
 
-                $schedule = $schedulesByUserDate->get($key);
-                $dayHolidays = $holidaysByDate->get($dateStr, Collection::empty());
-                $hasHoliday = $dayHolidays->contains(
-                    fn (Holiday $holiday): bool => $holiday->location_id === null
-                        || $holiday->location_id === $user->office_location_id
-                );
-                $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $hasHoliday, $schedule);
-                $isGantiHari = $schedule !== null
-                    && $schedule->source === ScheduleSource::MANUAL_OVERRIDE
-                    && $schedule->is_day_off;
-                $isCollectiveLeave = $dayHolidays->contains(
-                    fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
-                );
-
-                /** @var LeaveRequestDay|null $leaveDay */
-                $leaveDay = $leaveDaysByUserDate->get($key);
-                /** @var LeaveRequest|null $leave */
-                $leave = $leaveDay?->leaveRequest;
-
-                $shiftName = 'MKT';
-                $shiftCode = 'MKT';
-                $shiftLabel = 'MKT';
-
-                if ($leave !== null) {
-                    $type = 'Time Off';
-                    $description = match ($leave->type) {
-                        LeaveType::CUTI => 'Cuti Tahunan ('.(string) ($mappings['timeoff_annual'] ?? 'CT').')',
-                        LeaveType::IZIN => 'Izin ('.(string) ($mappings['timeoff_izin'] ?? 'IZ').')',
-                        LeaveType::SAKIT => 'Sakit ('.(string) ($mappings['timeoff_sakit'] ?? 'SK').')',
-                    };
-                    $statusLabel = 'Approved';
-                } elseif ($isCollectiveLeave) {
-                    $type = 'Time Off';
-                    $collectiveCode = $this->balanceService->isEligibleForAnnualLeave($user, $cursor)
-                        ? (string) ($mappings['timeoff_collective'] ?? 'CB')
-                        : (string) ($mappings['timeoff_collective_unpaid'] ?? 'CBU');
-                    $description = "Cuti Bersama ({$collectiveCode})";
-                    $statusLabel = 'Approved';
-                } elseif (! $isEffectiveWorkDay) {
-                    $type = 'Day Off';
-                    $shiftName = 'dayoff';
-                    $shiftCode = 'dayoff';
-                    $shiftLabel = 'dayoff';
-                    $description = $isGantiHari ? 'Libur (Ganti Hari)' : 'Libur Nasional/Mingguan';
-                    $statusLabel = 'Approved';
-                } elseif ($dateStr < ($todayLocalByUser[$user->id] ?? $dateStr)) {
-                    $allRejected = $nonCancelled->isNotEmpty()
-                        && $nonCancelled->every(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::REJECTED);
-                    $type = 'Absent';
-                    $description = $allRejected
-                        ? "Alpa - Ditolak HR ({$absentCode})"
-                        : "Alpa ({$absentCode})";
-                    $statusLabel = $allRejected ? 'Rejected' : 'Absent';
-                } else {
-                    continue;
-                }
-
-                $rows[] = [
-                    $dateStr, '00:00:00', $type,
-                    $user->nik, $user->name, $user->job_position ?? '',
-                    '', '',
-                    $shiftName, $shiftCode, $shiftLabel,
-                    $user->officeLocation->name, $user->officeLocation->name, $user->officeLocation->address,
-                    '',
-                    $description, 'System', $statusLabel,
-                ];
             }
 
             /** @var Collection<int, SalesVisit> $dayExportRows */
@@ -640,6 +574,11 @@ class ExportController extends Controller
                     ? "{$visit->visit_in_lat},{$visit->visit_in_lng}"
                     : '';
                 $flag = $visit->source->value === 'MANUAL_HR' ? 'Manual HR' : 'Mobile App';
+                $inDistance = (float) ($visit->visit_in_distance_m ?? 0);
+                $inRadius = (float) ($visit->outlet_radius_m ?? $visit->outletLocation->radius_m);
+                $inLabel = $inDistance <= $inRadius ? 'Di dalam radius' : 'Di luar radius';
+                $outDistance = (float) ($visit->visit_out_distance_m ?? 0);
+                $outLabel = $outDistance <= $inRadius ? 'Di dalam radius' : 'Di luar radius';
                 $statusLabel = match ($visit->verification_status) {
                     VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED => 'Approved',
                     VerificationStatus::PENDING_REVIEW => 'Pending',
@@ -653,7 +592,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $coord, $visit->outletLocation->name, $flag, $statusLabel,
+                        $coord, $visit->outletLocation->name.' - '.$inLabel, $flag, $statusLabel,
                     ];
                 }
 
@@ -667,7 +606,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $outCoord, trim($visit->outletLocation->name.' - '.($visit->visit_notes ?? '')), $flag, $statusLabel,
+                        $outCoord, trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $flag, $statusLabel,
                     ];
                 }
             }
