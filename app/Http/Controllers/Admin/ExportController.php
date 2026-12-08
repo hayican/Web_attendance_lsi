@@ -13,6 +13,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Exports\TabularReportExport;
 use App\Http\Controllers\Controller;
+use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\ExportMapping;
 use App\Models\Holiday;
@@ -414,6 +415,8 @@ class ExportController extends Controller
             ->orderBy('visit_in_at')
             ->get();
 
+        $visitCategoryNames = $this->visitCategoryNames($rangeVisits);
+
         $visitsByUserDate = $rangeVisits->groupBy(
             fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString()
         );
@@ -588,7 +591,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $coord, $visit->outletLocation->name.' - '.$inLabel, $flag, $statusLabel,
+                        $coord, $this->withVisitCategory($visit->outletLocation->name.' - '.$inLabel, $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
                 }
 
@@ -602,7 +605,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $outCoord, trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $flag, $statusLabel,
+                        $outCoord, $this->withVisitCategory(trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
                 }
             }
@@ -680,6 +683,8 @@ class ExportController extends Controller
             ->orderBy('visit_in_at')
             ->get()
             ->groupBy(fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString());
+
+        $visitCategoryNames = $this->visitCategoryNames($visitsByUserDate->flatten(1));
 
         $rows = [];
         $cursor = $start;
@@ -766,7 +771,7 @@ class ExportController extends Controller
                             $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
                             $row[14] = $visit->reviewed_at?->setTimezone($visitTz)->format('Y-m-d H:i:s') ?? '-';
                             $row[15] = implode('|', $visit->anomaly_flags ?? []);
-                            $row[16] = $visit->cancel_reason ?? $visit->visit_in_notes ?? $visit->visit_notes ?? '';
+                            $row[16] = $this->withVisitCategory($visit->cancel_reason ?? $visit->visit_in_notes ?? $visit->visit_notes ?? '', $visit, $visitCategoryNames);
                             $row[17] = $visit->reject_reason ?? '';
                             $rows[] = $row;
                         }
@@ -941,6 +946,42 @@ class ExportController extends Controller
         }
 
         return [$start, $end, $actor, (string) ($validated['format'] ?? 'csv')];
+    }
+
+    /**
+     * @param  Collection<int, SalesVisit>  $visits
+     * @return array<int, string>
+     */
+    private function visitCategoryNames(Collection $visits): array
+    {
+        $ids = $visits
+            ->flatMap(fn (SalesVisit $visit): array => is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
+                ? array_map('intval', $visit->activity_category_ids)
+                : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []))
+            ->unique()
+            ->values();
+
+        return $ids->isEmpty()
+            ? []
+            : ActivityCategory::query()->whereIn('id', $ids)->pluck('name', 'id')->all();
+    }
+
+    /**
+     * @param  array<int, string>  $categoryNames
+     */
+    private function withVisitCategory(string $text, SalesVisit $visit, array $categoryNames): string
+    {
+        $ids = is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
+            ? array_map('intval', $visit->activity_category_ids)
+            : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []);
+        $label = implode(', ', array_values(array_filter(array_map(
+            fn (int $id): ?string => $categoryNames[$id] ?? null,
+            $ids,
+        ))));
+
+        return $label !== ''
+            ? trim($text.' | Kategori: '.$label, " \t\n\r\0\x0B|")
+            : $text;
     }
 
     /**

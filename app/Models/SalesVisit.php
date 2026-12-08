@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $visit_out_at
  * @property int|null $duration_minutes
  * @property int|null $activity_category_id
+ * @property list<int>|null $activity_category_ids
  * @property string|null $visit_out_lat
  * @property string|null $visit_out_lng
  * @property string|null $visit_out_accuracy_m
@@ -63,6 +64,7 @@ use Illuminate\Support\Carbon;
     'visit_out_at',
     'duration_minutes',
     'activity_category_id',
+    'activity_category_ids',
     'visit_notes',
     'visit_out_lat',
     'visit_out_lng',
@@ -103,6 +105,7 @@ class SalesVisit extends Model
             'visit_out_lng' => 'decimal:7',
             'visit_out_accuracy_m' => 'decimal:2',
             'visit_out_distance_m' => 'decimal:2',
+            'activity_category_ids' => 'array',
             'visit_status' => VisitStatus::class,
             'verification_status' => VerificationStatus::class,
             'anomaly_flags' => 'array',

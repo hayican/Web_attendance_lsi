@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Attendance;
 use App\Enums\AttendanceSource;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\SalesVisit;
 use App\Models\User;
@@ -95,16 +96,36 @@ class HistoryController extends Controller
             ->whereDate('visit_date', '>=', $startDate)
             ->whereDate('visit_date', '<=', $endDate)
             ->orderByDesc('visit_in_at')
-            ->get()
-            ->map(function (SalesVisit $visit): array {
+            ->get();
+
+        $visitCategoryIds = $salesVisits
+            ->flatMap(fn (SalesVisit $visit): array => is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
+                ? array_map('intval', $visit->activity_category_ids)
+                : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []))
+            ->unique()
+            ->values();
+        $visitCategoryNames = $visitCategoryIds->isEmpty()
+            ? []
+            : ActivityCategory::query()->whereIn('id', $visitCategoryIds)->pluck('name', 'id')->all();
+
+        $salesVisits = $salesVisits
+            ->map(function (SalesVisit $visit) use ($visitCategoryNames): array {
                 $radius = $visit->outlet_radius_m ?? $visit->outletLocation->radius_m;
                 $distance = (float) ($visit->visit_in_distance_m ?? 0);
+                $categoryIds = is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
+                    ? array_map('intval', $visit->activity_category_ids)
+                    : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []);
+                $categoryLabel = implode(', ', array_values(array_filter(array_map(
+                    fn (int $id): ?string => $visitCategoryNames[$id] ?? null,
+                    $categoryIds,
+                ))));
 
                 return [
                     'id' => $visit->id,
                     'date' => $visit->visit_date->toDateString(),
                     'outlet_name' => $visit->outletLocation->name,
                     'outlet_code' => $visit->outletLocation->code,
+                    'activity_category' => $categoryLabel !== '' ? $categoryLabel : '-',
                     'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
                     'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
                     'visit_status' => $visit->visit_status->value,

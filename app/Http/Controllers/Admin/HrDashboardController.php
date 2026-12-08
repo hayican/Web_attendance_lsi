@@ -143,7 +143,7 @@ class HrDashboardController extends Controller
             ->groupBy('user_id');
 
         $visitsByUser = SalesVisit::query()
-            ->with(['outletLocation:id,name,code', 'activityCategory:id,name', 'reviewer:id,name'])
+            ->with(['outletLocation:id,name,code', 'reviewer:id,name'])
             ->whereIn('user_id', $userIds)
             ->whereDate('visit_date', $selectedDate)
             ->orderBy('visit_in_at')
@@ -357,14 +357,14 @@ class HrDashboardController extends Controller
             ];
         })->values();
 
+        $visitCategoryNames = $this->activityCategoryNames($visitsByUser->flatten(1));
+
         $salesVisits = $users
             ->where('role', UserRole::EMPLOYEE)
-            ->flatMap(function (User $u) use ($visitsByUser): Collection {
+            ->flatMap(function (User $u) use ($visitsByUser, $visitCategoryNames): Collection {
                 $tz = $u->officeLocation->timezone;
 
-                return $visitsByUser->get($u->id, collect())->map(function (SalesVisit $v) use ($tz, $u): array {
-                    $category = $v->getRelation('activityCategory');
-
+                return $visitsByUser->get($u->id, collect())->map(function (SalesVisit $v) use ($tz, $u, $visitCategoryNames): array {
                     return [
                         'id' => $v->id,
                         'user_id' => $u->id,
@@ -372,7 +372,7 @@ class HrDashboardController extends Controller
                         'name' => $u->name,
                         'outlet_name' => $v->outletLocation->name,
                         'outlet_code' => $v->outletLocation->code ?? 'NOO',
-                        'activity_category' => $category instanceof ActivityCategory ? $category->name : '-',
+                        'activity_category' => $this->categoryLabel($v, $visitCategoryNames),
                         'visit_in' => $v->visit_in_at?->setTimezone($tz)->format('H:i'),
                         'visit_out' => $v->visit_out_at?->setTimezone($tz)->format('H:i'),
                         'duration_minutes' => $v->duration_minutes,
@@ -492,25 +492,81 @@ class HrDashboardController extends Controller
      */
     private function dailyVisits(string $date): Collection
     {
-        return SalesVisit::query()
+        $visits = SalesVisit::query()
             ->with([
                 'user:id,nik,name,office_location_id',
                 'user.officeLocation:id,name,timezone',
                 'outletLocation:id,name,code,radius_m',
-                'activityCategory:id,name',
             ])
             ->whereDate('visit_date', $date)
             ->orderBy('visit_in_at')
             ->orderBy('id')
-            ->get()
-            ->map(fn (SalesVisit $visit): array => $this->dailyVisitItem($visit))
+            ->get();
+
+        $categoryNames = $this->activityCategoryNames($visits);
+
+        return $visits
+            ->map(fn (SalesVisit $visit): array => $this->dailyVisitItem($visit, $categoryNames))
             ->values();
     }
 
     /**
+     * @param  Collection<int, SalesVisit>  $visits
+     * @return array<int, string>
+     */
+    private function activityCategoryNames(Collection $visits): array
+    {
+        $ids = $visits
+            ->flatMap(fn (SalesVisit $visit): array => $this->activityCategoryIds($visit))
+            ->unique()
+            ->values();
+
+        return $ids->isEmpty()
+            ? []
+            : ActivityCategory::query()->whereIn('id', $ids)->pluck('name', 'id')->all();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function activityCategoryIds(SalesVisit $visit): array
+    {
+        $ids = $visit->activity_category_ids;
+
+        if (is_array($ids) && $ids !== []) {
+            return array_map('intval', $ids);
+        }
+
+        return $visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : [];
+    }
+
+    /**
+     * @param  array<int, string>  $categoryNames
+     * @return list<string>
+     */
+    private function categoryNames(SalesVisit $visit, array $categoryNames): array
+    {
+        return array_values(array_filter(array_map(
+            fn (int $id): ?string => $categoryNames[$id] ?? null,
+            $this->activityCategoryIds($visit),
+        )));
+    }
+
+    /**
+     * @param  array<int, string>  $categoryNames
+     */
+    private function categoryLabel(SalesVisit $visit, array $categoryNames): string
+    {
+        $names = $this->categoryNames($visit, $categoryNames);
+
+        return $names !== [] ? implode(', ', $names) : '-';
+    }
+
+    /**
+     * @param  array<int, string>  $categoryNames
      * @return array<string, mixed>
      */
-    private function dailyVisitItem(SalesVisit $visit): array
+    private function dailyVisitItem(SalesVisit $visit, array $categoryNames): array
     {
         $timezone = $visit->user->officeLocation->timezone ?? 'Asia/Jakarta';
         $distance = $visit->visit_in_distance_m !== null ? (int) round((float) $visit->visit_in_distance_m) : null;
@@ -525,7 +581,7 @@ class HrDashboardController extends Controller
             'branch' => $visit->user->officeLocation?->name,
             'outlet_name' => $visit->outletLocation->name,
             'outlet_code' => $visit->outletLocation->code,
-            'activity_category' => $visit->activityCategory?->name,
+            'activity_category' => $this->categoryLabel($visit, $categoryNames),
             'visit_in' => $visit->visit_in_at?->setTimezone($timezone)->format('H:i'),
             'visit_out' => $visit->visit_out_at?->setTimezone($timezone)->format('H:i'),
             'visit_status' => $visit->visit_status->value,
@@ -543,14 +599,16 @@ class HrDashboardController extends Controller
             'user:id,nik,name,office_location_id',
             'user.officeLocation:id,name,timezone',
             'outletLocation:id,name,code,address,radius_m',
-            'activityCategory:id,name',
         ]);
+
+        $categoryNames = $this->activityCategoryNames(collect([$salesVisit]));
 
         $distance = $salesVisit->visit_in_distance_m !== null ? (int) round((float) $salesVisit->visit_in_distance_m) : null;
         $radius = $salesVisit->outlet_radius_m ?? $salesVisit->outletLocation->radius_m;
 
         return response()->json([
-            ...$this->dailyVisitItem($salesVisit),
+            ...$this->dailyVisitItem($salesVisit, $categoryNames),
+            'activity_categories' => $this->categoryNames($salesVisit, $categoryNames),
             'visit_date' => $salesVisit->visit_date->toDateString(),
             'visit_in_at' => $salesVisit->visit_in_at?->toIso8601String(),
             'visit_out_at' => $salesVisit->visit_out_at?->toIso8601String(),
