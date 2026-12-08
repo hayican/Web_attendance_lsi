@@ -96,6 +96,22 @@
                                     >
                                         Nonaktifkan
                                     </Button>
+                                {:else if loc.status === 'INACTIVE'}
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={busy}
+                                        class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+                                        onclick={() =>
+                                            sendJson(
+                                                `/admin/locations/${loc.id}`,
+                                                'PATCH',
+                                                { status: 'ACTIVE' },
+                                                `Kantor ${loc.name} diaktifkan kembali.`,
+                                            )}
+                                    >
+                                        Aktifkan
+                                    </Button>
                                 {/if}
                             </div>
                         </td>
