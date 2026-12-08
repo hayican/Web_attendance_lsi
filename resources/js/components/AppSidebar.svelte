@@ -5,7 +5,6 @@
     import Clock from '@lucide/svelte/icons/clock';
     import Database from '@lucide/svelte/icons/database';
     import FileCheck from '@lucide/svelte/icons/file-check';
-    import History from '@lucide/svelte/icons/history';
     import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
@@ -53,12 +52,11 @@
             ],
         },
         {
-            title: 'Pribadi & Audit',
+            title: 'Pribadi',
             items: [
                 { title: 'Absen Saya', href: '/admin/absen-saya', icon: MapPin },
                 { title: 'Riwayat Absensi', href: '/attendance/history', icon: Clock },
                 { title: 'Pengajuan Saya', href: '/admin/pengajuan-saya', icon: ClipboardList },
-                { title: 'Riwayat Audit', href: '/admin/audit-logs', icon: History },
                 { title: 'Profil Saya', href: profileHref, icon: User },
             ],
         },
