@@ -1297,7 +1297,7 @@
             <section class="overflow-x-auto rounded-2xl border border-border bg-card">
                 <div class="border-b border-border px-4 py-3">
                     <h2 class="text-base font-medium text-foreground">
-                        Rincian kunjungan toko sales ({salesVisits.length})
+                        Rekap Kunjungan ({salesVisits.length})
                     </h2>
                 </div>
                 {#if salesVisits.length === 0}
