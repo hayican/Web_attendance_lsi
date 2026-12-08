@@ -27,7 +27,7 @@ use Inertia\Testing\AssertableInertia;
 test('outlet search hides exact coordinates and sorts by nearest distance', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -62,7 +62,7 @@ test('sales visit page uses sales-specific component', function () {
         'timezone' => 'Asia/Jakarta',
     ]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -83,7 +83,7 @@ test('sales visit page exposes safe visit summaries and remaining cancel quota',
         'timezone' => 'Asia/Jakarta',
     ]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -206,7 +206,7 @@ test('sales visit page exposes safe visit summaries and remaining cancel quota',
 test('sales NOO requires <= 50m GPS accuracy and enforces duplicate warning', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -248,12 +248,12 @@ test('sales NOO requires <= 50m GPS accuracy and enforces duplicate warning', fu
 test('sales NOO duplicate check covers pending outlets submitted by other sales', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $otherSales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -281,12 +281,12 @@ test('sales NOO duplicate check covers pending outlets submitted by other sales'
 test('sales visit page lists own rejected NOO outlets with the rejection reason', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $otherSales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -324,7 +324,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -476,7 +476,7 @@ test('sales visit on a manual day off adds OFF_DAY_ATTENDANCE', function () {
         'work_days' => [1, 2, 3, 4, 5],
     ]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -524,7 +524,7 @@ test('sales NOO daily quota follows the branch calendar day, not the UTC date', 
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -557,7 +557,7 @@ test('sales visit-in on day off requires notes of at least 10 chars and page exp
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -623,7 +623,7 @@ test('sales visit-out rejects inactive activity category and auto-closes stale p
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -696,12 +696,12 @@ test('sales visit page orders recentOutlets by recency, excludes other sales pen
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $otherSales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -793,7 +793,7 @@ test('sales visit-out completes with UNVERIFIED_OUTLET when NOO is rejected mid-
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -866,7 +866,7 @@ test('sales visit-in rejects distance beyond max(200m, R) and blocks during appr
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -932,7 +932,7 @@ test('cancelled sales visit is excluded from IMPOSSIBLE_TRAVEL calculation', fun
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);

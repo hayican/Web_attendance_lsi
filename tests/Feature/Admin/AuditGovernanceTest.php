@@ -43,10 +43,10 @@ test('audit logs are hash-chained and append-only', function () {
 test('audit logs are readable by HR admins and flagged users only', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
     $viewer = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'can_view_audit_logs' => true,
     ]);
-    $plain = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $plain = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($hr)->get('/admin/audit-logs')->assertOk();
     $this->actingAs($viewer)->get('/admin/audit-logs')->assertOk();
@@ -113,7 +113,7 @@ test('audit page marks pre-hash logs as legacy', function () {
 
 test('deactivating and reactivating a user stamps and clears deactivated_at', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($hr)
         ->patchJson("/admin/users/{$employee->id}", ['is_active' => false])

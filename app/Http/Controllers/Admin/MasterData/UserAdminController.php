@@ -7,7 +7,6 @@ use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\LocationStatus;
 use App\Enums\LocationType;
-use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
@@ -16,7 +15,6 @@ use App\Models\AttendanceLog;
 use App\Models\LeaveRequest;
 use App\Models\SalesVisit;
 use App\Models\User;
-use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
@@ -75,11 +73,9 @@ class UserAdminController extends Controller
         ]);
 
         $role = UserRole::from((string) $validated['role']);
-        $patternId = $role === UserRole::EMPLOYEE_SALES
-            ? null
-            : (isset($validated['default_shift_pattern_id']) ? (int) $validated['default_shift_pattern_id'] : null);
+        $patternId = isset($validated['default_shift_pattern_id']) ? (int) $validated['default_shift_pattern_id'] : null;
 
-        if ($role !== UserRole::EMPLOYEE_SALES && $patternId === null) {
+        if ($role !== UserRole::EMPLOYEE && $patternId === null) {
             throw ValidationException::withMessages([
                 'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
             ]);
@@ -177,7 +173,7 @@ class UserAdminController extends Controller
                 ? $validated['default_shift_pattern_id']
                 : $user->default_shift_pattern_id;
 
-            if ($finalRole !== UserRole::EMPLOYEE_SALES && $finalPattern === null) {
+            if ($finalRole !== UserRole::EMPLOYEE && $finalPattern === null) {
                 throw ValidationException::withMessages([
                     'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
                 ]);
@@ -201,8 +197,8 @@ class UserAdminController extends Controller
                 ? ($validated['default_shift_pattern_id'] !== null ? (int) $validated['default_shift_pattern_id'] : null)
                 : $lockedUser->default_shift_pattern_id;
 
-            if ($newRole !== UserRole::EMPLOYEE_SALES
-                && $oldRole === UserRole::EMPLOYEE_SALES
+            if ($newRole !== UserRole::EMPLOYEE
+                && $oldRole === UserRole::EMPLOYEE
                 && $finalPatternId === null) {
                 throw ValidationException::withMessages([
                     'default_shift_pattern_id' => ['Pola jadwal kerja wajib dipilih untuk role kantor/HR.'],
@@ -250,7 +246,7 @@ class UserAdminController extends Controller
                     ]);
                 }
 
-                if ($newRole === UserRole::EMPLOYEE_SALES) {
+                if ($newRole === UserRole::EMPLOYEE) {
                     $hasFutureDinas = LeaveRequest::query()
                         ->where('user_id', $lockedUser->id)
                         ->where('type', LeaveType::DINAS_LUAR)
@@ -286,9 +282,6 @@ class UserAdminController extends Controller
             ];
 
             $attributes = collect($validated)->except('reference_photo')->all();
-            if ($newRole === UserRole::EMPLOYEE_SALES) {
-                $attributes['default_shift_pattern_id'] = null;
-            }
 
             $patternChanged = array_key_exists('default_shift_pattern_id', $attributes)
                 && (int) ($attributes['default_shift_pattern_id'] ?? 0) !== (int) ($lockedUser->default_shift_pattern_id ?? 0);
@@ -315,17 +308,7 @@ class UserAdminController extends Controller
                 $this->balanceService->ensureBalanceForYear($lockedUser->fresh(), $nowJakarta->year, $nowJakarta);
             }
 
-            if ($newRole === UserRole::EMPLOYEE_SALES && $oldRole !== UserRole::EMPLOYEE_SALES) {
-                UserShiftSchedule::query()
-                    ->where('user_id', $lockedUser->id)
-                    ->whereDate('work_date', '>=', $todayLocal)
-                    ->where(fn ($query) => $query
-                        ->where('source', ScheduleSource::PATTERN)
-                        ->orWhere(fn ($sub) => $sub
-                            ->where('source', ScheduleSource::MANUAL_OVERRIDE)
-                            ->whereNull('compensation_source_date')))
-                    ->delete();
-            } elseif ($patternChanged || ($oldRole === UserRole::EMPLOYEE_SALES && $newRole !== UserRole::EMPLOYEE_SALES)) {
+            if ($patternChanged) {
                 $this->scheduleGenerator->generateForUser($lockedUser->fresh());
             }
 

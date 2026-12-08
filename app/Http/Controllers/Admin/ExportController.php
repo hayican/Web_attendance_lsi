@@ -64,7 +64,7 @@ class ExportController extends Controller
 
         $officeUsers = User::query()
             ->with(['officeLocation', 'defaultShiftPattern'])
-            ->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN])
+            ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
             ->orderBy('nik')
             ->get();
 
@@ -193,7 +193,7 @@ class ExportController extends Controller
         if (! $request->boolean('confirm_pending')) {
             $pendingCount = LeaveRequest::query()
                 ->where('status', LeaveStatus::PENDING)
-                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE_OFFICE, UserRole::HR_ADMIN]))
+                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN]))
                 ->whereDate('start_date', '<=', $endDate)
                 ->whereDate('end_date', '>=', $startDate)
                 ->count();
@@ -416,7 +416,7 @@ class ExportController extends Controller
 
         $salesUsers = User::query()
             ->with(['officeLocation:id,name,address,timezone,work_days'])
-            ->where('role', UserRole::EMPLOYEE_SALES)
+            ->where('role', UserRole::EMPLOYEE)
             ->whereDate('join_date', '<=', $endDate)
             ->where(function ($query) use ($startDate): void {
                 $query->whereNull('deactivated_at')
@@ -814,7 +814,7 @@ class ExportController extends Controller
                     '-', '-', '-', '', '', '-', '-', '-', '', '', '',
                 ];
 
-                if ($user->role === UserRole::EMPLOYEE_SALES) {
+                if ($user->role === UserRole::EMPLOYEE && $visitsByUserDate->has($key)) {
                     $dayVisits = $visitsByUserDate->get($key, Collection::empty());
 
                     if ($leaveLabel !== null) {

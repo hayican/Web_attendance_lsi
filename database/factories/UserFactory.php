@@ -28,7 +28,7 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'must_change_password' => false,
-            'role' => UserRole::EMPLOYEE_OFFICE,
+            'role' => UserRole::EMPLOYEE,
             'office_location_id' => Location::factory(),
             'default_shift_pattern_id' => null,
             'join_date' => now()->subYears(2)->toDateString(),

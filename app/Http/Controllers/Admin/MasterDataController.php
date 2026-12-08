@@ -5,13 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\HolidayType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
-use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\Holiday;
 use App\Models\Location;
-use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
 use App\Models\User;
@@ -48,16 +46,13 @@ class MasterDataController extends Controller
 
         $userMeta = [];
         $officeUserIds = [];
-        $salesUserIds = [];
         foreach ($userModels as $u) {
             $userMeta[$u->id] = [
                 'role' => $u->role,
                 'timezone' => $u->officeLocation->timezone ?? 'Asia/Jakarta',
             ];
-            if ($u->role === UserRole::EMPLOYEE_OFFICE) {
+            if ($u->role === UserRole::EMPLOYEE) {
                 $officeUserIds[] = $u->id;
-            } elseif ($u->role === UserRole::EMPLOYEE_SALES) {
-                $salesUserIds[] = $u->id;
             }
         }
 
@@ -137,23 +132,6 @@ class MasterDataController extends Controller
                     continue;
                 }
                 $appendOrigin($log->user_id, $log->work_date->toDateString(), 'ATTENDANCE_LOG', $log->id);
-            }
-        }
-
-        if ($salesUserIds !== []) {
-            $offDayVisits = SalesVisit::query()
-                ->whereIn('user_id', $salesUserIds)
-                ->whereDate('visit_date', '>=', $windowStart)
-                ->where('verification_status', VerificationStatus::APPROVED)
-                ->whereIn('visit_status', [VisitStatus::COMPLETED->value, VisitStatus::AUTO_CLOSED->value])
-                ->orderByDesc('visit_date')
-                ->get(['id', 'user_id', 'visit_date', 'anomaly_flags']);
-
-            foreach ($offDayVisits as $visit) {
-                if (! in_array('OFF_DAY_ATTENDANCE', $visit->anomaly_flags ?? [], true)) {
-                    continue;
-                }
-                $appendOrigin($visit->user_id, $visit->visit_date->toDateString(), 'SALES_VISIT', $visit->id);
             }
         }
 

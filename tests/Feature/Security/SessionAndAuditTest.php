@@ -20,7 +20,7 @@ test('a newer login invalidates the previous session of the same account', funct
 });
 
 test('a successful login records the active session marker', function () {
-    $user = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $user = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->post(route('login.store'), [
         'email' => $user->email,

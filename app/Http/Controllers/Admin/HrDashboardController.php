@@ -151,7 +151,7 @@ class HrDashboardController extends Controller
             ->get()
             ->groupBy('user_id');
 
-        $dailyRecap = $users->map(function (User $u) use ($selectedDate, $schedulesByUser, $patternShiftsById, $dayOfWeekIso, $leaveDaysByUser, $logsByUser, $visitsByUser, $globalHoliday, $holidayLocationIds, $holidays): array {
+        $dailyRecap = $users->map(function (User $u) use ($selectedDate, $schedulesByUser, $patternShiftsById, $dayOfWeekIso, $leaveDaysByUser, $logsByUser, $globalHoliday, $holidayLocationIds, $holidays): array {
             $tz = $u->officeLocation->timezone;
             $nowLocal = CarbonImmutable::now('UTC')->setTimezone($tz);
             $todayLocal = $nowLocal->toDateString();
@@ -178,66 +178,6 @@ class HrDashboardController extends Controller
                     ->sortByDesc('attempt_no')
                     ->first()
                 : null;
-
-            if ($u->role === UserRole::EMPLOYEE_SALES) {
-                $visits = $visitsByUser->get($u->id, collect());
-
-                $validVisits = $visits->filter(
-                    fn (SalesVisit $v): bool => $v->visit_status !== VisitStatus::CANCELLED
-                        && $v->verification_status !== VerificationStatus::REJECTED
-                );
-                $rejectedVisits = $visits->filter(
-                    fn (SalesVisit $v): bool => $v->verification_status === VerificationStatus::REJECTED
-                );
-
-                $status = 'Belum Absen';
-                if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null) {
-                    $status = $approvedLeave->leaveRequest->type->label();
-                } elseif ($validVisits->isNotEmpty()) {
-                    $status = 'Hadir';
-                    if ($isCollectiveLeave && ! $validVisits->contains(
-                        fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::APPROVED
-                            && in_array($visit->visit_status, [VisitStatus::COMPLETED, VisitStatus::AUTO_CLOSED], true)
-                    )) {
-                        $status = 'Cuti Bersama (Kehadiran Belum Sah)';
-                    }
-                } elseif (! $isEffectiveWorkDay) {
-                    $status = $isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel;
-                } elseif ($selectedDate < $todayLocal) {
-                    $status = $rejectedVisits->isNotEmpty()
-                        ? 'Alpa (Ditolak HR)'
-                        : ($pendingLeave !== null ? 'Alpa (Ada Pengajuan Pending)' : 'Alpa');
-                } elseif ($pendingLeave !== null && $pendingLeave->leaveRequest !== null) {
-                    $status = 'Belum Absen (Pending '.$pendingLeave->leaveRequest->type->value.')';
-                }
-
-                $firstIn = $validVisits->first()?->visit_in_at?->setTimezone($tz)->format('H:i');
-                $lastOut = $validVisits->last()?->visit_out_at?->setTimezone($tz)->format('H:i');
-                $manualVisit = $validVisits->first(
-                    fn (SalesVisit $visit): bool => $visit->source === AttendanceSource::MANUAL_HR
-                );
-
-                return [
-                    'user_id' => $u->id,
-                    'nik' => $u->nik,
-                    'name' => $u->name,
-                    'role' => $u->role->value,
-                    'branch' => $u->officeLocation->name,
-                    'shift' => 'MKT',
-                    'clock_in' => $firstIn,
-                    'clock_out' => $lastOut,
-                    'late_minutes' => 0,
-                    'visit_count' => $validVisits->count(),
-                    'attendance_status' => $status,
-                    'verification_status' => $validVisits->first()?->verification_status->value ?? '-',
-                    'flags' => $validVisits->flatMap(fn (SalesVisit $visit): array => $visit->anomaly_flags ?? [])->unique()->values()->all(),
-                    'source' => $validVisits->first()?->source->value ?? '-',
-                    'manual_actor' => $manualVisit?->reviewer?->name,
-                    'manual_reason' => $manualVisit?->visit_in_notes,
-                    'rejected_log_id' => null,
-                    'rejected_phase' => null,
-                ];
-            }
 
             $status = 'Belum Absen';
             if ($approvedLeave !== null && $approvedLeave->leaveRequest !== null && $approvedLeave->leaveRequest->type !== LeaveType::DINAS_LUAR) {
@@ -427,7 +367,7 @@ class HrDashboardController extends Controller
         })->values();
 
         $salesVisits = $users
-            ->where('role', UserRole::EMPLOYEE_SALES)
+            ->where('role', UserRole::EMPLOYEE)
             ->flatMap(function (User $u) use ($visitsByUser): Collection {
                 $tz = $u->officeLocation->timezone;
 

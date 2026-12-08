@@ -62,18 +62,10 @@ class ScheduleOverrideController extends Controller
             ]);
         }
 
-        if (! (bool) $validated['is_day_off']) {
-            if ($user->role === UserRole::EMPLOYEE_SALES) {
-                if (! empty($validated['shift_id'])) {
-                    throw ValidationException::withMessages([
-                        'shift_id' => ['Tim sales tidak memakai shift kantor; biarkan hari kerja mengikuti jadwal lapangan.'],
-                    ]);
-                }
-            } elseif (empty($validated['shift_id'])) {
-                throw ValidationException::withMessages([
-                    'shift_id' => ['Shift wajib dipilih saat menetapkan hari kerja.'],
-                ]);
-            }
+        if (! (bool) $validated['is_day_off'] && empty($validated['shift_id'])) {
+            throw ValidationException::withMessages([
+                'shift_id' => ['Shift wajib dipilih saat menetapkan hari kerja.'],
+            ]);
         }
 
         $schedule = DB::transaction(function () use ($user, $actor, $targetDate, $validated, $todayLocal, $timezone, $replacementDate, $notes): UserShiftSchedule {
@@ -100,9 +92,9 @@ class ScheduleOverrideController extends Controller
                     ]);
                 }
 
-                if (! in_array($user->role, [UserRole::EMPLOYEE_OFFICE, UserRole::EMPLOYEE_SALES], true)) {
+                if (! in_array($user->role, [UserRole::EMPLOYEE], true)) {
                     throw ValidationException::withMessages([
-                        'replacement_for_date' => ['Ganti hari hanya berlaku untuk Marketing dan Sales.'],
+                        'replacement_for_date' => ['Ganti hari hanya berlaku untuk karyawan.'],
                     ]);
                 }
 
@@ -154,25 +146,15 @@ class ScheduleOverrideController extends Controller
                     ]);
                 }
 
-                $isSales = $user->role === UserRole::EMPLOYEE_SALES;
-
-                $origin = $isSales
-                    ? SalesVisit::query()
-                        ->where('user_id', $user->id)
-                        ->whereDate('visit_date', $replacementDate)
-                        ->where('verification_status', VerificationStatus::APPROVED)
-                        ->whereIn('visit_status', [VisitStatus::COMPLETED->value, VisitStatus::AUTO_CLOSED->value])
-                        ->get()
-                        ->first(fn (SalesVisit $visit): bool => in_array('OFF_DAY_ATTENDANCE', $visit->anomaly_flags ?? [], true))
-                    : AttendanceLog::query()
-                        ->where('user_id', $user->id)
-                        ->whereDate('work_date', $replacementDate)
-                        ->where('clock_in_status', VerificationStatus::APPROVED)
-                        ->where('clock_out_status', VerificationStatus::APPROVED)
-                        ->whereNotNull('clock_out_at')
-                        ->where('is_active_attempt', 1)
-                        ->get()
-                        ->first(fn (AttendanceLog $log): bool => in_array('OFF_DAY_ATTENDANCE', $log->clock_in_anomaly_flags ?? [], true));
+                $origin = AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('work_date', $replacementDate)
+                    ->where('clock_in_status', VerificationStatus::APPROVED)
+                    ->where('clock_out_status', VerificationStatus::APPROVED)
+                    ->whereNotNull('clock_out_at')
+                    ->where('is_active_attempt', 1)
+                    ->get()
+                    ->first(fn (AttendanceLog $log): bool => in_array('OFF_DAY_ATTENDANCE', $log->clock_in_anomaly_flags ?? [], true));
 
                 if ($origin === null) {
                     throw ValidationException::withMessages([
@@ -195,7 +177,7 @@ class ScheduleOverrideController extends Controller
                 'is_day_off' => (bool) $validated['is_day_off'],
                 'source' => ScheduleSource::MANUAL_OVERRIDE,
                 'notes' => $notes !== '' ? $notes : null,
-                'compensation_source_type' => $replacementDate !== null ? ($user->role === UserRole::EMPLOYEE_SALES ? 'SALES_VISIT' : 'ATTENDANCE_LOG') : null,
+                'compensation_source_type' => $replacementDate !== null ? 'ATTENDANCE_LOG' : null,
                 'compensation_source_id' => $origin?->id,
                 'compensation_source_date' => $replacementDate,
                 'created_by' => $actor->id,

@@ -216,7 +216,7 @@ class DatabaseSeeder extends Seeder
                 'nik' => 'OFF001',
                 'email' => 'office@lsi.co.id',
                 'name' => 'Staf Kantor Jakarta',
-                'role' => UserRole::EMPLOYEE_OFFICE,
+                'role' => UserRole::EMPLOYEE,
                 'office_location_id' => $jakarta->id,
                 'default_shift_pattern_id' => $jktPattern->id,
             ],
@@ -224,9 +224,9 @@ class DatabaseSeeder extends Seeder
                 'nik' => 'SLS001',
                 'email' => 'sales@lsi.co.id',
                 'name' => 'Sales Lapangan Surabaya',
-                'role' => UserRole::EMPLOYEE_SALES,
+                'role' => UserRole::EMPLOYEE,
                 'office_location_id' => $surabayaSier->id,
-                'default_shift_pattern_id' => null,
+                'default_shift_pattern_id' => $sbyPattern->id,
             ],
         ];
 

@@ -15,7 +15,7 @@ use App\Models\ShiftPattern;
 use App\Models\User;
 
 test('non-HR users cannot access global search', function () {
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->actingAs($employee)
         ->getJson('/admin/search?q=budi')
@@ -121,7 +121,7 @@ test('HR search limits each result group to five', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 

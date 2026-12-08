@@ -12,7 +12,6 @@ use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Mail\AttendanceRejectedMail;
-use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
 use App\Models\ExportMapping;
@@ -39,7 +38,7 @@ test('HR cannot self-approve, reject queues email, and correct status blocks whe
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr1 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $hrLog = AttendanceLog::query()->create([
         'user_id' => $hr1->id,
@@ -103,8 +102,8 @@ test('bulk approve skips fraud/missed flags and manual attendance cancels pendin
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp1 = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
-    $emp2 = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $emp1 = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $emp2 = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $shift = Shift::query()->create([
         'code' => 'JWD-T',
         'name' => 'Jakarta',
@@ -239,13 +238,13 @@ test('office attendance export writes tenure-based time off codes for collective
     ]);
     $senior = User::factory()->create([
         'nik' => 'SEN01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
     $junior = User::factory()->create([
         'nik' => 'JUN01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2026-01-10',
     ]);
@@ -285,12 +284,12 @@ test('daily recap shows Libur and Libur (Ganti Hari) instead of Alpa on a non-wo
     ]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $regular = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $swapped = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -383,7 +382,7 @@ function makePatternUserWithoutSchedules(Location $office, string $joinDate): Us
     ]);
 
     return User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => $pattern->id,
         'join_date' => $joinDate,
@@ -401,7 +400,7 @@ test('file 1 export writes off-day overtime only when enabled and origin not swa
     ]);
     $employee = User::factory()->create([
         'nik' => 'OVT01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
         'join_date' => '2023-01-01',
@@ -521,7 +520,7 @@ test('sales visit export hides unverified visits unless requested', function () 
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $sales = User::factory()->create([
         'nik' => 'SLS09',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -579,7 +578,7 @@ test('sales visit export adds daily status rows for every active sales date', fu
 
     $makeSales = fn (string $nik): User => User::factory()->create([
         'nik' => $nik,
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -661,13 +660,13 @@ test('audit export builds a calendar grid with status and verification columns',
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
         'nik' => 'GRID01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $sales = User::factory()->create([
         'nik' => 'GRIDSLS',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -715,7 +714,7 @@ test('manual HR attendance is limited to the last seven days', function () {
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $payload = [
         'user_id' => $employee->id,
@@ -765,7 +764,7 @@ test('dashboard exposes selected-date holidays and sales visits after preload', 
     $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -858,7 +857,7 @@ test('office attendance export supports xlsx with the Sheet1 tab and string NIK'
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     User::factory()->create([
         'nik' => '00123',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2023-01-01',
     ]);
@@ -891,7 +890,7 @@ test('sales visit export supports xlsx with the Worksheet tab', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $sales = User::factory()->create([
         'nik' => 'SLS09',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -930,7 +929,7 @@ test('internal audit export supports xlsx and keeps formula injection inert', fu
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 
@@ -968,7 +967,7 @@ test('HR review on a collective leave year refreshes the collective leave deduct
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
@@ -1019,7 +1018,7 @@ test('correcting a rejected clock-in cancels same-day pending leave and releases
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
@@ -1085,7 +1084,7 @@ test('office attendance export keeps employees active before their deactivation 
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     User::factory()->create([
         'nik' => 'LATE01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2023-01-01',
         'is_active' => false,
@@ -1136,9 +1135,9 @@ test('dashboard splits two-phase queue, uses snapshot coords, locks IN_PROGRESS 
 
     $hr1 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
     $hr2 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
-    $empPending = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
-    $empAlpa = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
+    $empPending = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
+    $empAlpa = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
+    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id, 'join_date' => '2025-01-01']);
 
     UserShiftSchedule::query()->create([
         'user_id' => $empAlpa->id,
@@ -1243,8 +1242,8 @@ test('reviewAttendance rejects clock_out <= clock_in, correctAttendanceStatus ad
         'is_active' => true,
     ]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id]);
+    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $missedLog = AttendanceLog::query()->create([
         'user_id' => $emp->id,
@@ -1350,46 +1349,6 @@ test('reviewAttendance rejects clock_out <= clock_in, correctAttendanceStatus ad
     CarbonImmutable::setTestNow();
 });
 
-test('storeManualAttendance supports EMPLOYEE_SALES with and without visit_out_time and logs audit', function () {
-    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 14:00:00', 'Asia/Jakarta'));
-
-    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
-    $category = ActivityCategory::query()->create(['name' => 'Presentasi Produk', 'is_active' => true]);
-    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id]);
-
-    $this->actingAs($hr)
-        ->postJson('/admin/attendance/manual', [
-            'user_id' => $sales->id,
-            'work_date' => '2026-11-24',
-            'outlet_location_id' => $outlet->id,
-            'visit_in_time' => '09:00',
-            'visit_out_time' => '10:30',
-            'activity_category_id' => $category->id,
-            'reason' => 'Input manual kunjungan sales selesai',
-        ])->assertCreated();
-
-    $this->actingAs($hr)
-        ->postJson('/admin/attendance/manual', [
-            'user_id' => $sales->id,
-            'work_date' => '2026-11-25',
-            'outlet_location_id' => $outlet->id,
-            'visit_in_time' => '11:00',
-            'reason' => 'Input manual kunjungan tanpa jam pulang',
-        ])->assertCreated();
-
-    $visits = SalesVisit::query()->where('user_id', $sales->id)->orderBy('visit_date')->get();
-    expect($visits)->toHaveCount(2)
-        ->and($visits[0]->source)->toBe(AttendanceSource::MANUAL_HR)
-        ->and($visits[0]->visit_status)->toBe(VisitStatus::COMPLETED)
-        ->and($visits[0]->duration_minutes)->toBe(90)
-        ->and($visits[1]->visit_status)->toBe(VisitStatus::AUTO_CLOSED)
-        ->and(AuditLog::query()->where('entity', 'sales_visits')->where('action', AuditAction::MANUAL_ATTENDANCE)->count())->toBe(2);
-
-    CarbonImmutable::setTestNow();
-});
-
 test('audit logs endpoint filters by entity and action while preserving chain_valid', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
@@ -1445,7 +1404,7 @@ test('bulkApprove skips IN_PROGRESS and CANCELLED visits and enforces max 100 it
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $inProgress = SalesVisit::query()->create([
         'user_id' => $sales->id,
@@ -1487,8 +1446,8 @@ test('reviewAttendance rejects clock_out with clock_in, reviewVisit validates vi
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id]);
+    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $log = AttendanceLog::query()->create([
         'user_id' => $emp->id,
@@ -1547,7 +1506,7 @@ test('partialCancel blocks cancelling DINAS_LUAR day that has active attendance 
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $dinas = LeaveRequest::query()->create([
         'user_id' => $emp->id,
@@ -1635,7 +1594,7 @@ test('officeAttendance export falls back to defaultShiftPattern when UserShiftSc
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     User::factory()->create([
         'nik' => 'FALL01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => $pattern->id,
         'join_date' => '2026-01-01',
@@ -1656,7 +1615,7 @@ test('reviewAttendance parses manual clock-out in branch timezone and rejects a 
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $emp = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $log = AttendanceLog::query()->create([
         'user_id' => $emp->id,
@@ -1705,7 +1664,7 @@ test('dashboard recap keeps employees deactivated on the selected date', functio
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $resigned = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2026-01-01',
         'is_active' => false,
@@ -1725,8 +1684,8 @@ test('dashboard recap labels collective leave and unapproved collective-leave at
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $absent = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
-    $present = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $absent = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $present = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     Holiday::query()->create([
         'holiday_date' => '2026-11-24',
@@ -1767,7 +1726,7 @@ test('file 1 export uses the clock-in schedule snapshot and CB fallback for unap
     ]);
     $emp = User::factory()->create([
         'nik' => 'SNAP01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
@@ -1852,7 +1811,7 @@ test('file 1 export uses the clock-in schedule snapshot and CB fallback for unap
 test('collective leave deduction excludes dates worked with both phases approved', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $emp = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
@@ -1886,7 +1845,7 @@ test('dashboard renders when only sales visits await review', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE_SALES, 'office_location_id' => $office->id]);
+    $sales = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     SalesVisit::query()->create([
         'user_id' => $sales->id,
@@ -1936,7 +1895,7 @@ test('file 1 export never exports PENDING_REVIEW as H and marks a closed today a
         'is_active' => true,
     ]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => $pattern->id,
         'join_date' => '2024-01-01',
@@ -1975,7 +1934,7 @@ test('clock-out correction rejects inactive or rejected clock-in rows and clears
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $rejected = AttendanceLog::query()->create([
         'user_id' => $employee->id,
@@ -2035,7 +1994,7 @@ test('manual office attendance fills shift and location snapshots with computed 
         'radius_m' => 75,
     ]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $shift = Shift::query()->create([
         'code' => 'MAN',
         'name' => 'Manual Shift',
@@ -2071,7 +2030,7 @@ test('manual clock-out review uses branch timezone and recalculates early leave'
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $shift = Shift::query()->create([
         'code' => 'MCO',
         'name' => 'Manual Clock-Out Shift',
@@ -2122,7 +2081,7 @@ test('dashboard pending queue extends today cutoff using DINAS_LUAR leave type',
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $shift = Shift::query()->create([
         'code' => 'DIN',
         'name' => 'Dinas Shift',
@@ -2189,7 +2148,7 @@ test('file 1 export today-window warning ignores users outside employment window
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'deactivated_at' => '2026-11-20 00:00:00',
     ]);
@@ -2233,19 +2192,19 @@ test('audit export sales summary reflects cancelled, rejected, and collective le
 
     $cancelledSales = User::factory()->create([
         'nik' => 'SUM-CAN',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $rejectedSales = User::factory()->create([
         'nik' => 'SUM-REJ',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
     $collectiveSales = User::factory()->create([
         'nik' => 'SUM-COL',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -2309,7 +2268,7 @@ test('audit export fills reviewer and verification time for rejected retry attem
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
         'nik' => 'RETRY1',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 
@@ -2365,7 +2324,7 @@ test('rekap harian page renders recap rows for hr admin', function () {
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $this->actingAs($hr)
         ->get('/admin/rekap-harian?date=2026-11-23')
@@ -2386,7 +2345,7 @@ test('file 1 export restores shift and schedule snapshot on collective leave wit
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2023-01-01']);
     $employee = User::factory()->create([
         'nik' => 'COLP01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
@@ -2456,7 +2415,7 @@ test('file 1 export warns when the range includes today with an open attendance 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'join_date' => '2024-01-01',
     ]);
@@ -2493,7 +2452,7 @@ test('correction guards block inactive rows and rejected clock-in independently 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
-    $activeRejectedUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $activeRejectedUser = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $activeRejectedIn = AttendanceLog::query()->create([
         'user_id' => $activeRejectedUser->id,
         'location_id' => $office->id,
@@ -2514,7 +2473,7 @@ test('correction guards block inactive rows and rejected clock-in independently 
         ])
         ->assertUnprocessable();
 
-    $inactiveUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $inactiveUser = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $inactiveLog = AttendanceLog::query()->create([
         'user_id' => $inactiveUser->id,
         'location_id' => $office->id,
@@ -2536,7 +2495,7 @@ test('correction guards block inactive rows and rejected clock-in independently 
         ])
         ->assertUnprocessable();
 
-    $clockInUser = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $clockInUser = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $clockInLog = AttendanceLog::query()->create([
         'user_id' => $clockInUser->id,
         'location_id' => $office->id,
@@ -2567,7 +2526,7 @@ test('recap detail returns the attendance queue item for an office user', functi
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create([
         'nik' => 'RCP01',
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 
@@ -2614,7 +2573,7 @@ test('recap detail returns the visit queue item for a sales user', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $sales = User::factory()->create([
         'nik' => 'RCP02',
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
     ]);
 
@@ -2656,7 +2615,7 @@ test('recap detail returns the visit queue item for a sales user', function () {
 test('recap detail returns not found when the user has no attendance or visit', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $this->actingAs($hr)
         ->getJson("/admin/recap/detail?user_id={$employee->id}&date=2026-11-23")
@@ -2667,7 +2626,7 @@ test('recap detail returns not found when the user has no attendance or visit', 
 
 test('recap detail is forbidden for non-HR users', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $this->actingAs($employee)
         ->getJson("/admin/recap/detail?user_id={$employee->id}&date=2026-11-23")

@@ -4,15 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\AttendanceSource;
 use App\Enums\AuditAction;
-use App\Enums\LocationStatus;
-use App\Enums\LocationType;
-use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
-use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
-use App\Models\Location;
-use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\AttendanceHelperService;
@@ -70,110 +64,6 @@ class HrManualAttendanceController extends Controller
             throw ValidationException::withMessages([
                 'work_date' => ['Input manual HR hanya untuk 7 hari terakhir (termasuk hari ini).'],
             ]);
-        }
-
-        if ($targetUser->role === UserRole::EMPLOYEE_SALES) {
-            $salesValidated = $request->validate([
-                'outlet_location_id' => [
-                    'required',
-                    'integer',
-                    Rule::exists('locations', 'id')
-                        ->where('type', LocationType::OUTLET->value)
-                        ->where('status', LocationStatus::ACTIVE->value),
-                ],
-                'visit_in_time' => ['nullable', 'date_format:H:i'],
-                'clock_in_time' => ['nullable', 'date_format:H:i'],
-                'visit_out_time' => ['nullable', 'date_format:H:i'],
-                'clock_out_time' => ['nullable', 'date_format:H:i'],
-                'activity_category_id' => [
-                    'nullable',
-                    'integer',
-                    Rule::exists('activity_categories', 'id')->where('is_active', true),
-                ],
-            ]);
-
-            $inTime = $salesValidated['visit_in_time'] ?? $salesValidated['clock_in_time'] ?? null;
-            $outTime = $salesValidated['visit_out_time'] ?? $salesValidated['clock_out_time'] ?? null;
-
-            if ($inTime === null) {
-                throw ValidationException::withMessages([
-                    'visit_in_time' => ['Jam mulai kunjungan wajib diisi.'],
-                ]);
-            }
-
-            if ($outTime !== null && empty($salesValidated['activity_category_id'])) {
-                throw ValidationException::withMessages([
-                    'activity_category_id' => ['Kategori aktivitas wajib diisi bila jam selesai terisi.'],
-                ]);
-            }
-
-            /** @var Location $outlet */
-            $outlet = Location::query()->findOrFail((int) $salesValidated['outlet_location_id']);
-
-            $visitTimezone = $outlet->timezone;
-            $visitInAt = CarbonImmutable::parse("{$workDate} {$inTime}:00", $visitTimezone)->utc();
-            $visitOutAt = $outTime !== null
-                ? CarbonImmutable::parse("{$workDate} {$outTime}:00", $visitTimezone)->utc()
-                : null;
-
-            if ($visitOutAt !== null && $visitOutAt->lessThanOrEqualTo($visitInAt)) {
-                throw ValidationException::withMessages([
-                    'visit_out_time' => ['Jam selesai kunjungan harus setelah jam mulai.'],
-                ]);
-            }
-
-            $durationMinutes = $visitOutAt !== null ? (int) $visitInAt->diffInMinutes($visitOutAt) : null;
-
-            $visit = DB::transaction(function () use ($targetUser, $actor, $workDate, $outlet, $salesValidated, $visitInAt, $visitOutAt, $durationMinutes, $reason): SalesVisit {
-                User::query()->whereKey($targetUser->id)->lockForUpdate()->firstOrFail();
-
-                if ($this->scheduleResolver->hasApprovedTimeOff($targetUser->id, $workDate)) {
-                    throw ValidationException::withMessages([
-                        'work_date' => ['Terdapat pengajuan Cuti/Izin/Sakit APPROVED pada tanggal tersebut.'],
-                    ]);
-                }
-
-                $this->helper->cancelPendingLeaveDayOnPresence($targetUser->id, $workDate);
-
-                $created = SalesVisit::query()->create([
-                    'user_id' => $targetUser->id,
-                    'outlet_location_id' => $outlet->id,
-                    'outlet_lat' => $outlet->latitude,
-                    'outlet_lng' => $outlet->longitude,
-                    'outlet_radius_m' => $outlet->radius_m,
-                    'source' => AttendanceSource::MANUAL_HR,
-                    'visit_date' => $workDate,
-                    'visit_in_at' => $visitInAt,
-                    'visit_in_notes' => $reason,
-                    'visit_out_at' => $visitOutAt,
-                    'duration_minutes' => $durationMinutes,
-                    'activity_category_id' => $salesValidated['activity_category_id'] ?? null,
-                    'visit_status' => $visitOutAt !== null ? VisitStatus::COMPLETED : VisitStatus::AUTO_CLOSED,
-                    'verification_status' => VerificationStatus::APPROVED,
-                    'reviewed_by' => $actor->id,
-                    'reviewed_at' => now('UTC'),
-                ]);
-
-                $this->syncCollectiveLeaveFor($targetUser, $workDate);
-
-                $this->audit->log(
-                    actorId: $actor->id,
-                    entity: 'sales_visits',
-                    recordId: $created->id,
-                    action: AuditAction::MANUAL_ATTENDANCE,
-                    newValues: [
-                        'user_id' => $targetUser->id,
-                        'visit_date' => $workDate,
-                        'outlet_location_id' => $outlet->id,
-                        'source' => AttendanceSource::MANUAL_HR->value,
-                    ],
-                    reason: $reason,
-                );
-
-                return $created;
-            });
-
-            return response()->json(['visit' => $visit], 201);
         }
 
         $validated = $request->validate([

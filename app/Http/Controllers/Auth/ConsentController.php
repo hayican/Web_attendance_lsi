@@ -57,7 +57,6 @@ class ConsentController extends Controller
     {
         return match ($user->role) {
             UserRole::HR_ADMIN => '/admin/dashboard',
-            UserRole::EMPLOYEE_SALES => '/attendance/sales',
             default => '/attendance/office',
         };
     }

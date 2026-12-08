@@ -46,7 +46,6 @@ class LeaveController extends Controller
         $user = $request->user();
 
         $component = match ($user->role) {
-            UserRole::EMPLOYEE_SALES => 'sales/Pengajuan',
             UserRole::HR_ADMIN => 'admin/PengajuanSayaMobile',
             default => 'office/Pengajuan',
         };
@@ -106,7 +105,7 @@ class LeaveController extends Controller
             ],
             'requests' => $requests,
             'todayDate' => $todayLocal->toDateString(),
-            'canSubmitDinasLuar' => $user->role !== UserRole::EMPLOYEE_SALES,
+            'canSubmitDinasLuar' => true,
             'calendar' => $calendar,
             'cutiDaysByMonth' => $cutiDaysByMonth,
         ]);
@@ -147,9 +146,6 @@ class LeaveController extends Controller
         }
 
         if ($type === LeaveType::DINAS_LUAR) {
-            if ($user->role === UserRole::EMPLOYEE_SALES) {
-                abort(403, 'Tim sales tidak menggunakan pengajuan Dinas Luar.');
-            }
             if ($startDate->lessThanOrEqualTo($todayLocal)) {
                 throw ValidationException::withMessages([
                     'start_date' => ['Dinas Luar terjadwal wajib diajukan paling lambat H-1 sebelum tanggal dinas.'],

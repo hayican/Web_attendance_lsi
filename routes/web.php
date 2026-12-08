@@ -50,18 +50,17 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
         return redirect()->to(match ($user->role) {
             UserRole::HR_ADMIN => '/admin/dashboard',
-            UserRole::EMPLOYEE_SALES => '/attendance/sales',
             default => '/attendance/office',
         });
     })->name('dashboard');
 
-    Route::middleware('role:EMPLOYEE_OFFICE,HR_ADMIN')->group(function () {
+    Route::middleware('role:EMPLOYEE,HR_ADMIN')->group(function () {
         Route::get('attendance/office', [OfficeAttendanceController::class, 'index'])->name('attendance.office');
         Route::post('attendance/office/clock-in', [OfficeAttendanceController::class, 'clockIn'])->name('attendance.office.clock-in');
         Route::post('attendance/office/clock-out', [OfficeAttendanceController::class, 'clockOut'])->name('attendance.office.clock-out');
     });
 
-    Route::middleware('role:EMPLOYEE_SALES')->group(function () {
+    Route::middleware('role:EMPLOYEE')->group(function () {
         Route::get('attendance/sales', [SalesVisitController::class, 'index'])->name('attendance.sales');
         Route::get('attendance/sales/outlets', [SalesVisitController::class, 'searchOutlets'])->name('attendance.sales.outlets');
         Route::post('attendance/sales/noo', [SalesVisitController::class, 'storeNoo'])->name('attendance.sales.noo');

@@ -56,7 +56,7 @@ function setupOfficeUser(string $timezone = 'Asia/Jakarta', string $start = '08:
     ]);
 
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $location->id,
         'default_shift_pattern_id' => $pattern->id,
     ]);
@@ -178,7 +178,7 @@ test('SHARED_DEVICE retroactively flags first user and IMPOSSIBLE_TRAVEL flags t
 
     [$user1, $location] = setupOfficeUser();
     $user2 = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $location->id,
         'default_shift_pattern_id' => $user1->default_shift_pattern_id,
     ]);
@@ -788,7 +788,7 @@ test('failed clock-in with invalid photo does not retroactively mutate first use
 
     [$user1, $location] = setupOfficeUser();
     $user2 = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $location->id,
         'default_shift_pattern_id' => $user1->default_shift_pattern_id,
     ]);
@@ -989,7 +989,7 @@ test('AntiFraudService detects IMPOSSIBLE_TRAVEL across midnight boundary', func
 test('SHARED_DEVICE only flags the same local work date', function () {
     [$user1, $location] = setupOfficeUser();
     $user2 = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $location->id,
     ]);
 

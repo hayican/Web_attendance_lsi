@@ -23,7 +23,6 @@ class ProfileController extends Controller
         $user = $request->user();
 
         $component = match ($user->role) {
-            UserRole::EMPLOYEE_SALES => 'sales/Profil',
             UserRole::HR_ADMIN => 'admin/Profil',
             default => 'office/Profil',
         };

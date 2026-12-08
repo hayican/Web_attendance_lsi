@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
-function makePatternedUser(string $joinDate, UserRole $role = UserRole::EMPLOYEE_OFFICE): User
+function makePatternedUser(string $joinDate, UserRole $role = UserRole::EMPLOYEE): User
 {
     $loc = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
     $shift = Shift::query()->create([
@@ -120,10 +120,10 @@ test('SAKIT requires SKD, DINAS_LUAR forbidden for sales, monthly > 2 days requi
     Storage::fake('local');
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 
-    $office = makePatternedUser('2023-01-01', UserRole::EMPLOYEE_OFFICE);
+    $office = makePatternedUser('2023-01-01', UserRole::EMPLOYEE);
     $hr = makePatternedUser('2023-01-01', UserRole::HR_ADMIN);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->office_location_id,
         'default_shift_pattern_id' => null,
     ]);
@@ -138,7 +138,7 @@ test('SAKIT requires SKD, DINAS_LUAR forbidden for sales, monthly > 2 days requi
         'destination_location' => 'Bandung',
         'scheduled_start_time' => '09:00',
         'reason' => 'Visit',
-    ])->assertForbidden();
+    ])->assertCreated();
 
     // SAKIT without attachment fails; with SKD succeeds (H-2 backdate allowed)
     $this->actingAs($office)->postJson('/leave', [
@@ -287,7 +287,7 @@ test('CUTI requires at least H-3 effective workdays before start', function () {
 test('sales effective workday honors a manual day-off override', function () {
     $office = Location::factory()->create(['work_days' => [1, 2, 3, 4, 5]]);
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -380,7 +380,7 @@ test('leave page exposes calendar context and monthly cuti usage', function () {
 test('leave page uses sales-specific page component for sales', function () {
     $office = Location::factory()->create();
     $sales = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_SALES,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
@@ -389,7 +389,7 @@ test('leave page uses sales-specific page component for sales', function () {
         ->get('/leave')
         ->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('sales/Pengajuan')
+            ->component('office/Pengajuan')
         );
 });
 
@@ -465,7 +465,7 @@ test('DINAS_LUAR rejects scheduled_start_time that would push 9-hour shift past 
         'is_active' => true,
     ]);
     $user = User::factory()->create([
-        'role' => UserRole::EMPLOYEE_OFFICE,
+        'role' => UserRole::EMPLOYEE,
         'office_location_id' => $loc->id,
         'default_shift_pattern_id' => $pattern->id,
         'join_date' => '2024-01-01',
@@ -518,7 +518,7 @@ test('rejecting a pending DINAS_LUAR queues the rejection email', function () {
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
     $dinas = LeaveRequest::query()->create([
         'user_id' => $employee->id,
         'type' => LeaveType::DINAS_LUAR,
@@ -540,7 +540,7 @@ test('rejecting a pending DINAS_LUAR queues the rejection email', function () {
 
 test('employee cannot self-cancel a pending dinas luar already used for clock-in', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $dinas = LeaveRequest::query()->create([
         'user_id' => $employee->id,
@@ -577,7 +577,7 @@ test('employee cannot self-cancel a pending dinas luar already used for clock-in
 test('approving a partly cancelled request marks it partially cancelled', function () {
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $leave = LeaveRequest::query()->create([
         'user_id' => $employee->id,
@@ -649,7 +649,7 @@ test('HR leave queue surfaces rejected attendance and backdate labels', function
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $leave = LeaveRequest::query()->create([
         'user_id' => $employee->id,
@@ -691,7 +691,7 @@ test('HR leave queue surfaces rejected attendance and backdate labels', function
 test('collective leave deduction only forgives fully approved attendance', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-01 09:00:00', 'Asia/Jakarta'));
 
-    $user = makePatternedUser('2024-01-01', UserRole::EMPLOYEE_SALES);
+    $user = makePatternedUser('2024-01-01', UserRole::EMPLOYEE);
     Holiday::query()->create([
         'holiday_date' => '2026-03-24',
         'description' => 'Cuti Bersama',
@@ -754,7 +754,7 @@ test('backdate labels are limited to genuinely late pending sakit and izin reque
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $makeRequest = function (LeaveType $type, LeaveStatus $status, string $leaveDate, string $createdAt) use ($employee): LeaveRequest {
         $request = LeaveRequest::query()->create([
@@ -804,7 +804,7 @@ test('HR leave queue flags CUTI exceeding two days per month', function () {
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
-    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
 
     $makeCuti = function (string $start, string $end) use ($employee): LeaveRequest {
         $request = LeaveRequest::query()->create([

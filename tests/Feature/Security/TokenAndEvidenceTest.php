@@ -57,7 +57,7 @@ test('gps_session_token and camera_token are single-use, user-bound, and enforce
 });
 
 test('token API endpoints require authenticated consented user and issue valid tokens', function () {
-    $user = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $user = User::factory()->create(['role' => UserRole::EMPLOYEE]);
 
     $this->postJson('/api/tokens/gps')->assertUnauthorized();
 
@@ -75,8 +75,8 @@ test('token API endpoints require authenticated consented user and issue valid t
 test('image evidence service rejects fake images, watermarks valid photos, and protects signed URLs by owner or HR', function () {
     Storage::fake('local');
 
-    $owner = User::factory()->create(['nik' => 'OFF500', 'role' => UserRole::EMPLOYEE_OFFICE]);
-    $otherEmployee = User::factory()->create(['role' => UserRole::EMPLOYEE_OFFICE]);
+    $owner = User::factory()->create(['nik' => 'OFF500', 'role' => UserRole::EMPLOYEE]);
+    $otherEmployee = User::factory()->create(['role' => UserRole::EMPLOYEE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
 
     $service = app(ImageEvidenceService::class);
@@ -160,7 +160,7 @@ test('failed token consume attempt by another user does not destroy the owner to
 test('image evidence service rejects decompression-bomb images exceeding 6000px or 25MP', function () {
     Storage::fake('local');
 
-    $owner = User::factory()->create(['nik' => 'OFF501', 'role' => UserRole::EMPLOYEE_OFFICE]);
+    $owner = User::factory()->create(['nik' => 'OFF501', 'role' => UserRole::EMPLOYEE]);
     $service = app(ImageEvidenceService::class);
 
     $makePngHeader = static function (int $width, int $height): string {
