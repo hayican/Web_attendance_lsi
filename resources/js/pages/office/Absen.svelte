@@ -158,10 +158,8 @@
     function verificationMeta(status: VerificationStatus | null): {
         label: string;
         className: string;
-    } {
+    } | null {
         switch (status) {
-            case 'AUTO_APPROVED':
-                return { label: 'Otomatis disetujui', className: `${badgeBase} ${toneSuccess}` };
             case 'APPROVED':
                 return { label: 'Disetujui', className: `${badgeBase} ${toneSuccess}` };
             case 'PENDING_REVIEW':
@@ -169,7 +167,7 @@
             case 'REJECTED':
                 return { label: 'Ditolak', className: `${badgeBase} ${toneError}` };
             default:
-                return { label: 'Belum absen', className: `${badgeBase} ${toneWarning}` };
+                return null;
         }
     }
 
@@ -756,7 +754,7 @@
         }
 
         if (rejectedLog !== null) {
-            return verificationMeta('REJECTED');
+            return { label: 'Ditolak', className: `${badgeBase} ${toneError}` };
         }
 
         if (activeLog === null) {
@@ -773,9 +771,21 @@
             };
         }
 
-        return verificationMeta(
-            activeLog.clock_out_status ?? activeLog.clock_in_status,
-        );
+        const latestStatus = activeLog.clock_out_status ?? activeLog.clock_in_status;
+        if (latestStatus === 'PENDING_REVIEW') {
+            return {
+                label: 'Menunggu cek HR',
+                className: `${badgeBase} ${toneWarning}`,
+            };
+        }
+        if (latestStatus === 'REJECTED') {
+            return { label: 'Ditolak', className: `${badgeBase} ${toneError}` };
+        }
+
+        return {
+            label: isFinishedToday ? 'Selesai absen' : 'Sudah Clock-In',
+            className: `${badgeBase} ${toneSuccess}`,
+        };
     });
 
     const gpsConsoleState = $derived.by<{ label: string; dotClass: string }>(
@@ -1044,7 +1054,9 @@
         </span>
         {#if status}
             {@const meta = verificationMeta(status)}
-            <span class={meta.className}>{meta.label}</span>
+            {#if meta}
+                <span class={meta.className}>{meta.label}</span>
+            {/if}
         {/if}
         {#if flags.length > 0}
             <div class="flex w-full flex-wrap gap-1 pl-14">
@@ -1614,16 +1626,20 @@
                                         {/if}
                                     </p>
                                 </div>
-                                <div class="flex flex-wrap justify-end gap-1">
-                                    <span class={inMeta.className}>
-                                        {inMeta.label}
-                                    </span>
-                                    {#if outMeta}
-                                        <span class={outMeta.className}>
-                                            {outMeta.label}
-                                        </span>
-                                    {/if}
-                                </div>
+                                {#if inMeta || outMeta}
+                                    <div class="flex flex-wrap justify-end gap-1">
+                                        {#if inMeta}
+                                            <span class={inMeta.className}>
+                                                {inMeta.label}
+                                            </span>
+                                        {/if}
+                                        {#if outMeta}
+                                            <span class={outMeta.className}>
+                                                {outMeta.label}
+                                            </span>
+                                        {/if}
+                                    </div>
+                                {/if}
                             </div>
                             {#if recentFlags(log).length > 0}
                                 <div class="mt-2 flex flex-wrap gap-1">

@@ -495,13 +495,8 @@
     function verificationMeta(status: VisitVerificationStatus | null): {
         label: string;
         className: string;
-    } {
+    } | null {
         switch (status) {
-            case 'AUTO_APPROVED':
-                return {
-                    label: 'Otomatis disetujui',
-                    className: `${badgeBase} ${toneSuccess}`,
-                };
             case 'APPROVED':
                 return {
                     label: 'Disetujui',
@@ -518,7 +513,7 @@
                     className: `${badgeBase} ${toneError}`,
                 };
             default:
-                return { label: '-', className: `${badgeBase} ${toneNeutral}` };
+                return null;
         }
     }
 
@@ -1055,6 +1050,7 @@
         </div>
 
         {#if activeVisit}
+            {@const activeVerifMeta = verificationMeta(activeVisit.verification_status)}
             <div class="mt-4 rounded-2xl bg-black/15 p-3.5">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
@@ -1065,18 +1061,22 @@
                             {activeVisit.outlet_location?.code ?? 'Toko baru'}{#if activeVisit.outlet_location?.address}, {activeVisit.outlet_location.address}{/if}
                         </p>
                     </div>
-                    <div class="flex shrink-0 flex-col items-end gap-1">
-                        <span class={verificationMeta(activeVisit.verification_status).className}>
-                            {verificationMeta(activeVisit.verification_status).label}
-                        </span>
-                        {#if activeVisitWithinRadius !== null}
-                            <span
-                                class="{badgeBase} {activeVisitWithinRadius ? toneSuccess : toneWarning}"
-                            >
-                                {activeVisitWithinRadius ? 'Di dalam radius' : 'Di luar radius'}
-                            </span>
-                        {/if}
-                    </div>
+                    {#if activeVerifMeta || activeVisitWithinRadius !== null}
+                        <div class="flex shrink-0 flex-col items-end gap-1">
+                            {#if activeVerifMeta}
+                                <span class={activeVerifMeta.className}>
+                                    {activeVerifMeta.label}
+                                </span>
+                            {/if}
+                            {#if activeVisitWithinRadius !== null}
+                                <span
+                                    class="{badgeBase} {activeVisitWithinRadius ? toneSuccess : toneWarning}"
+                                >
+                                    {activeVisitWithinRadius ? 'Di dalam radius' : 'Di luar radius'}
+                                </span>
+                            {/if}
+                        </div>
+                    {/if}
                 </div>
 
                 <div class="mt-3 grid grid-cols-2 gap-2.5">
@@ -1419,7 +1419,9 @@
                     <div class="py-3 first:pt-0 last:pb-0">
                         <div class="flex flex-wrap items-center gap-1.5">
                             <span class={statusMeta.className}>{statusMeta.label}</span>
-                            <span class={verifMeta.className}>{verifMeta.label}</span>
+                            {#if verifMeta}
+                                <span class={verifMeta.className}>{verifMeta.label}</span>
+                            {/if}
                             <span
                                 class="{badgeBase} {visit.is_within_radius ? toneSuccess : toneWarning}"
                             >
