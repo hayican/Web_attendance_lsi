@@ -2443,3 +2443,76 @@ test('recap detail is forbidden for non-HR users', function () {
         ->getJson("/admin/recap/detail?user_id={$employee->id}&date=2026-11-23")
         ->assertForbidden();
 });
+
+test('daily recap exposes visit list without coordinates or photo urls', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta', 'radius_m' => 100]);
+    $visit = SalesVisit::query()->create([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-12-01',
+        'visit_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_in_distance_m' => 150,
+        'outlet_radius_m' => 100,
+        'visit_in_notes' => 'Catatan masuk',
+        'visit_in_photo_url' => 'visits/in.jpg',
+        'visit_status' => VisitStatus::COMPLETED,
+        'verification_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $res = $this->actingAs($hr)->get('/admin/rekap-harian?date=2026-12-01')->assertOk();
+    $visits = $res->original->getData()['page']['props']['dailyVisits'];
+    $row = collect($visits)->firstWhere('id', $visit->id);
+
+    expect($row['name'])->toBe($employee->name)
+        ->and($row['visit_status'])->toBe('COMPLETED')
+        ->and($row['is_within_radius'])->toBeFalse()
+        ->and($row['radius_label'])->toBe('Di luar radius')
+        ->and($row['distance_m'])->toBe(150)
+        ->and($row)->not->toHaveKey('visit_in_lat')
+        ->and($row)->not->toHaveKey('visit_in_photo_url');
+});
+
+test('visit detail endpoint returns full visit and blocks employees', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+    $visit = SalesVisit::query()->create([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-12-01',
+        'visit_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_in_lat' => -6.2,
+        'visit_in_lng' => 106.8,
+        'visit_in_photo_url' => 'visits/in.jpg',
+        'visit_status' => VisitStatus::COMPLETED,
+        'verification_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $this->actingAs($hr)->getJson("/admin/recap/visit-detail/{$visit->id}")
+        ->assertOk()
+        ->assertJsonPath('id', $visit->id)
+        ->assertJsonPath('visit_date', '2026-12-01')
+        ->assertJsonPath('outlet_address', $outlet->address)
+        ->assertJsonStructure(['visit_in_photo_url', 'visit_out_photo_url', 'visit_in_lat', 'visit_in_lng', 'cancel_reason', 'cancelled_at']);
+
+    $this->actingAs($employee)->getJson("/admin/recap/visit-detail/{$visit->id}")->assertForbidden();
+});
+
+test('dashboard landing redirects HR by device type', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr)->get('/dashboard')->assertRedirect('/admin/dashboard');
+
+    $this->actingAs($hr)
+        ->get('/dashboard', ['User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile'])
+        ->assertRedirect('/admin/absen-saya');
+
+    $this->actingAs($hr)->get('/admin/dashboard')->assertOk();
+});

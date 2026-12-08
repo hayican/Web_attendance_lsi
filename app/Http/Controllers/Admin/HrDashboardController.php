@@ -70,6 +70,7 @@ class HrDashboardController extends Controller
             'selectedDate' => $props['selectedDate'],
             'todayDate' => $props['todayDate'],
             'dailyRecap' => $props['dailyRecap'],
+            'dailyVisits' => $this->dailyVisits((string) $props['selectedDate']),
         ]);
     }
 
@@ -488,6 +489,90 @@ class HrDashboardController extends Controller
             'deadline' => $deadline->toIso8601String(),
             'remaining_minutes' => max(0, (int) $now->diffInMinutes($deadline, false)),
         ];
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function dailyVisits(string $date): Collection
+    {
+        return SalesVisit::query()
+            ->with([
+                'user:id,nik,name,office_location_id',
+                'user.officeLocation:id,name,timezone',
+                'outletLocation:id,name,code,radius_m',
+                'activityCategory:id,name',
+            ])
+            ->whereDate('visit_date', $date)
+            ->orderBy('visit_in_at')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (SalesVisit $visit): array => $this->dailyVisitItem($visit))
+            ->values();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function dailyVisitItem(SalesVisit $visit): array
+    {
+        $timezone = $visit->user->officeLocation->timezone ?? 'Asia/Jakarta';
+        $distance = $visit->visit_in_distance_m !== null ? (int) round((float) $visit->visit_in_distance_m) : null;
+        $radius = $visit->outlet_radius_m ?? $visit->outletLocation->radius_m;
+        $isWithin = $distance !== null && $distance <= $radius;
+
+        return [
+            'id' => $visit->id,
+            'user_id' => $visit->user_id,
+            'nik' => $visit->user->nik,
+            'name' => $visit->user->name,
+            'branch' => $visit->user->officeLocation?->name,
+            'outlet_name' => $visit->outletLocation->name,
+            'outlet_code' => $visit->outletLocation->code,
+            'activity_category' => $visit->activityCategory?->name,
+            'visit_in' => $visit->visit_in_at?->setTimezone($timezone)->format('H:i'),
+            'visit_out' => $visit->visit_out_at?->setTimezone($timezone)->format('H:i'),
+            'visit_status' => $visit->visit_status->value,
+            'is_within_radius' => $isWithin,
+            'radius_label' => $isWithin ? 'Di dalam radius' : 'Di luar radius',
+            'distance_m' => $distance,
+            'visit_in_notes' => $visit->visit_in_notes,
+            'visit_out_notes' => $visit->visit_notes,
+        ];
+    }
+
+    public function recapVisitDetail(SalesVisit $salesVisit): JsonResponse
+    {
+        $salesVisit->load([
+            'user:id,nik,name,office_location_id',
+            'user.officeLocation:id,name,timezone',
+            'outletLocation:id,name,code,address,radius_m',
+            'activityCategory:id,name',
+        ]);
+
+        $distance = $salesVisit->visit_in_distance_m !== null ? (int) round((float) $salesVisit->visit_in_distance_m) : null;
+        $radius = $salesVisit->outlet_radius_m ?? $salesVisit->outletLocation->radius_m;
+
+        return response()->json([
+            ...$this->dailyVisitItem($salesVisit),
+            'visit_date' => $salesVisit->visit_date->toDateString(),
+            'visit_in_at' => $salesVisit->visit_in_at?->toIso8601String(),
+            'visit_out_at' => $salesVisit->visit_out_at?->toIso8601String(),
+            'visit_in_photo_url' => $salesVisit->visit_in_photo_url !== null
+                ? $this->imageEvidence->signedUrl($salesVisit->visit_in_photo_url)
+                : null,
+            'visit_out_photo_url' => null,
+            'visit_in_lat' => $salesVisit->visit_in_lat !== null ? (float) $salesVisit->visit_in_lat : null,
+            'visit_in_lng' => $salesVisit->visit_in_lng !== null ? (float) $salesVisit->visit_in_lng : null,
+            'visit_out_lat' => $salesVisit->visit_out_lat !== null ? (float) $salesVisit->visit_out_lat : null,
+            'visit_out_lng' => $salesVisit->visit_out_lng !== null ? (float) $salesVisit->visit_out_lng : null,
+            'outlet_address' => $salesVisit->outletLocation->address,
+            'outlet_radius_m' => $radius,
+            'cancel_reason' => $salesVisit->cancel_reason,
+            'cancelled_at' => $salesVisit->visit_status === VisitStatus::CANCELLED
+                ? $salesVisit->updated_at?->toIso8601String()
+                : null,
+        ]);
     }
 
     public function recapDetail(Request $request): JsonResponse

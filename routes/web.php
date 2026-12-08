@@ -50,10 +50,14 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         /** @var User $user */
         $user = $request->user();
 
-        return redirect()->to(match ($user->role) {
-            UserRole::HR_ADMIN => '/admin/dashboard',
-            default => '/attendance/office',
-        });
+        if ($user->role === UserRole::HR_ADMIN) {
+            $isMobile = $request->header('Sec-CH-UA-Mobile') === '?1'
+                || preg_match('/(Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile)/i', (string) $request->userAgent()) === 1;
+
+            return redirect()->to($isMobile ? '/admin/absen-saya' : '/admin/dashboard');
+        }
+
+        return redirect()->to('/attendance/office');
     })->name('dashboard');
 
     Route::middleware('role:EMPLOYEE,HR_ADMIN')->group(function () {
@@ -81,6 +85,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('dashboard', [HrDashboardController::class, 'index'])->name('dashboard');
         Route::get('rekap-harian', [HrDashboardController::class, 'recapIndex'])->name('daily-recap');
         Route::get('recap/detail', [HrDashboardController::class, 'recapDetail'])->name('recap.detail');
+        Route::get('recap/visit-detail/{salesVisit}', [HrDashboardController::class, 'recapVisitDetail'])->name('recap.visit-detail');
         Route::get('search', HrSearchController::class)->middleware('throttle:60,1')->name('search');
         Route::get('absen-saya', [OfficeAttendanceController::class, 'adminIndex'])->name('absen-saya');
         Route::get('pengajuan-saya', [LeaveController::class, 'adminIndex'])->name('pengajuan-saya');
