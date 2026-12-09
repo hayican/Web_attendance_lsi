@@ -141,7 +141,7 @@
     function typeMeta(type: LeaveType): { label: string; className: string } {
         switch (type) {
             case 'CUTI':
-                return { label: 'Cuti Tahunan', className: `${badgeBase} ${toneBrand}` };
+                return { label: 'Cuti', className: `${badgeBase} ${toneBrand}` };
             case 'IZIN':
                 return { label: 'Izin', className: `${badgeBase} ${toneInfo}` };
             case 'SAKIT':
@@ -250,7 +250,7 @@
         ) {
             options.push({
                 value: 'CUTI',
-                label: 'Cuti Tahunan',
+                label: 'Cuti',
                 hint: 'Ajukan minimal H-3 hari kerja, batas normal 2 hari/bulan, tidak bisa mundur tanggal.',
             });
         }
@@ -568,7 +568,6 @@
     }[] = [
         { value: 'CLOCK_IN', label: 'Clock-In' },
         { value: 'CLOCK_OUT', label: 'Clock-Out' },
-        { value: 'BOTH', label: 'Keduanya' },
     ];
 
     function parseInitialQuery(url: string): {
@@ -762,6 +761,9 @@
         attFormError = null;
     }
 
+    let isAttendanceForm = $state(false);
+    let historyFilter = $state<'all' | 'leave' | 'attendance'>('all');
+
     $effect(() => {
         const currentUrl = page.url;
         const days = attendanceCalendarDays;
@@ -774,6 +776,9 @@
             if (queryKey !== lastAppliedQueryKey) {
                 lastAppliedQueryKey = queryKey;
                 activeTab = parsed.tab;
+                if (parsed.tab === 'absensi' || parsed.date) {
+                    isAttendanceForm = true;
+                }
 
                 if (parsed.date) {
                     const matched = days.find(
@@ -785,7 +790,7 @@
                         selectAttDate(matched, parsed.type);
                     }
                     if (!isDesktop) {
-                        attFormOpen = true;
+                        formOpen = true;
                     }
                 }
             }
@@ -991,9 +996,10 @@
                 return;
             }
 
+            formOpen = false;
             attFormOpen = false;
-            attClockInTime = '';
-            attClockOutTime = '';
+            attClockInTime = selectedAttDay?.shift_start ?? '08:00';
+            attClockOutTime = selectedAttDay?.shift_end ?? '16:00';
             attReason = '';
             clearAttAttachment();
             notify.success(
@@ -1068,37 +1074,6 @@
         ? 'mx-auto flex w-full max-w-6xl flex-col gap-5 p-6'
         : 'flex flex-col gap-4'}
 >
-    <div
-        class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1"
-        role="tablist"
-        aria-label="Jenis pengajuan"
-    >
-        <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'cuti'}
-            class="h-10 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeTab ===
-            'cuti'
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => switchTab('cuti')}
-        >
-            Cuti / Izin / Sakit
-        </button>
-        <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'absensi'}
-            class="h-10 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeTab ===
-            'absensi'
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => switchTab('absensi')}
-        >
-            Pengajuan Absensi
-        </button>
-    </div>
-
     {#if pageFeedback}
         <StatusNotificationCard
             status={pageFeedback.type}
@@ -1127,12 +1102,11 @@
         </div>
     {/if}
 
-    {#if activeTab === 'cuti'}
     <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
         <div class="flex items-start justify-between gap-3">
             <div>
                 <p class="text-xs text-white/80">
-                    Saldo cuti tahunan {balance.year}
+                    Saldo cuti {balance.year}
                 </p>
                 <p
                     class="mt-1.5 text-[36px] leading-10 font-medium tracking-tight tabular-nums {balance.available_balance <
@@ -1202,11 +1176,11 @@
 
         {#if !balance.eligible_for_annual_leave}
             <p class="mt-1 text-xs leading-5 text-white/90">
-                Cuti Tahunan aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.
+                Cuti aktif setelah 1 tahun kerja. Anda tetap bisa ajukan Izin dan Sakit.
             </p>
         {:else if calendar.min_start_dates.CUTI === null}
             <p class="mt-1 text-xs leading-5 text-amber-200">
-                Jadwal 3 bulan ke depan belum terbit, jadi Cuti Tahunan belum
+                Jadwal 3 bulan ke depan belum terbit, jadi Cuti belum
                 bisa diajukan.
             </p>
         {/if}
@@ -1218,7 +1192,7 @@
                 onclick={openForm}
             >
                 <Plus class="size-4" strokeWidth={1.5} />
-                <span>Ajukan cuti / izin / sakit</span>
+                <span>Ajukan cuti / izin / sakit / absensi</span>
             </button>
         {/if}
     </section>
@@ -1229,16 +1203,133 @@
             : ''}
     >
         <section class="space-y-3">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-base font-medium text-foreground">
                     Riwayat pengajuan
                 </h2>
-                <span class="text-xs tabular-nums text-muted-foreground">
-                    {requests.length} pengajuan
-                </span>
+                <div class="flex items-center gap-1 rounded-lg border border-border bg-muted p-0.5 text-[11px]">
+                    <button
+                        type="button"
+                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
+                        'all'
+                            ? 'bg-background text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'}"
+                        onclick={() => (historyFilter = 'all')}
+                    >
+                        Semua ({requests.length + attendanceRequests.length})
+                    </button>
+                    <button
+                        type="button"
+                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
+                        'leave'
+                            ? 'bg-background text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'}"
+                        onclick={() => (historyFilter = 'leave')}
+                    >
+                        Cuti/Izin ({requests.length})
+                    </button>
+                    <button
+                        type="button"
+                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
+                        'attendance'
+                            ? 'bg-background text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'}"
+                        onclick={() => (historyFilter = 'attendance')}
+                    >
+                        Absensi ({attendanceRequests.length})
+                    </button>
+                </div>
             </div>
 
-            {#if requests.length === 0}
+            {#if historyFilter !== 'leave' && attendanceRequests.length > 0}
+                {#each attendanceRequests as item (item.id)}
+                    {@const statusInfo = statusMeta(item.status)}
+                    <article
+                        class="rounded-2xl border border-border bg-card p-4"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class={`${badgeBase} ${toneInfo}`}>
+                                        Absensi · {attendanceTypeLabel(item.request_type)}
+                                    </span>
+                                    <span class="text-xs font-medium tabular-nums text-foreground">
+                                        {formatDate(item.work_date)}
+                                    </span>
+                                </div>
+                                <div class="mt-1.5 flex flex-wrap gap-3 text-xs tabular-nums text-muted-foreground">
+                                    {#if item.clock_in_time}
+                                        <span>Masuk: <strong class="text-foreground">{item.clock_in_time}</strong></span>
+                                    {/if}
+                                    {#if item.clock_out_time}
+                                        <span>Pulang: <strong class="text-foreground">{item.clock_out_time}</strong></span>
+                                    {/if}
+                                </div>
+                            </div>
+                            <span class={statusInfo.className}>
+                                {statusInfo.label}
+                            </span>
+                        </div>
+
+                        <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                            {item.reason}
+                        </p>
+
+                        {#if item.reject_reason}
+                            <p
+                                class="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                            >
+                                Alasan ditolak: {item.reject_reason}
+                            </p>
+                        {/if}
+
+                        {#if item.attachment_url}
+                            <a
+                                href={item.attachment_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                            >
+                                <Paperclip class="size-3.5" strokeWidth={1.5} />
+                                Lihat lampiran
+                            </a>
+                        {/if}
+
+                        <div
+                            class="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3"
+                        >
+                            <span class="text-xs text-muted-foreground">
+                                {#if item.reviewer}
+                                    Ditinjau oleh {item.reviewer.name}
+                                {:else}
+                                    Menunggu cek HR
+                                {/if}
+                            </span>
+
+                            {#if item.status === 'PENDING'}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    class={desktop
+                                        ? 'h-9 cursor-pointer rounded-[10px] px-3 text-xs'
+                                        : 'h-11 cursor-pointer rounded-[10px] px-4'}
+                                    disabled={attCancellingId !== null}
+                                    onclick={() => {
+                                        attCancelTarget = item;
+                                    }}
+                                >
+                                    {attCancellingId === item.id
+                                        ? 'Membatalkan…'
+                                        : 'Batalkan'}
+                                </Button>
+                            {/if}
+                        </div>
+                    </article>
+                {/each}
+            {/if}
+
+            {#if (historyFilter === 'all' && requests.length === 0 && attendanceRequests.length === 0) || (historyFilter === 'leave' && requests.length === 0) || (historyFilter === 'attendance' && attendanceRequests.length === 0)}
                 <div
                     class="rounded-2xl border border-dashed border-border bg-card p-6 text-center"
                 >
@@ -1250,10 +1341,10 @@
                         Belum ada pengajuan
                     </p>
                     <p class="mt-1 text-xs text-muted-foreground">
-                        Pengajuan cuti, izin, dan sakit akan tampil di sini.
+                        Pengajuan cuti, izin, sakit, dan absensi akan tampil di sini.
                     </p>
                 </div>
-            {:else}
+            {:else if historyFilter !== 'attendance'}
                 {#each requests as item (item.id)}
                     {@const typeInfo = typeMeta(item.type)}
                     {@const statusInfo = statusMeta(item.status)}
@@ -1374,171 +1465,21 @@
             </section>
         {/if}
     </div>
-    {:else}
-    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
-        <div class="flex items-start justify-between gap-3">
-            <div>
-                <h1 class="text-lg leading-7 font-medium text-white">
-                    Pengajuan absensi
-                </h1>
-                <p class="mt-0.5 text-xs text-white/80">
-                    Ajukan koreksi Clock-In atau Clock-Out untuk 7 hari terakhir.
-                </p>
-            </div>
-            <span
-                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-white/90"
-            >
-                {attendanceRequests.length} pengajuan
-            </span>
-        </div>
-
-        {#if !desktop}
-            <button
-                type="button"
-                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-[#4E2E17] transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98]"
-                onclick={openAttForm}
-            >
-                <Plus class="size-4" strokeWidth={1.5} />
-                <span>Ajukan absensi</span>
-            </button>
-        {/if}
-    </section>
-
-    <div
-        class={desktop
-            ? 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-start'
-            : ''}
-    >
-        <section class="space-y-3">
-            <div class="flex items-center justify-between gap-2">
-                <h2 class="text-base font-medium text-foreground">
-                    Riwayat pengajuan absensi
-                </h2>
-                <span class="text-xs tabular-nums text-muted-foreground">
-                    {attendanceRequests.length} pengajuan
-                </span>
-            </div>
-
-            {#if attendanceRequests.length === 0}
-                <div
-                    class="rounded-2xl border border-dashed border-border bg-card p-6 text-center"
-                >
-                    <Clock
-                        class="mx-auto size-6 text-muted-foreground"
-                        strokeWidth={1.5}
-                    />
-                    <p class="mt-2 text-sm font-medium text-foreground">
-                        Belum ada pengajuan absensi
-                    </p>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                        Pengajuan koreksi Clock-In atau Clock-Out akan tampil di sini.
-                    </p>
-                </div>
-            {:else}
-                {#each attendanceRequests as item (item.id)}
-                    {@const statusInfo = statusMeta(item.status)}
-                    <article class="rounded-2xl border border-border bg-card p-4">
-                        <div class="flex items-start justify-between gap-2">
-                            <div class="min-w-0">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class={`${badgeBase} ${toneInfo}`}>
-                                        {attendanceTypeLabel(item.request_type)}
-                                    </span>
-                                    <span class="text-xs tabular-nums text-muted-foreground">
-                                        {formatDate(item.work_date)}
-                                    </span>
-                                </div>
-                                <div class="mt-1.5 flex flex-wrap gap-3 text-xs tabular-nums text-foreground">
-                                    {#if item.clock_in_time}
-                                        <span>Masuk: <strong>{item.clock_in_time}</strong></span>
-                                    {/if}
-                                    {#if item.clock_out_time}
-                                        <span>Pulang: <strong>{item.clock_out_time}</strong></span>
-                                    {/if}
-                                </div>
-                            </div>
-                            <span class={statusInfo.className}>
-                                {statusInfo.label}
-                            </span>
-                        </div>
-
-                        <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                            {item.reason}
-                        </p>
-
-                        {#if item.reject_reason}
-                            <p
-                                class="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                            >
-                                Alasan ditolak: {item.reject_reason}
-                            </p>
-                        {/if}
-
-                        {#if item.attachment_url}
-                            <a
-                                href={item.attachment_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
-                            >
-                                <Paperclip class="size-3.5" strokeWidth={1.5} />
-                                Lihat lampiran
-                            </a>
-                        {/if}
-
-                        <div
-                            class="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3"
-                        >
-                            <span class="text-xs text-muted-foreground">
-                                {#if item.reviewer}
-                                    Ditinjau oleh {item.reviewer.name}
-                                {:else}
-                                    Menunggu cek HR
-                                {/if}
-                            </span>
-
-                            {#if item.status === 'PENDING'}
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    class={desktop
-                                        ? 'h-9 cursor-pointer rounded-[10px] px-3 text-xs'
-                                        : 'h-11 cursor-pointer rounded-[10px] px-4'}
-                                    disabled={attCancellingId !== null}
-                                    onclick={() => {
-                                        attCancelTarget = item;
-                                    }}
-                                >
-                                    {attCancellingId === item.id
-                                        ? 'Membatalkan…'
-                                        : 'Batalkan'}
-                                </Button>
-                            {/if}
-                        </div>
-                    </article>
-                {/each}
-            {/if}
-        </section>
-
-        {#if desktop}
-            <section class="rounded-2xl border border-border bg-card p-5">
-                {@render attendanceForm()}
-            </section>
-        {/if}
-    </div>
-    {/if}
 </div>
 
 {#snippet leaveForm()}
     <div class="flex flex-col gap-4">
         <div class="pr-8">
             <h2 class="text-base font-medium text-foreground">
-                Ajukan cuti, izin, atau sakit
+                Ajukan cuti, izin, sakit, atau absensi
             </h2>
             <p class="mt-1 text-xs leading-5 text-muted-foreground">
-                Satu pengajuan untuk minimal 1 hari kerja penuh. Izin setengah
-                hari cukup lewat catatan Clock-In/Clock-Out.
+                {#if isAttendanceForm}
+                    Pilih tanggal 7 hari terakhir yang belum lengkap atau belum absen, lalu unggah bukti dari galeri.
+                {:else}
+                    Satu pengajuan untuk minimal 1 hari kerja penuh. Izin setengah
+                    hari cukup lewat catatan Clock-In/Clock-Out.
+                {/if}
             </p>
         </div>
 
@@ -1546,16 +1487,35 @@
             {#each typeOptions as option (option.value)}
                 <button
                     type="button"
-                    class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {type ===
-                    option.value
+                    class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {!isAttendanceForm &&
+                    type === option.value
                         ? 'border-primary bg-primary text-white'
                         : 'border-border bg-background text-foreground hover:bg-muted'}"
-                    onclick={() => chooseType(option.value)}
+                    onclick={() => {
+                        isAttendanceForm = false;
+                        chooseType(option.value);
+                    }}
                 >
                     {option.label}
                 </button>
             {/each}
+            <button
+                type="button"
+                class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {isAttendanceForm
+                    ? 'border-primary bg-primary text-white'
+                    : 'border-border bg-background text-foreground hover:bg-muted'}"
+                onclick={() => {
+                    isAttendanceForm = true;
+                    attFormError = null;
+                }}
+            >
+                Absensi
+            </button>
         </div>
+
+        {#if isAttendanceForm}
+            {@render attendanceForm()}
+        {:else}
 
         {#if selectedTypeHint}
             <p class="-mt-2 text-xs leading-5 text-muted-foreground">
@@ -1803,20 +1763,12 @@
         >
             {submitting ? 'Mengirim…' : 'Kirim pengajuan'}
         </Button>
+        {/if}
     </div>
 {/snippet}
 
 {#snippet attendanceForm()}
     <div class="flex flex-col gap-4">
-        <div class="pr-8">
-            <h2 class="text-base font-medium text-foreground">
-                Ajukan absensi
-            </h2>
-            <p class="mt-1 text-xs leading-5 text-muted-foreground">
-                Pilih tanggal 7 hari terakhir yang belum lengkap atau belum absen, lalu unggah bukti dari galeri.
-            </p>
-        </div>
-
         <div>
             <p class="text-xs font-medium text-foreground">
                 Pilih tanggal (H-7 s/d hari ini)
@@ -1879,7 +1831,7 @@
 
         <div>
             <p class="text-xs font-medium text-foreground">Mode pengajuan</p>
-            <div class="mt-1.5 grid grid-cols-3 gap-2">
+            <div class="mt-1.5 grid grid-cols-2 gap-2">
                 {#each attendanceModeOptions as opt (opt.value)}
                     {@const allowed = allowedAttTypes.includes(opt.value)}
                     <button
@@ -1901,6 +1853,15 @@
                     </button>
                 {/each}
             </div>
+            {#if selectedAttDay}
+                <p class="mt-1.5 text-[11px] text-muted-foreground">
+                    {#if !allowedAttTypes.includes('CLOCK_OUT')}
+                        Clock-Out hanya aktif jika tanggal terpilih sudah memiliki Clock-In.
+                    {:else if !allowedAttTypes.includes('CLOCK_IN')}
+                        Clock-In sudah tercatat pada tanggal ini, silakan ajukan Clock-Out.
+                    {/if}
+                </p>
+            {/if}
         </div>
 
         <div
@@ -2152,15 +2113,6 @@
             class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
         >
             {@render leaveForm()}
-        </SheetContent>
-    </Sheet>
-
-    <Sheet bind:open={attFormOpen}>
-        <SheetContent
-            side="bottom"
-            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
-        >
-            {@render attendanceForm()}
         </SheetContent>
     </Sheet>
 {/if}

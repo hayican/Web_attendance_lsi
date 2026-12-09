@@ -188,7 +188,7 @@
     };
 
     const typeLabels: Record<string, string> = {
-        CUTI: 'Cuti Tahunan',
+        CUTI: 'Cuti',
         IZIN: 'Izin',
         SAKIT: 'Sakit',
     };
@@ -620,7 +620,7 @@
                     class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
                     <option value="">Semua Jenis</option>
-                    <option value="CUTI">Cuti Tahunan</option>
+                    <option value="CUTI">Cuti</option>
                     <option value="IZIN">Izin</option>
                     <option value="SAKIT">Sakit</option>
                 </select>

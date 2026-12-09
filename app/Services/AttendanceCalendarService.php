@@ -157,8 +157,8 @@ class AttendanceCalendarService
             && ! $leaveApproved
             && $pendingRequest === null) {
             if ($log === null) {
-                $allowed = ['CLOCK_IN', 'BOTH'];
-                $suggested = $date->lt($today) ? 'BOTH' : 'CLOCK_IN';
+                $allowed = ['CLOCK_IN'];
+                $suggested = 'CLOCK_IN';
             } elseif ($log->clock_in_at !== null
                 && ! in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)) {
                 $allowed = ['CLOCK_OUT'];
