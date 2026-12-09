@@ -272,7 +272,7 @@ class ExportController extends Controller
                 $isHoliday = $dayHolidays->isNotEmpty();
                 $isCollectiveLeave = $dayHolidays->contains(
                     fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
-                );
+                ) && $this->balanceService->isBaseWorkDay($user, $dateStr);
                 $isDayOff = ! $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $isHoliday, $schedule) || $shift === null;
 
                 $approvedLeave = $leaveDaysByUserDate->get($key);
@@ -417,18 +417,11 @@ class ExportController extends Controller
 
         $visitCategoryNames = $this->visitCategoryNames($rangeVisits);
 
-        $visitsByUserDate = $rangeVisits->groupBy(
-            fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString()
-        );
-
         $exportedVisits = $rangeVisits
             ->reject(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED)
             ->filter(fn (SalesVisit $visit): bool => $includeUnverified
                 || in_array($visit->verification_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true));
 
-        $exportedByUserDate = $exportedVisits->groupBy(
-            fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString()
-        );
         $exportedByDate = $exportedVisits->groupBy(
             fn (SalesVisit $visit): string => $visit->visit_date->toDateString()
         );
@@ -445,30 +438,18 @@ class ExportController extends Controller
             $pendingInProgressCount = 0;
 
             if (! $includeUnverified) {
-                foreach ($visitsByUserDate as $groupKey => $dayVisits) {
-                    $nonCancelled = $dayVisits->reject(
-                        fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
-                    );
-
-                    if ($nonCancelled->isEmpty()) {
-                        continue;
-                    }
-
-                    $pending = $nonCancelled->filter(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW
+                $pending = $rangeVisits
+                    ->reject(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED)
+                    ->filter(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW
                         || $visit->visit_status === VisitStatus::IN_PROGRESS);
 
-                    if ($pending->isEmpty()) {
-                        continue;
-                    }
-
-                    $pendingReviewCount += $pending
-                        ->filter(fn (SalesVisit $visit): bool => $visit->visit_status !== VisitStatus::IN_PROGRESS
-                            && $visit->verification_status === VerificationStatus::PENDING_REVIEW)
-                        ->count();
-                    $pendingInProgressCount += $pending
-                        ->filter(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::IN_PROGRESS)
-                        ->count();
-                }
+                $pendingReviewCount = $pending
+                    ->filter(fn (SalesVisit $visit): bool => $visit->visit_status !== VisitStatus::IN_PROGRESS
+                        && $visit->verification_status === VerificationStatus::PENDING_REVIEW)
+                    ->count();
+                $pendingInProgressCount = $pending
+                    ->filter(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::IN_PROGRESS)
+                    ->count();
             }
 
             if ($pendingLeaveCount > 0 || $pendingReviewCount > 0 || $pendingInProgressCount > 0) {
@@ -499,70 +480,11 @@ class ExportController extends Controller
             }
         }
 
-        $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
-        $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
-
-        $holidaysByDate = Holiday::query()
-            ->whereDate('holiday_date', '>=', $startDate)
-            ->whereDate('holiday_date', '<=', $endDate)
-            ->get(['holiday_date', 'location_id', 'holiday_type'])
-            ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
-
-        $schedulesByUserDate = UserShiftSchedule::query()
-            ->whereIn('user_id', $salesUserIds)
-            ->whereDate('work_date', '>=', $startDate)
-            ->whereDate('work_date', '<=', $endDate)
-            ->get()
-            ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
-
-        $leaveDaysByUserDate = LeaveRequestDay::query()
-            ->whereIn('user_id', $salesUserIds)
-            ->whereDate('leave_date', '>=', $startDate)
-            ->whereDate('leave_date', '<=', $endDate)
-            ->where('status', LeaveDayStatus::APPROVED)
-            ->get()
-            ->keyBy(fn (LeaveRequestDay $day): string => $day->user_id.'|'.$day->leave_date->toDateString());
-
-        $todayLocalByUser = [];
-        foreach ($salesUsers as $salesUser) {
-            $todayLocalByUser[$salesUser->id] = CarbonImmutable::now('UTC')
-                ->setTimezone($salesUser->officeLocation->timezone)
-                ->toDateString();
-        }
-
         $rows = [];
         $cursor = $start;
 
         while ($cursor->lessThanOrEqualTo($end)) {
             $dateStr = $cursor->toDateString();
-
-            foreach ($salesUsers as $user) {
-                if ($user->join_date->toDateString() > $dateStr) {
-                    continue;
-                }
-
-                if ($user->deactivated_at !== null && $user->deactivated_at->toDateString() < $dateStr) {
-                    continue;
-                }
-
-                $key = $user->id.'|'.$dateStr;
-                $dayVisits = $visitsByUserDate->get($key, Collection::empty());
-                $nonCancelled = $dayVisits->reject(
-                    fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
-                );
-                $dayExported = $exportedByUserDate->get($key, Collection::empty());
-
-                if ($dayExported->isNotEmpty()
-                    && ! $dayExported->every(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::REJECTED)) {
-                    continue;
-                }
-
-                if (! $includeUnverified && $nonCancelled->contains(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW
-                    || $visit->visit_status === VisitStatus::IN_PROGRESS)) {
-                    continue;
-                }
-
-            }
 
             /** @var Collection<int, SalesVisit> $dayExportRows */
             $dayExportRows = $exportedByDate->get($dateStr, Collection::empty());
@@ -811,16 +733,20 @@ class ExportController extends Controller
                         $summaryRow[16] = 'Rentang lapangan: '.$summaryRow[8].' - '.$summaryRow[9];
                         $rows[] = $summaryRow;
 
-                        continue;
+                        if ($log === null) {
+                            continue;
+                        }
                     }
 
-                    $row = $baseRow;
-                    $row[11] = ! $isEffectiveWorkDay
-                        ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
-                        : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
-                    $rows[] = $row;
+                    if ($dayVisits->isEmpty()) {
+                        $row = $baseRow;
+                        $row[11] = ! $isEffectiveWorkDay
+                            ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
+                            : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
+                        $rows[] = $row;
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 if ($log !== null) {

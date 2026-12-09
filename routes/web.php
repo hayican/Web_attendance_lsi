@@ -64,9 +64,9 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('attendance/sales', fn () => redirect('/attendance/office?tab=kunjungan'))->name('attendance.sales');
         Route::get('attendance/sales/outlets', [SalesVisitController::class, 'searchOutlets'])->name('attendance.sales.outlets');
         Route::post('attendance/sales/noo', [SalesVisitController::class, 'storeNoo'])->name('attendance.sales.noo');
-        Route::post('attendance/sales/visit-in', [SalesVisitController::class, 'visitIn'])->name('attendance.sales.visit-in');
+        Route::post('attendance/sales/visit-in', [SalesVisitController::class, 'visitIn'])->middleware('throttle:30,1')->name('attendance.sales.visit-in');
         Route::post('attendance/sales/{visit}/cancel', [SalesVisitController::class, 'cancelVisitIn'])->name('attendance.sales.cancel');
-        Route::post('attendance/sales/{visit}/visit-out', [SalesVisitController::class, 'visitOut'])->name('attendance.sales.visit-out');
+        Route::post('attendance/sales/{visit}/visit-out', [SalesVisitController::class, 'visitOut'])->middleware('throttle:30,1')->name('attendance.sales.visit-out');
     });
 
     Route::get('attendance/history', [HistoryController::class, 'index'])->name('attendance.history');

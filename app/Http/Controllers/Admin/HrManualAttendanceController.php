@@ -133,7 +133,7 @@ class HrManualAttendanceController extends Controller
                 $lateLimit = $shiftStart->addMinutes((int) $resolvedShift->grace_period_minutes);
 
                 if ($localIn->greaterThan($lateLimit)) {
-                    $lateMinutes = (int) ceil($shiftStart->diffInSeconds($localIn) / 60);
+                    $lateMinutes = max(1, (int) ceil($shiftStart->diffInSeconds($localIn) / 60) - (int) $resolvedShift->grace_period_minutes);
                 }
 
                 if ($clockOutAt !== null) {

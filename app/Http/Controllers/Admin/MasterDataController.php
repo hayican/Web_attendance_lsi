@@ -172,6 +172,7 @@ class MasterDataController extends Controller
                     'default_shift_pattern_name' => $location->defaultShiftPattern?->name,
                 ]),
             'divisions' => Division::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'allDivisions' => Division::query()->orderBy('name')->get(['id', 'name', 'is_active']),
             'options' => ['banks' => config('banks.list')],
             'shifts' => Shift::query()->orderBy('code')->get(),
             'patterns' => ShiftPattern::query()->orderBy('name')->get(),

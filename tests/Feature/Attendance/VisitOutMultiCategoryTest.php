@@ -140,8 +140,38 @@ test('recap shows combined activity category names', function () {
     $row = collect($visits)->firstWhere('id', $visit->id);
     expect($row['activity_category'])->toBe('Cek Stok, Order Barang');
 
+    expect($row['activity_categories'])->toBe(['Cek Stok', 'Order Barang']);
+
     $detail = $this->actingAs($hr)->getJson("/admin/recap/visit-detail/{$visit->id}")->assertOk();
     expect($detail->json('activity_categories'))->toBe(['Cek Stok', 'Order Barang']);
+
+    $history = $this->actingAs($sales)->get('/attendance/history?month=2026-12')->assertOk();
+    $historyRow = collect($history->original->getData()['page']['props']['salesVisits'])->firstWhere('id', $visit->id);
+    expect($historyRow['activity_categories'])->toBe(['Cek Stok', 'Order Barang']);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('visit out rejects more than twenty category ids', function () {
+    [$sales, $outlet, $visit] = multiCategoryVisitFixture();
+    $token = app(TokenGuardService::class)->issueGpsSessionToken($sales->id);
+    $ids = [];
+    for ($i = 0; $i < 21; $i++) {
+        $ids[] = ActivityCategory::query()->create([
+            'name' => 'Cat '.$i,
+            'exempt_short_duration' => false,
+            'is_active' => true,
+        ])->id;
+    }
+
+    $this->actingAs($sales)->postJson("/attendance/sales/{$visit->id}/visit-out", [
+        'idempotency_key' => (string) Str::uuid(),
+        'activity_category_ids' => $ids,
+        'lat' => -6.2,
+        'lng' => 106.8,
+        'accuracy_m' => 10,
+        'gps_session_token' => $token['token'],
+    ])->assertUnprocessable()->assertJsonValidationErrors('activity_category_ids');
 
     CarbonImmutable::setTestNow();
 });

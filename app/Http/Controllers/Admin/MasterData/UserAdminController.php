@@ -182,10 +182,10 @@ class UserAdminController extends Controller
             'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['sometimes', 'nullable', 'date'],
             'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'bank_name' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
+            'bank_name' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(array_values(array_unique([...config('banks.list'), $user->bank_name])))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
-            'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
+            'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $user->division_id))],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
         ]);
 
@@ -258,9 +258,12 @@ class UserAdminController extends Controller
             }
 
             if (array_key_exists('division_id', $validated)) {
-                $division = $validated['division_id'] !== null
-                    ? Division::query()->where('is_active', true)->findOrFail((int) $validated['division_id'])
-                    : null;
+                $divisionId = $validated['division_id'] !== null ? (int) $validated['division_id'] : null;
+                $division = $divisionId === null
+                    ? null
+                    : ($divisionId === $lockedUser->division_id
+                        ? Division::query()->find($divisionId)
+                        : Division::query()->where('is_active', true)->findOrFail($divisionId));
                 $validated['organization'] = $division?->name;
             }
 
@@ -351,8 +354,10 @@ class UserAdminController extends Controller
             }
 
             if ($joinDateChanged) {
-                $nowJakarta = CarbonImmutable::now('Asia/Jakarta');
-                $this->balanceService->ensureBalanceForYear($lockedUser->fresh(), $nowJakarta->year, $nowJakarta);
+                $nowLocal = CarbonImmutable::now('UTC')->setTimezone($timezone);
+                $joinYear = CarbonImmutable::parse((string) $attributes['join_date'])->year;
+                $this->balanceService->ensureBalanceForYear($lockedUser->fresh(), $joinYear, $nowLocal);
+                $this->balanceService->recalculateLeaveRequestDays($todayLocal, $lockedUser->id);
             }
 
             if ($patternChanged) {
