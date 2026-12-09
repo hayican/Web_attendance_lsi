@@ -15,7 +15,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $clock_in_time
  * @property string|null $clock_out_time
  * @property string $reason
- * @property string $attachment_path
+ * @property string|null $attachment_path
+ * @property list<string>|null $attachment_paths
  * @property string $status
  * @property int|null $reviewed_by
  * @property Carbon|null $reviewed_at
@@ -30,6 +31,7 @@ use Illuminate\Support\Carbon;
     'clock_out_time',
     'reason',
     'attachment_path',
+    'attachment_paths',
     'status',
     'reviewed_by',
     'reviewed_at',
@@ -43,6 +45,7 @@ class AttendanceRequest extends Model
     {
         return [
             'work_date' => 'date',
+            'attachment_paths' => 'array',
             'reviewed_at' => 'datetime',
         ];
     }

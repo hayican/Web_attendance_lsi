@@ -50,9 +50,24 @@ class AttendanceRequestController extends Controller
             'request_type' => ['required', Rule::in(['CLOCK_IN', 'CLOCK_OUT', 'BOTH'])],
             'clock_in_time' => ['nullable', 'date_format:H:i'],
             'clock_out_time' => ['nullable', 'date_format:H:i'],
-            'reason' => ['required', 'string', 'min:10', 'max:1000'],
-            'attachment' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+            'attachments' => ['nullable', 'array', 'max:10'],
+            'attachments.*' => ['file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
         ]);
+
+        $files = array_values(array_filter([
+            ...($request->file('attachments') ?? []),
+            $request->file('attachment'),
+        ]));
+
+        if ($files === []) {
+            throw ValidationException::withMessages(['attachments' => ['Minimal 1 lampiran wajib diunggah.']]);
+        }
+
+        if (count($files) > 10) {
+            throw ValidationException::withMessages(['attachments' => ['Maksimal 10 lampiran per pengajuan.']]);
+        }
 
         $workDate = CarbonImmutable::parse((string) $validated['work_date'], $timezone)->startOfDay();
 
@@ -107,14 +122,19 @@ class AttendanceRequestController extends Controller
             }
         }
 
-        $path = $request->file('attachment')->storeAs(
-            'attendance-requests/'.$user->id,
-            uniqid('req_', true).'.'.$request->file('attachment')->getClientOriginalExtension(),
-            'local',
-        );
+        $paths = [];
+        foreach ($files as $file) {
+            $path = $file->storeAs(
+                'attendance-requests/'.$user->id,
+                uniqid('req_', true).'.'.$file->getClientOriginalExtension(),
+                'local',
+            );
 
-        if ($path === false) {
-            throw ValidationException::withMessages(['attachment' => ['Gagal menyimpan lampiran.']]);
+            if ($path === false) {
+                throw ValidationException::withMessages(['attachments' => ['Gagal menyimpan lampiran.']]);
+            }
+
+            $paths[] = $path;
         }
 
         $created = AttendanceRequest::query()->create([
@@ -123,15 +143,17 @@ class AttendanceRequestController extends Controller
             'request_type' => $type,
             'clock_in_time' => $validated['clock_in_time'] ?? null,
             'clock_out_time' => $validated['clock_out_time'] ?? null,
-            'reason' => trim((string) $validated['reason']),
-            'attachment_path' => $path,
+            'reason' => trim((string) ($validated['reason'] ?? '')),
+            'attachment_path' => $paths[0],
+            'attachment_paths' => $paths,
             'status' => 'PENDING',
             'attendance_log_id' => $type === 'CLOCK_OUT' ? $activeLog?->id : null,
         ]);
 
         return response()->json([
             'attendance_request' => $this->serialize($created),
-            'attachment_url' => $this->imageEvidence->signedUrl($path),
+            'attachment_url' => $this->imageEvidence->signedUrl($paths[0]),
+            'attachment_urls' => array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths),
         ], 201);
     }
 
@@ -412,7 +434,9 @@ class AttendanceRequestController extends Controller
     private function serialize(AttendanceRequest $request): array
     {
         $arr = $request->toArray();
-        $arr['attachment_url'] = $this->imageEvidence->signedUrl($request->attachment_path);
+        $paths = is_array($request->attachment_paths) ? $request->attachment_paths : ($request->attachment_path !== null ? [$request->attachment_path] : []);
+        $arr['attachment_url'] = $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null;
+        $arr['attachment_urls'] = array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths);
 
         return $arr;
     }

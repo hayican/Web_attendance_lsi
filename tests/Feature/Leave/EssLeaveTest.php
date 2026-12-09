@@ -715,3 +715,36 @@ test('recalculation warns when the full calendar month including month-end excee
 
     CarbonImmutable::setTestNow();
 });
+
+test('SAKIT accepts multiple attachments and exposes signed urls', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2023-01-01');
+    $hr = makePatternedUser('2023-01-01', UserRole::HR_ADMIN);
+    app(ShiftScheduleGeneratorService::class)->generateForUser($employee, CarbonImmutable::parse('2026-11-18', 'Asia/Jakarta'), 95);
+
+    $res = $this->actingAs($employee)->post('/leave', [
+        'type' => LeaveType::SAKIT->value,
+        'start_date' => '2026-11-20',
+        'end_date' => '2026-11-20',
+        'reason' => 'Demam tinggi',
+        'attachments' => [
+            UploadedFile::fake()->image('skd1.jpg', 300, 300),
+            UploadedFile::fake()->image('skd2.png', 300, 300),
+        ],
+    ])->assertCreated();
+
+    $request = LeaveRequest::query()->findOrFail($res->json('leave_request.id'));
+    expect($request->attachment_paths)->toHaveCount(2);
+
+    $mine = $this->actingAs($employee)->get('/leave')->assertOk();
+    $myRequests = $mine->original->getData()['page']['props']['requests'];
+    expect(collect($myRequests)->firstWhere('id', $request->id)['attachment_urls'])->toHaveCount(2);
+
+    $queue = $this->actingAs($hr)->get('/admin/leaves')->assertOk();
+    $hrRequests = $queue->original->getData()['page']['props']['requests'];
+    expect(collect($hrRequests)->firstWhere('id', $request->id)['attachment_urls'])->toHaveCount(2);
+
+    CarbonImmutable::setTestNow();
+});

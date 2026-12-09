@@ -52,9 +52,12 @@ class LeaveApprovalController extends Controller
 
         $requests = $items->map(function (LeaveRequest $item) use ($hrContext, $rejectedByUserDate, $monthlyLimitContext): array {
             $arr = $item->toArray();
-            $arr['attachment_url'] = $item->attachment_path !== null
-                ? $this->imageEvidence->signedUrl($item->attachment_path)
-                : null;
+            $paths = (array) ($item->attachment_paths ?? []);
+            if ($paths === [] && $item->attachment_path !== null) {
+                $paths = [$item->attachment_path];
+            }
+            $arr['attachment_url'] = $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null;
+            $arr['attachment_urls'] = array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths);
             $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
                 && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN], true)
                 && $this->hasHrConflict($item, $hrContext);
@@ -98,10 +101,18 @@ class LeaveApprovalController extends Controller
             ->latest('id')
             ->limit(100)
             ->get()
-            ->map(fn (AttendanceRequest $item): array => [
-                ...$item->toArray(),
-                'attachment_url' => $this->imageEvidence->signedUrl($item->attachment_path),
-            ]);
+            ->map(function (AttendanceRequest $item): array {
+                $paths = (array) ($item->attachment_paths ?? []);
+                if ($paths === [] && $item->attachment_path !== null) {
+                    $paths = [$item->attachment_path];
+                }
+
+                return [
+                    ...$item->toArray(),
+                    'attachment_url' => $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null,
+                    'attachment_urls' => array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths),
+                ];
+            });
 
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,

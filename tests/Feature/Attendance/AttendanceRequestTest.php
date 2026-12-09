@@ -261,3 +261,35 @@ test('hr approval of clock-out completes log and clears missed flag', function (
 
     CarbonImmutable::setTestNow();
 });
+
+test('attendance request accepts empty reason with multiple attachments', function () {
+    [$employee] = attendanceRequestSetup();
+
+    $res = $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'reason' => '',
+        'attachments' => [
+            UploadedFile::fake()->image('satu.jpg', 300, 300),
+            UploadedFile::fake()->image('dua.png', 300, 300),
+        ],
+        'attachment' => null,
+    ]))->assertCreated();
+
+    $request = AttendanceRequest::query()->findOrFail($res->json('attendance_request.id'));
+    expect($request->reason)->toBe('')
+        ->and($request->attachment_paths)->toHaveCount(2)
+        ->and($res->json('attachment_urls'))->toHaveCount(2);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request rejects more than ten attachments', function () {
+    [$employee] = attendanceRequestSetup();
+    $files = array_map(fn (int $i): UploadedFile => UploadedFile::fake()->image("f{$i}.jpg", 100, 100), range(1, 11));
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'attachments' => $files,
+        'attachment' => null,
+    ]))->assertStatus(302)->assertSessionHasErrors('attachments');
+
+    CarbonImmutable::setTestNow();
+});
