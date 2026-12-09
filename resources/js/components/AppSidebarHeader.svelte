@@ -1100,7 +1100,7 @@
                             </span>
                             {#if unreadNotifications > 0}
                                 <span
-                                    class="rounded-full bg-[#E6F6F8] px-2 py-0.5 text-[11px] font-medium text-[#006E7A] dark:bg-[#00aaba]/15 dark:text-[#00aaba]"
+                                    class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary dark:bg-primary/15"
                                 >
                                     {unreadNotifications} baru
                                 </span>
