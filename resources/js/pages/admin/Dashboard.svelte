@@ -188,6 +188,7 @@
     let correctVisitError = $state<string | null>(null);
     let correctVisitReason = $state('');
     let exportConfirm = $state<{ url: string; message: string } | null>(null);
+    let bulkApproveConfirm = $state(false);
     let exporting = $state<'office' | 'sales' | 'audit' | null>(null);
     let exportStatus = $state<string | null>(null);
     let gpsState = $state<FreshGpsResult | null>(null);
@@ -287,6 +288,17 @@
     );
 
     const filteredQueue = $derived(pendingQueue);
+
+    const eligibleBulkItems = $derived(
+        filteredQueue
+            .filter(
+                (q) =>
+                    selectedKeys.includes(itemKey(q)) &&
+                    q.bulk_eligible &&
+                    q.user_id !== currentUserId,
+            )
+            .map((q) => ({ kind: q.kind, id: q.id, phase: q.phase })),
+    );
 
     const kpi = $derived({
         total: dailyRecap.length,
@@ -424,18 +436,15 @@
     }
 
     async function runBulkApprove() {
-        const items = filteredQueue
-            .filter(
-                (q) =>
-                    selectedKeys.includes(itemKey(q)) &&
-                    q.bulk_eligible &&
-                    q.user_id !== currentUserId,
-            )
-            .map((q) => ({ kind: q.kind, id: q.id, phase: q.phase }));
+        const items = eligibleBulkItems;
 
-        if (items.length === 0) return;
+        if (items.length === 0) {
+            bulkApproveConfirm = false;
+            return;
+        }
 
         busy = true;
+        feedback = null;
         try {
             const res = await fetch('/admin/reviews/bulk-approve', {
                 method: 'POST',
@@ -448,12 +457,29 @@
                 body: JSON.stringify({ items }),
             });
 
-            if (res.ok) {
-                selectedKeys = [];
-                router.reload();
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+
+            if (!res.ok) {
+                const firstErr = data.errors
+                    ? Object.values(data.errors).flat()[0]
+                    : null;
+                feedback =
+                    firstErr ??
+                    data.message ??
+                    'Gagal menyetujui pengajuan terpilih.';
+                return;
             }
+
+            selectedKeys = [];
+            router.reload();
+        } catch {
+            feedback = 'Koneksi bermasalah. Gagal memproses persetujuan massal.';
         } finally {
             busy = false;
+            bulkApproveConfirm = false;
         }
     }
 
@@ -955,11 +981,13 @@
             {#if selectedKeys.length > 0}
                 <Button
                     size="sm"
-                    disabled={busy}
+                    disabled={busy || eligibleBulkItems.length === 0}
                     class="h-9 cursor-pointer rounded-[10px] bg-success px-3.5 text-xs font-medium text-white hover:bg-emerald-700"
-                    onclick={runBulkApprove}
+                    onclick={() => {
+                        bulkApproveConfirm = true;
+                    }}
                 >
-                    Setujui terpilih ({selectedKeys.length})
+                    Setujui terpilih ({eligibleBulkItems.length})
                 </Button>
             {/if}
         </div>
@@ -1156,6 +1184,7 @@
                     <option value="CONSTANT_ACCURACY">Akurasi GPS selalu sama</option>
                     <option value="STALE_TIMESTAMP">Data GPS kedaluwarsa</option>
                     <option value="EARLY_LEAVE">Pulang lebih awal</option>
+                    <option value="LATE_PERMISSION">Izin masuk siang</option>
                     <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
                     <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
                     <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
@@ -1641,6 +1670,45 @@
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+<!-- Bulk Approve Confirmation Modal -->
+{#if bulkApproveConfirm}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
+            <h3 class="text-sm font-semibold text-foreground">
+                Konfirmasi Persetujuan Massal
+            </h3>
+            <p class="mt-2 text-xs text-muted-foreground">
+                Setujui <span class="font-semibold tabular-nums text-foreground">{eligibleBulkItems.length}</span> pengajuan yang dipilih sekaligus?
+            </p>
+            <div class="mt-4 flex justify-end gap-2">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    class="h-8 cursor-pointer px-3 text-xs"
+                    onclick={() => {
+                        bulkApproveConfirm = false;
+                    }}
+                >
+                    Batal
+                </Button>
+                <Button
+                    size="sm"
+                    disabled={busy || eligibleBulkItems.length === 0}
+                    class="h-8 cursor-pointer bg-success px-3 text-xs text-white hover:bg-emerald-700"
+                    onclick={runBulkApprove}
+                >
+                    {busy ? 'Memproses…' : 'Ya, Setujui Semua'}
                 </Button>
             </div>
         </div>

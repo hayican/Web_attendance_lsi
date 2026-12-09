@@ -2,7 +2,7 @@
     import Plus from '@lucide/svelte/icons/plus';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
-    import { type DivisionItem, type SendJsonFn } from './shared';
+    import { activeBadge, type DivisionItem, type SendJsonFn } from './shared';
 
     let {
         divisions,
@@ -74,11 +74,24 @@
             },
         );
     }
+
+    async function activate(division: DivisionItem) {
+        actionError = null;
+        await sendJson(
+            `/admin/divisions/${division.id}`,
+            'PATCH',
+            { is_active: true },
+            `Divisi ${division.name} diaktifkan kembali.`,
+            (msg) => {
+                actionError = msg;
+            },
+        );
+    }
 </script>
 
 <section class="rounded-2xl border border-border bg-card">
     <div class="flex items-center justify-between border-b border-border p-3">
-        <h2 class="text-sm font-semibold">Divisi Karyawan (Aktif)</h2>
+        <h2 class="text-sm font-semibold">Divisi Karyawan</h2>
         <Button
             size="sm"
             class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
@@ -102,21 +115,28 @@
             <thead class="h-10 bg-background text-xs font-medium text-muted-foreground">
                 <tr>
                     <th class="px-3">Nama Divisi</th>
+                    <th class="px-3">Status</th>
                     <th class="px-3 text-right">Aksi</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
                 {#if divisions.length === 0}
                     <tr>
-                        <td colspan="2" class="px-3 py-6 text-center text-xs text-muted-foreground">
-                            Belum ada divisi aktif.
+                        <td colspan="3" class="px-3 py-6 text-center text-xs text-muted-foreground">
+                            Belum ada data divisi.
                         </td>
                     </tr>
                 {:else}
                     {#each divisions as division (division.id)}
+                        {@const isActive = division.is_active !== false}
                         <tr class="hover:bg-muted/40">
                             <td class="px-3 py-2 font-medium text-foreground">
                                 {division.name}
+                            </td>
+                            <td class="px-3 py-2">
+                                <span class={activeBadge(isActive)}>
+                                    {isActive ? 'Aktif' : 'Nonaktif'}
+                                </span>
                             </td>
                             <td class="px-3 py-2 text-right">
                                 <div class="inline-flex gap-1.5">
@@ -128,15 +148,27 @@
                                     >
                                         Rename
                                     </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busy}
-                                        class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                        onclick={() => deactivate(division)}
-                                    >
-                                        Nonaktifkan
-                                    </Button>
+                                    {#if isActive}
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={busy}
+                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
+                                            onclick={() => deactivate(division)}
+                                        >
+                                            Nonaktifkan
+                                        </Button>
+                                    {:else}
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={busy}
+                                            class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+                                            onclick={() => activate(division)}
+                                        >
+                                            Aktifkan
+                                        </Button>
+                                    {/if}
                                 </div>
                             </td>
                         </tr>

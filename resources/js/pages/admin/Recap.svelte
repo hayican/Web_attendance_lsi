@@ -50,6 +50,7 @@
         outlet_name: string;
         outlet_code: string | null;
         activity_category: string | null;
+        activity_categories?: string[];
         visit_in: string | null;
         visit_out: string | null;
         visit_status: string;
@@ -141,17 +142,24 @@
         ).sort(),
     );
 
-    function splitCategoryNames(value?: string | null): string[] {
-        if (!value) return [];
-        return value
-            .split(',')
-            .map((part) => part.trim())
-            .filter((part) => part !== '' && part !== '-');
+    function visitCategoriesOf(row: {
+        activity_categories?: string[];
+        activity_category?: string | null;
+    }): string[] {
+        if (Array.isArray(row.activity_categories)) {
+            return row.activity_categories.filter(
+                (part) => part !== '' && part !== '-',
+            );
+        }
+        if (row.activity_category && row.activity_category !== '-') {
+            return [row.activity_category];
+        }
+        return [];
     }
 
     const visitCategories = $derived(
         Array.from(
-            new Set(dailyVisits.flatMap((v) => splitCategoryNames(v.activity_category))),
+            new Set(dailyVisits.flatMap((v) => visitCategoriesOf(v))),
         ).sort(),
     );
 
@@ -173,7 +181,7 @@
             if (visitBranchFilter && v.branch !== visitBranchFilter) return false;
             if (
                 visitCategoryFilter &&
-                !splitCategoryNames(v.activity_category).includes(visitCategoryFilter)
+                !visitCategoriesOf(v).includes(visitCategoryFilter)
             ) {
                 return false;
             }
@@ -239,6 +247,7 @@
     function visitStatusLabel(status: string): string {
         if (status === 'IN_PROGRESS') return 'Berlangsung';
         if (status === 'COMPLETED') return 'Selesai';
+        if (status === 'AUTO_CLOSED') return 'Ditutup otomatis';
         if (status === 'CANCELLED') return 'Dibatalkan';
         return status;
     }
@@ -723,6 +732,7 @@
                             <option value="">Semua status</option>
                             <option value="IN_PROGRESS">IN_PROGRESS (Berlangsung)</option>
                             <option value="COMPLETED">COMPLETED (Selesai)</option>
+                            <option value="AUTO_CLOSED">AUTO_CLOSED (Ditutup otomatis)</option>
                             <option value="CANCELLED">CANCELLED (Dibatalkan)</option>
                         </select>
                     </label>
@@ -771,7 +781,7 @@
                                     {/if}
                                 </td>
                                 <td class="px-3 py-2.5 text-xs text-muted-foreground">
-                                    {v.activity_category ?? '—'}
+                                    {visitCategoriesOf(v).join(', ') || '—'}
                                 </td>
                                 <td class="px-3 py-2.5 font-mono text-xs whitespace-nowrap tabular-nums">
                                     {v.visit_in ?? '-'} — {v.visit_out ?? '-'}
@@ -880,11 +890,7 @@
             {:else if visitDetail}
                 {@const inMap = mapsUrl(visitDetail.visit_in_lat, visitDetail.visit_in_lng)}
                 {@const outMap = mapsUrl(visitDetail.visit_out_lat, visitDetail.visit_out_lng)}
-                {@const detailCats =
-                    visitDetail.activity_categories &&
-                    visitDetail.activity_categories.length > 0
-                        ? visitDetail.activity_categories
-                        : splitCategoryNames(visitDetail.activity_category)}
+                {@const detailCats = visitCategoriesOf(visitDetail)}
                 <div class="space-y-4 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class={visitStatusBadgeClass(visitDetail.visit_status)}>

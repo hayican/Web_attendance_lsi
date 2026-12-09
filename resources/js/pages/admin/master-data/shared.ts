@@ -120,6 +120,7 @@ export type MasterDataProps = {
     users: UserItem[];
     locations: LocationItem[];
     divisions?: DivisionItem[];
+    allDivisions?: DivisionItem[];
     options?: {
         banks?: string[];
     };

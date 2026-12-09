@@ -50,6 +50,8 @@
         date: string;
         outlet_name: string;
         outlet_code: string | null;
+        activity_category?: string | null;
+        activity_categories?: string[];
         visit_in_at: string | null;
         visit_out_at: string | null;
         visit_status: string;
@@ -277,6 +279,24 @@
 
     function flagLabel(flag: string): string {
         return flagLabels[flag] ?? flag.replaceAll('_', ' ');
+    }
+
+    function visitCategoriesOf(visit: SalesVisitHistoryItem): string[] {
+        if (
+            Array.isArray(visit.activity_categories) &&
+            visit.activity_categories.length > 0
+        ) {
+            return visit.activity_categories.filter(
+                (c) => c !== '' && c !== '-',
+            );
+        }
+        if (visit.activity_category && visit.activity_category !== '-') {
+            return visit.activity_category
+                .split(',')
+                .map((s) => s.trim())
+                .filter((s) => s !== '' && s !== '-');
+        }
+        return [];
     }
 
     function formatDate(value: string): string {
@@ -883,6 +903,7 @@
                         {@const verification = verificationMeta(
                             visit.verification_status,
                         )}
+                        {@const categories = visitCategoriesOf(visit)}
                         <article
                             class="rounded-xl border border-border bg-background p-3.5"
                         >
@@ -900,6 +921,15 @@
                                     >
                                         {visit.outlet_code ?? 'Toko'}
                                     </p>
+                                    {#if categories.length > 0}
+                                        <div class="mt-2 flex flex-wrap gap-1.5">
+                                            {#each categories as cat (cat)}
+                                                <span class={`${badgeBase} ${toneInfo}`}>
+                                                    {cat}
+                                                </span>
+                                            {/each}
+                                        </div>
+                                    {/if}
                                 </div>
                                 <div
                                     class="flex shrink-0 flex-col items-end gap-1"

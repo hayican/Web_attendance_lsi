@@ -98,6 +98,18 @@
             .split(/\r?\n/)
             .map((l) => l.trim())
             .filter(Boolean)
+            .filter((line, idx) => {
+                if (idx !== 0) return true;
+                const cols = line
+                    .split(/[,;]/)
+                    .map((s) => s.trim().replace(/^["']|["']$/g, '').toLowerCase());
+                const c0 = cols[0] ?? '';
+                const c1 = cols[1] ?? '';
+                return !(
+                    ['code', 'kode', 'kode_toko'].includes(c0) ||
+                    ['name', 'nama', 'nama_toko'].includes(c1)
+                );
+            })
             .map((line) => {
                 const [
                     code = '',

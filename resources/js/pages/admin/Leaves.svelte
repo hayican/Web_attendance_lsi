@@ -81,10 +81,16 @@
     let {
         requests,
         attendanceRequests = [],
+        todayDate = '',
     }: {
         requests: LeaveItem[];
         attendanceRequests?: AdminAttendanceRequestItem[];
+        todayDate?: string;
     } = $props();
+
+    const resolvedTodayDate = $derived(
+        todayDate ? todayDate.slice(0, 10) : '',
+    );
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
@@ -1193,14 +1199,21 @@
                     Pilih tanggal yang ingin dibatalkan:
                 </p>
                 {#each (cancelTarget.days ?? []).filter((d) => d.status === 'APPROVED') as day (day.id)}
+                    {@const isPastDay =
+                        Boolean(resolvedTodayDate) &&
+                        day.leave_date.slice(0, 10) < resolvedTodayDate}
                     <label
-                        class="flex cursor-pointer items-center justify-between rounded border border-border px-2.5 py-1.5 text-xs hover:bg-muted/50"
+                        class="flex items-center justify-between rounded border border-border px-2.5 py-1.5 text-xs {isPastDay
+                            ? 'cursor-not-allowed bg-muted/50 text-muted-foreground opacity-60'
+                            : 'cursor-pointer hover:bg-muted/50'}"
                     >
                         <span class="flex items-center gap-2 font-mono tabular-nums">
                             <input
                                 type="checkbox"
+                                disabled={isPastDay}
                                 checked={cancelDayIds.includes(day.id)}
                                 onchange={(e) => {
+                                    if (isPastDay) return;
                                     const checked = (
                                         e.currentTarget as HTMLInputElement
                                     ).checked;
@@ -1212,6 +1225,11 @@
                                 }}
                             />
                             {formatDate(day.leave_date)}
+                            {#if isPastDay}
+                                <span class="font-sans text-[10px] text-muted-foreground">
+                                    (sudah lewat)
+                                </span>
+                            {/if}
                         </span>
                         <span class="font-mono tabular-nums text-muted-foreground">
                             {day.day_value} hari

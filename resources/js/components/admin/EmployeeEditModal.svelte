@@ -82,15 +82,29 @@
 
     const bankOptions = $derived(
         bankName && !resolvedOptions.banks.includes(bankName)
-            ? [...resolvedOptions.banks, bankName]
-            : resolvedOptions.banks,
+            ? [
+                  ...resolvedOptions.banks.map((bank) => ({
+                      value: bank,
+                      label: bank,
+                  })),
+                  { value: bankName, label: `${bankName} (tersimpan)` },
+              ]
+            : resolvedOptions.banks.map((bank) => ({
+                  value: bank,
+                  label: bank,
+              })),
     );
 
     const divisionOptions = $derived(
         divisionId !== '' &&
-            loadedDivisionName &&
             !divisions.some((d) => d.id === Number(divisionId))
-            ? [...divisions, { id: Number(divisionId), name: loadedDivisionName }]
+            ? [
+                  ...divisions,
+                  {
+                      id: Number(divisionId),
+                      name: `${loadedDivisionName ?? `Divisi #${divisionId}`} (tersimpan)`,
+                  },
+              ]
             : divisions,
     );
 
@@ -486,8 +500,8 @@
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
                             <option value="">-- Pilih Bank (Opsional) --</option>
-                            {#each bankOptions as bank (bank)}
-                                <option value={bank}>{bank}</option>
+                            {#each bankOptions as bank (bank.value)}
+                                <option value={bank.value}>{bank.label}</option>
                             {/each}
                         </select>
                     </label>
