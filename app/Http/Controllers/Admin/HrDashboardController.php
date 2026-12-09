@@ -64,7 +64,7 @@ class HrDashboardController extends Controller
     public function recapIndex(Request $request): Response
     {
         // shortcut: rekap page builds full dashboard payload, only uses three props. Split when latency matters.
-        $props = $this->dashboardProps($request);
+        $props = $this->dashboardProps($request, true);
 
         return Inertia::render('admin/Recap', [
             'selectedDate' => $props['selectedDate'],
@@ -77,7 +77,7 @@ class HrDashboardController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function dashboardProps(Request $request): array
+    private function dashboardProps(Request $request, bool $recapOnly = false): array
     {
         $rawDate = $request->query('date');
         $parsedDate = is_string($rawDate) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $rawDate) : false;
@@ -139,14 +139,6 @@ class HrDashboardController extends Controller
             ->with(['shift:id,code,end_time', 'clockInReviewer:id,name'])
             ->whereIn('user_id', $userIds)
             ->whereDate('work_date', $selectedDate)
-            ->get()
-            ->groupBy('user_id');
-
-        $visitsByUser = SalesVisit::query()
-            ->with(['outletLocation:id,name,code', 'reviewer:id,name'])
-            ->whereIn('user_id', $userIds)
-            ->whereDate('visit_date', $selectedDate)
-            ->orderBy('visit_in_at')
             ->get()
             ->groupBy('user_id');
 
@@ -264,6 +256,22 @@ class HrDashboardController extends Controller
         $queuePage = max(1, (int) $request->query('queue_page', 1));
         $queueOffset = ($queuePage - 1) * 100;
 
+        if ($recapOnly) {
+            return [
+                'selectedDate' => $selectedDate,
+                'todayDate' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+                'dailyRecap' => $dailyRecap,
+            ];
+        }
+
+        $visitsByUser = SalesVisit::query()
+            ->with(['outletLocation:id,name,code,timezone,radius_m', 'reviewer:id,name'])
+            ->whereIn('user_id', $userIds)
+            ->whereDate('visit_date', $selectedDate)
+            ->orderBy('visit_in_at')
+            ->get()
+            ->groupBy('user_id');
+
         $pendingAttendanceRecords = AttendanceLog::query()
             ->with([
                 'user:id,nik,name,reference_photo_url',
@@ -361,9 +369,10 @@ class HrDashboardController extends Controller
 
         $salesVisits = $users
             ->flatMap(function (User $u) use ($visitsByUser, $visitCategoryNames): Collection {
-                $tz = $u->officeLocation->timezone;
 
-                return $visitsByUser->get($u->id, collect())->map(function (SalesVisit $v) use ($tz, $u, $visitCategoryNames): array {
+                return $visitsByUser->get($u->id, collect())->map(function (SalesVisit $v) use ($u, $visitCategoryNames): array {
+                    $tz = $v->outletLocation->timezone;
+
                     return [
                         'id' => $v->id,
                         'user_id' => $u->id,
@@ -372,6 +381,7 @@ class HrDashboardController extends Controller
                         'outlet_name' => $v->outletLocation->name,
                         'outlet_code' => $v->outletLocation->code ?? 'NOO',
                         'activity_category' => $this->categoryLabel($v, $visitCategoryNames),
+                        'activity_categories' => $this->categoryNames($v, $visitCategoryNames),
                         'visit_in' => $v->visit_in_at?->setTimezone($tz)->format('H:i'),
                         'visit_out' => $v->visit_out_at?->setTimezone($tz)->format('H:i'),
                         'duration_minutes' => $v->duration_minutes,
@@ -495,7 +505,7 @@ class HrDashboardController extends Controller
             ->with([
                 'user:id,nik,name,office_location_id',
                 'user.officeLocation:id,name,timezone',
-                'outletLocation:id,name,code,radius_m',
+                'outletLocation:id,name,code,timezone,radius_m',
             ])
             ->whereDate('visit_date', $date)
             ->orderBy('visit_in_at')
@@ -567,7 +577,7 @@ class HrDashboardController extends Controller
      */
     private function dailyVisitItem(SalesVisit $visit, array $categoryNames): array
     {
-        $timezone = $visit->user->officeLocation->timezone ?? 'Asia/Jakarta';
+        $timezone = $visit->outletLocation->timezone ?? $visit->user->officeLocation->timezone ?? 'Asia/Jakarta';
         $distance = $visit->visit_in_distance_m !== null ? (int) round((float) $visit->visit_in_distance_m) : null;
         $radius = $visit->outlet_radius_m ?? $visit->outletLocation->radius_m;
         $isWithin = $distance !== null && $distance <= $radius;
@@ -581,6 +591,7 @@ class HrDashboardController extends Controller
             'outlet_name' => $visit->outletLocation->name,
             'outlet_code' => $visit->outletLocation->code,
             'activity_category' => $this->categoryLabel($visit, $categoryNames),
+            'activity_categories' => $this->categoryNames($visit, $categoryNames),
             'visit_in' => $visit->visit_in_at?->setTimezone($timezone)->format('H:i'),
             'visit_out' => $visit->visit_out_at?->setTimezone($timezone)->format('H:i'),
             'visit_status' => $visit->visit_status->value,
@@ -597,7 +608,7 @@ class HrDashboardController extends Controller
         $salesVisit->load([
             'user:id,nik,name,office_location_id',
             'user.officeLocation:id,name,timezone',
-            'outletLocation:id,name,code,address,radius_m',
+            'outletLocation:id,name,code,address,timezone,radius_m',
         ]);
 
         $categoryNames = $this->activityCategoryNames(collect([$salesVisit]));

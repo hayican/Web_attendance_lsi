@@ -220,7 +220,22 @@ class OfficeAttendanceController extends Controller
             'recentLogs' => $recentLogs,
             'activeTab' => $activeTab,
             'visitData' => [
-                'activeVisit' => $activeVisit,
+                'activeVisit' => $activeVisit !== null ? [
+                    'id' => $activeVisit->id,
+                    'outlet_location_id' => $activeVisit->outlet_location_id,
+                    'visit_in_at' => $activeVisit->visit_in_at?->toIso8601String(),
+                    'visit_status' => $activeVisit->visit_status->value,
+                    'verification_status' => $activeVisit->verification_status->value,
+                    'visit_in_notes' => $activeVisit->visit_in_notes,
+                    'outlet_location' => [
+                        'id' => $activeVisit->outletLocation->id,
+                        'name' => $activeVisit->outletLocation->name,
+                        'code' => $activeVisit->outletLocation->code,
+                        'address' => $activeVisit->outletLocation->address,
+                        'timezone' => $activeVisit->outletLocation->timezone,
+                        'radius_m' => $activeVisit->outletLocation->radius_m,
+                    ],
+                ] : null,
                 'todayVisits' => $todayVisits,
                 'recentOutlets' => $recentOutlets,
                 'activityCategories' => $activityCategories,

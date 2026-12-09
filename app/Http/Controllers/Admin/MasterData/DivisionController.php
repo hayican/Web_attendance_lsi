@@ -52,8 +52,19 @@ class DivisionController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
+        if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']
+            && User::query()->where('division_id', $division->id)->where('is_active', true)->exists()) {
+            throw ValidationException::withMessages([
+                'is_active' => ['Divisi masih dipakai karyawan aktif.'],
+            ]);
+        }
+
         $old = $division->only(['name', 'is_active']);
         $division->update($validated);
+
+        if (isset($validated['name']) && $validated['name'] !== $old['name']) {
+            User::query()->where('division_id', $division->id)->update(['organization' => $division->name]);
+        }
 
         $this->audit->log(
             actorId: $actor->id,

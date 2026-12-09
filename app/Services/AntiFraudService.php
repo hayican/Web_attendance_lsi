@@ -378,10 +378,6 @@ class AntiFraudService
                 $updates['anomaly_flags'] = $flags;
             }
 
-            if ($visit->verification_status === VerificationStatus::AUTO_APPROVED) {
-                $updates['verification_status'] = VerificationStatus::PENDING_REVIEW;
-            }
-
             if ($updates !== []) {
                 $visit->update($updates);
             }

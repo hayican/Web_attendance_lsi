@@ -85,12 +85,14 @@ class LeaveBalanceService
 
     /**
      * @param  Collection<int, Holiday>|null  $collectiveHolidays
+     * @param  list<string>|null  $preloadedWorkedDates
      */
     public function ensureBalanceForYear(
         User $user,
         int $year,
         ?CarbonImmutable $asOf = null,
         ?Collection $collectiveHolidays = null,
+        ?array $preloadedWorkedDates = null,
     ): LeaveBalance {
         $existing = LeaveBalance::query()
             ->where('user_id', $user->id)
@@ -99,7 +101,7 @@ class LeaveBalanceService
 
         $quota = $this->calculateAnnualQuotaAndProration($user, $year, $asOf);
         $collectiveDeduction = $quota['base_quota'] > 0.0
-            ? $this->countCollectiveLeaveForUser($user, $year, $collectiveHolidays)
+            ? $this->countCollectiveLeaveForUser($user, $year, $collectiveHolidays, $preloadedWorkedDates)
             : 0.0;
 
         if ($existing !== null) {
@@ -145,8 +147,9 @@ class LeaveBalanceService
 
     /**
      * @param  Collection<int, Holiday>|null  $collectiveHolidays
+     * @param  list<string>|null  $preloadedWorkedDates
      */
-    public function countCollectiveLeaveForUser(User $user, int $year, ?Collection $collectiveHolidays = null): float
+    public function countCollectiveLeaveForUser(User $user, int $year, ?Collection $collectiveHolidays = null, ?array $preloadedWorkedDates = null): float
     {
         $joinDate = CarbonImmutable::parse($user->join_date->toDateString());
         $oneYearDate = $this->oneYearAnniversary($joinDate);
@@ -160,13 +163,16 @@ class LeaveBalanceService
         $dates = [];
         foreach ($holidays as $holiday) {
             $hDate = CarbonImmutable::parse($holiday->holiday_date->toDateString());
-            if ($hDate->greaterThanOrEqualTo($oneYearDate)) {
+            if ($hDate->greaterThanOrEqualTo($oneYearDate)
+                && $this->isBaseWorkDay($user, $hDate->toDateString())) {
                 $count += 1.0;
                 $dates[] = $holiday->holiday_date->toDateString();
             }
         }
 
-        if ($count > 0.0 && $dates !== []) {
+        if ($count > 0.0 && $dates !== [] && $preloadedWorkedDates !== null) {
+            $count = max(0.0, $count - (float) count(array_intersect($dates, $preloadedWorkedDates)));
+        } elseif ($count > 0.0 && $dates !== []) {
             // PRD: collective-leave dates the employee actually worked are not deducted.
             $worked = AttendanceLog::query()
                 ->where('user_id', $user->id)
@@ -276,10 +282,30 @@ class LeaveBalanceService
     /**
      * Read-only variant for validation paths. Never materialises a schedule row.
      */
+    public function isBaseWorkDay(User $user, string $date): bool
+    {
+        $dayIso = CarbonImmutable::parse($date)->dayOfWeekIso;
+        $workDays = $user->officeLocation->work_days ?? [1, 2, 3, 4, 5];
+
+        return in_array($dayIso, $workDays, true);
+    }
+
     public function isEffectiveWorkDayReadOnly(User $user, string $date): bool
     {
         $isHoliday = $this->scheduleResolver->isHoliday($date, $user->office_location_id);
         $schedule = $this->scheduleResolver->findSchedule($user, $date);
+        $timezone = $user->officeLocation->timezone ?? 'Asia/Jakarta';
+        $today = CarbonImmutable::now('UTC')->setTimezone($timezone)->startOfDay();
+
+        if ($schedule === null
+            && $user->defaultShiftPattern !== null
+            && CarbonImmutable::parse($date)->gt($today->addDays(90))) {
+            $shiftId = $user->defaultShiftPattern->shiftIdForIsoDay(
+                CarbonImmutable::parse($date)->dayOfWeekIso
+            );
+
+            return ! $isHoliday && $shiftId !== null;
+        }
 
         return $this->isEffectiveWorkDayFrom($user, $date, $isHoliday, $schedule);
     }
