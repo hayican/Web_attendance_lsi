@@ -1910,11 +1910,11 @@
         >
             {#if needsClockIn}
                 <div class="block text-xs font-medium text-foreground">
-                    <span>Jam Clock-In (HH:mm)</span>
+                    <span>Jam Clock-In</span>
                     {#if hasShiftBounds}
                         {@const inHour = (attClockInTime || selectedShiftStart || '08:00').slice(0, 2)}
                         {@const inMin = (attClockInTime || selectedShiftStart || '08:00').slice(3, 5)}
-                        <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                        <div class="mt-1.5 flex h-12 items-center rounded-[10px] border border-input bg-background px-2.5 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
                             <select
                                 aria-label="Jam Clock-In"
                                 value={inHour}
@@ -1925,12 +1925,13 @@
                                         e.currentTarget.value,
                                     );
                                 }}
-                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                                class="h-full flex-1 cursor-pointer bg-transparent text-center text-sm font-medium text-foreground tabular-nums focus:outline-none"
                             >
                                 {#each shiftHourOptions as h (h)}
                                     <option value={h}>{h}</option>
                                 {/each}
                             </select>
+                            <span class="px-1 text-sm font-semibold text-muted-foreground select-none">:</span>
                             <select
                                 aria-label="Menit Clock-In"
                                 value={inMin}
@@ -1941,13 +1942,16 @@
                                         e.currentTarget.value,
                                     );
                                 }}
-                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                                class="h-full flex-1 cursor-pointer bg-transparent text-center text-sm font-medium text-foreground tabular-nums focus:outline-none"
                             >
                                 {#each shiftMinuteOptions(inHour) as m (m)}
                                     <option value={m}>{m}</option>
                                 {/each}
                             </select>
                         </div>
+                        <p class="mt-1 text-[10px] text-muted-foreground">
+                            Jam : Menit ({selectedShiftStart}–{selectedShiftEnd})
+                        </p>
                     {:else}
                         <Input
                             type="time"
@@ -1959,11 +1963,11 @@
             {/if}
             {#if needsClockOut}
                 <div class="block text-xs font-medium text-foreground">
-                    <span>Jam Clock-Out (HH:mm)</span>
+                    <span>Jam Clock-Out</span>
                     {#if hasShiftBounds}
                         {@const outHour = (attClockOutTime || selectedShiftEnd || '16:00').slice(0, 2)}
                         {@const outMin = (attClockOutTime || selectedShiftEnd || '16:00').slice(3, 5)}
-                        <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                        <div class="mt-1.5 flex h-12 items-center rounded-[10px] border border-input bg-background px-2.5 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
                             <select
                                 aria-label="Jam Clock-Out"
                                 value={outHour}
@@ -1974,12 +1978,13 @@
                                         e.currentTarget.value,
                                     );
                                 }}
-                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                                class="h-full flex-1 cursor-pointer bg-transparent text-center text-sm font-medium text-foreground tabular-nums focus:outline-none"
                             >
                                 {#each shiftHourOptions as h (h)}
                                     <option value={h}>{h}</option>
                                 {/each}
                             </select>
+                            <span class="px-1 text-sm font-semibold text-muted-foreground select-none">:</span>
                             <select
                                 aria-label="Menit Clock-Out"
                                 value={outMin}
@@ -1990,13 +1995,16 @@
                                         e.currentTarget.value,
                                     );
                                 }}
-                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                                class="h-full flex-1 cursor-pointer bg-transparent text-center text-sm font-medium text-foreground tabular-nums focus:outline-none"
                             >
                                 {#each shiftMinuteOptions(outHour) as m (m)}
                                     <option value={m}>{m}</option>
                                 {/each}
                             </select>
                         </div>
+                        <p class="mt-1 text-[10px] text-muted-foreground">
+                            Jam : Menit ({selectedShiftStart}–{selectedShiftEnd})
+                        </p>
                     {:else}
                         <Input
                             type="time"
