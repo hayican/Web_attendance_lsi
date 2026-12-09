@@ -174,6 +174,13 @@ class AttendanceRequestController extends Controller
             throw $e;
         }
 
+        StatusChangedNotification::notifyHrAdmins(
+            $user->id,
+            'Pengajuan Absensi Baru',
+            "{$user->name} mengajukan koreksi absensi untuk {$dateStr}.",
+            '/admin/leaves?tab=absensi',
+        );
+
         return response()->json([
             'attendance_request' => $this->serialize($created),
             'attachment_url' => $this->imageEvidence->signedUrl($paths[0]),

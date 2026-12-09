@@ -44,8 +44,21 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
     Route::post('notifications/read-all', function (Request $request) {
         $request->user()?->unreadNotifications()->update(['read_at' => now('UTC')]);
 
-        return back();
+        return $request->wantsJson()
+            ? response()->json(['ok' => true])
+            : back();
     })->name('notifications.read-all');
+
+    Route::post('notifications/{id}/read', function (Request $request, string $id) {
+        /** @var User $user */
+        $user = $request->user();
+        $notification = $user->notifications()->whereKey($id)->firstOrFail();
+        $notification->markAsRead();
+
+        return ($request->expectsJson() || $request->wantsJson())
+            ? response()->json(['ok' => true])
+            : back();
+    })->name('notifications.read');
 
     Route::get('dashboard', function (Request $request) {
         /** @var User $user */

@@ -13,6 +13,7 @@ use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AntiFraudService;
 use App\Services\AttendanceHelperService;
 use App\Services\GeoLocationService;
@@ -193,6 +194,13 @@ class SalesVisitController extends Controller
                 'nearby_outlets' => $result['nearby_outlets'],
             ], 409);
         }
+
+        StatusChangedNotification::notifyHrAdmins(
+            $user->id,
+            'Pengajuan Toko Baru (NOO)',
+            "{$user->name} mengajukan toko baru: {$result['outlet']->name}.",
+            '/admin/master-data?tab=outlets',
+        );
 
         return response()->json([
             'outlet' => $this->serializeOutlet($result['outlet'], 0.0),
