@@ -47,7 +47,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         return $request->wantsJson()
             ? response()->json(['ok' => true])
             : back();
-    })->name('notifications.read-all');
+    })->middleware('throttle:60,1')->name('notifications.read-all');
 
     Route::post('notifications/{id}/read', function (Request $request, string $id) {
         /** @var User $user */
@@ -58,7 +58,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         return ($request->expectsJson() || $request->wantsJson())
             ? response()->json(['ok' => true])
             : back();
-    })->name('notifications.read');
+    })->middleware('throttle:60,1')->name('notifications.read');
 
     Route::get('dashboard', function (Request $request) {
         /** @var User $user */

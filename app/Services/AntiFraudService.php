@@ -7,6 +7,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Models\AttendanceLog;
 use App\Models\SalesVisit;
+use App\Notifications\StatusChangedNotification;
 use Carbon\CarbonImmutable;
 
 class AntiFraudService
@@ -316,6 +317,7 @@ class AntiFraudService
         $foundOtherUser = false;
 
         $otherLogs = AttendanceLog::query()
+            ->with('user')
             ->where('user_id', '!=', $userId)
             ->where('source', AttendanceSource::APP)
             ->whereDate('work_date', $localDate)
@@ -329,6 +331,7 @@ class AntiFraudService
         foreach ($otherLogs as $log) {
             $foundOtherUser = true;
             $updates = [];
+            $downgraded = false;
 
             if ($log->clock_in_device_id === $deviceId) {
                 $flags = $log->clock_in_anomaly_flags ?? [];
@@ -338,6 +341,7 @@ class AntiFraudService
                 }
                 if ($log->clock_in_status === VerificationStatus::AUTO_APPROVED) {
                     $updates['clock_in_status'] = VerificationStatus::PENDING_REVIEW;
+                    $downgraded = true;
                 }
             }
 
@@ -349,11 +353,21 @@ class AntiFraudService
                 }
                 if ($log->clock_out_status === VerificationStatus::AUTO_APPROVED) {
                     $updates['clock_out_status'] = VerificationStatus::PENDING_REVIEW;
+                    $downgraded = true;
                 }
             }
 
             if ($updates !== []) {
                 $log->update($updates);
+            }
+
+            if ($downgraded) {
+                StatusChangedNotification::notifyHrAdmins(
+                    $userId,
+                    'Absensi perlu review HR',
+                    "Absensi {$log->user->name} ({$log->work_date->toDateString()}) ditandai SHARED_DEVICE dan perlu ditinjau.",
+                    route('admin.dashboard', absolute: false),
+                );
             }
         }
 
