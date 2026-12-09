@@ -53,15 +53,56 @@
         reviewer?: { id: number; name: string } | null;
     };
 
-    let { requests }: { requests: LeaveItem[] } = $props();
+    type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
+
+    type AdminAttendanceRequestItem = {
+        id: number;
+        user_id: number;
+        work_date: string;
+        request_type: AttendanceRequestType;
+        clock_in_time: string | null;
+        clock_out_time: string | null;
+        reason: string;
+        status: string;
+        reject_reason: string | null;
+        reviewed_at: string | null;
+        attachment_url: string | null;
+        reviewer?: { id?: number; name: string } | null;
+        user: {
+            id: number;
+            nik: string;
+            name: string;
+            office_location?: { name: string } | null;
+        };
+    };
+
+    let {
+        requests,
+        attendanceRequests = [],
+    }: {
+        requests: LeaveItem[];
+        attendanceRequests?: AdminAttendanceRequestItem[];
+    } = $props();
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
+    let activeTab = $state<'cuti' | 'absensi'>(
+        new URL(page.url, 'http://localhost').searchParams.get('tab') ===
+            'absensi'
+            ? 'absensi'
+            : 'cuti',
+    );
     let search = $state('');
     let filterStatus = $state('');
     let filterType = $state('');
+    let attSearch = $state('');
+    let attFilterStatus = $state('');
     let busy = $state(false);
     let feedback = $state<string | null>(null);
+
+    let attRejectTarget = $state<AdminAttendanceRequestItem | null>(null);
+    let attRejectError = $state<string | null>(null);
+    let attRejectReason = $state('');
 
     let overrideTarget = $state<{ id: number; message: string } | null>(null);
     let overrideError = $state<string | null>(null);
@@ -97,6 +138,42 @@
         partial: requests.filter((r) => r.status === 'PARTIALLY_CANCELLED')
             .length,
     });
+
+    const filteredAttendanceRequests = $derived(
+        attendanceRequests.filter((r) => {
+            if (attFilterStatus && r.status !== attFilterStatus) return false;
+            if (attSearch.trim()) {
+                const q = attSearch.trim().toLowerCase();
+                const hit =
+                    r.user.nik.toLowerCase().includes(q) ||
+                    r.user.name.toLowerCase().includes(q);
+                if (!hit) return false;
+            }
+            return true;
+        }),
+    );
+
+    const attSummary = $derived({
+        pending: attendanceRequests.filter((r) => r.status === 'PENDING')
+            .length,
+        approved: attendanceRequests.filter((r) => r.status === 'APPROVED')
+            .length,
+        rejected: attendanceRequests.filter((r) => r.status === 'REJECTED')
+            .length,
+    });
+
+    function attendanceTypeLabel(type: AttendanceRequestType): string {
+        switch (type) {
+            case 'CLOCK_IN':
+                return 'Clock-In';
+            case 'CLOCK_OUT':
+                return 'Clock-Out';
+            case 'BOTH':
+                return 'Clock-In & Out';
+            default:
+                return type;
+        }
+    }
 
     function formatDate(value: string): string {
         return value.slice(0, 10);
@@ -318,6 +395,93 @@
             busy = false;
         }
     }
+
+    async function approveAttendanceRequest(id: number) {
+        busy = true;
+        feedback = null;
+        try {
+            const res = await fetch(
+                `/admin/attendance-requests/${id}/approve`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-XSRF-TOKEN': readXsrfToken(),
+                    },
+                },
+            );
+
+            if (!res.ok) {
+                const data = (await res.json().catch(() => ({}))) as {
+                    message?: string;
+                    errors?: Record<string, string[]>;
+                };
+                feedback = extractError(
+                    data,
+                    'Gagal menyetujui pengajuan absensi.',
+                );
+                return;
+            }
+
+            router.reload();
+        } catch {
+            feedback = 'Koneksi bermasalah. Gagal menyetujui pengajuan absensi.';
+        } finally {
+            busy = false;
+        }
+    }
+
+    async function submitAttendanceReject() {
+        if (!attRejectTarget) return;
+        if (attRejectReason.trim().length < 5) {
+            attRejectError = 'Alasan penolakan minimal 5 karakter.';
+            return;
+        }
+
+        busy = true;
+        attRejectError = null;
+        try {
+            const res = await fetch(
+                `/admin/attendance-requests/${attRejectTarget.id}/reject`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-XSRF-TOKEN': readXsrfToken(),
+                    },
+                    body: JSON.stringify({
+                        reject_reason: attRejectReason.trim(),
+                    }),
+                },
+            );
+
+            if (!res.ok) {
+                const data = (await res.json().catch(() => ({}))) as {
+                    message?: string;
+                    errors?: Record<string, string[]>;
+                };
+                attRejectError = extractError(
+                    data,
+                    'Gagal menolak pengajuan absensi.',
+                );
+                return;
+            }
+
+            attRejectTarget = null;
+            attRejectError = null;
+            attRejectReason = '';
+            router.reload();
+        } catch {
+            attRejectError =
+                'Koneksi bermasalah. Gagal menolak pengajuan absensi.';
+        } finally {
+            busy = false;
+        }
+    }
 </script>
 
 <AppHead title="Persetujuan Cuti & Izin" />
@@ -330,12 +494,63 @@
             <h1
                 class="text-lg font-semibold tracking-tight text-white md:text-xl"
             >
-                Persetujuan Cuti, Izin &amp; Sakit
+                Persetujuan Cuti, Izin &amp; Absensi
             </h1>
             <p class="text-xs text-white/80">
-                Verifikasi pengajuan karyawan dan pembatalan parsial HR
+                Verifikasi pengajuan cuti/izin, pembatalan parsial HR, dan pengajuan absensi
             </p>
         </div>
+    </div>
+
+    <div
+        class="inline-flex rounded-lg border border-border bg-muted p-1"
+        role="tablist"
+        aria-label="Jenis persetujuan"
+    >
+        <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cuti'}
+            class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors {activeTab ===
+            'cuti'
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => {
+                activeTab = 'cuti';
+                feedback = null;
+            }}
+        >
+            Cuti / Izin / Sakit
+            {#if summary.pending > 0}
+                <span
+                    class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                >
+                    {summary.pending}
+                </span>
+            {/if}
+        </button>
+        <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'absensi'}
+            class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors {activeTab ===
+            'absensi'
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => {
+                activeTab = 'absensi';
+                feedback = null;
+            }}
+        >
+            Pengajuan Absensi
+            {#if attSummary.pending > 0}
+                <span
+                    class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                >
+                    {attSummary.pending}
+                </span>
+            {/if}
+        </button>
     </div>
 
             {#if feedback}
@@ -345,6 +560,8 @@
                     {feedback}
                 </div>
             {/if}
+
+            {#if activeTab === 'cuti'}
 
             <div class="grid grid-cols-3 gap-3">
                 <div
@@ -593,6 +810,212 @@
                     </table>
                 {/if}
             </section>
+            {:else}
+            <div class="grid grid-cols-3 gap-3">
+                <div
+                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+                >
+                    <p class="text-xs text-muted-foreground">Menunggu Persetujuan</p>
+                    <p
+                        class="mt-1 font-mono text-xl font-semibold text-amber-800 tabular-nums dark:text-amber-300"
+                    >
+                        {attSummary.pending}
+                    </p>
+                </div>
+                <div
+                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+                >
+                    <p class="text-xs text-muted-foreground">Disetujui</p>
+                    <p
+                        class="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
+                    >
+                        {attSummary.approved}
+                    </p>
+                </div>
+                <div
+                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+                >
+                    <p class="text-xs text-muted-foreground">Ditolak</p>
+                    <p
+                        class="mt-1 font-mono text-xl font-semibold text-red-700 tabular-nums dark:text-red-400"
+                    >
+                        {attSummary.rejected}
+                    </p>
+                </div>
+            </div>
+
+            <div
+                class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-xs"
+            >
+                <Input
+                    bind:value={attSearch}
+                    placeholder="Cari NIK atau nama..."
+                    class="h-8 w-52 border-input bg-background text-xs text-foreground"
+                />
+                <select
+                    bind:value={attFilterStatus}
+                    class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                >
+                    <option value="">Semua Status</option>
+                    <option value="PENDING">Menunggu</option>
+                    <option value="APPROVED">Disetujui</option>
+                    <option value="REJECTED">Ditolak</option>
+                    <option value="CANCELLED">Dibatalkan</option>
+                </select>
+            </div>
+
+            <section
+                class="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
+            >
+                <div class="border-b border-border px-3 py-2.5">
+                    <h2 class="text-sm font-semibold text-foreground">
+                        Daftar Pengajuan Absensi ({filteredAttendanceRequests.length})
+                    </h2>
+                </div>
+
+                {#if filteredAttendanceRequests.length === 0}
+                    <p class="p-4 text-xs text-muted-foreground">
+                        Tidak ada pengajuan absensi yang sesuai filter.
+                    </p>
+                {:else}
+                    <table class="w-full text-left">
+                        <thead>
+                            <tr
+                                class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
+                            >
+                                <th class="px-2.5">Karyawan</th>
+                                <th class="px-2.5">Tanggal &amp; Tipe</th>
+                                <th class="px-2.5">Jam</th>
+                                <th class="px-2.5">Alasan &amp; Bukti</th>
+                                <th class="px-2.5">Status</th>
+                                <th class="px-2.5 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody
+                            class="divide-y divide-border text-[13px] text-foreground"
+                        >
+                            {#each filteredAttendanceRequests as req (req.id)}
+                                {@const isSelf = req.user_id === currentUserId}
+                                <tr class="align-top hover:bg-muted/40">
+                                    <td class="px-2.5 py-2 whitespace-nowrap">
+                                        <span
+                                            class="font-mono text-xs tabular-nums text-muted-foreground"
+                                        >
+                                            {req.user.nik}
+                                        </span>
+                                        <span
+                                            class="ml-1 font-medium text-foreground"
+                                        >
+                                            {req.user.name}
+                                        </span>
+                                        {#if req.user.office_location}
+                                            <p class="text-[11px] text-muted-foreground">
+                                                {req.user.office_location.name}
+                                            </p>
+                                        {/if}
+                                    </td>
+                                    <td class="px-2.5 py-2 whitespace-nowrap">
+                                        <div class="font-mono text-xs tabular-nums">
+                                            {formatDate(req.work_date)}
+                                        </div>
+                                        <span
+                                            class="mt-1 {badgeBase} border-border bg-muted text-muted-foreground"
+                                        >
+                                            {attendanceTypeLabel(req.request_type)}
+                                        </span>
+                                    </td>
+                                    <td
+                                        class="px-2.5 py-2 font-mono text-xs whitespace-nowrap tabular-nums"
+                                    >
+                                        {#if req.clock_in_time}
+                                            <div>Masuk: {req.clock_in_time}</div>
+                                        {/if}
+                                        {#if req.clock_out_time}
+                                            <div>Pulang: {req.clock_out_time}</div>
+                                        {/if}
+                                    </td>
+                                    <td class="max-w-xs px-2.5 py-2 text-xs">
+                                        <p class="text-foreground">{req.reason}</p>
+                                        {#if req.reject_reason}
+                                            <p
+                                                class="mt-1 rounded bg-red-50 px-1.5 py-1 text-[11px] text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                                            >
+                                                Ditolak: {req.reject_reason}
+                                            </p>
+                                        {/if}
+                                        {#if req.attachment_url}
+                                            <a
+                                                href={req.attachment_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                                            >
+                                                <FileText class="size-3" />
+                                                Lihat Lampiran
+                                            </a>
+                                        {/if}
+                                    </td>
+                                    <td class="px-2.5 py-2">
+                                        <span
+                                            class={statusBadgeClass(req.status)}
+                                        >
+                                            {statusLabel(req.status)}
+                                        </span>
+                                        {#if req.reviewer}
+                                            <p
+                                                class="mt-1 text-[11px] text-muted-foreground"
+                                            >
+                                                Oleh: {req.reviewer.name}
+                                            </p>
+                                        {/if}
+                                    </td>
+                                    <td
+                                        class="px-2.5 py-2 text-right whitespace-nowrap"
+                                    >
+                                        {#if isSelf}
+                                            <span
+                                                class="text-[11px] text-muted-foreground"
+                                            >
+                                                Akun sendiri
+                                            </span>
+                                        {:else if req.status === 'PENDING'}
+                                            <div
+                                                class="inline-flex items-center gap-1.5"
+                                            >
+                                                <Button
+                                                    size="sm"
+                                                    disabled={busy}
+                                                    class="h-8 cursor-pointer bg-green-700 px-2.5 text-xs text-white hover:bg-green-800"
+                                                    onclick={() =>
+                                                        approveAttendanceRequest(
+                                                            req.id,
+                                                        )}
+                                                >
+                                                    Setujui
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    disabled={busy}
+                                                    class="h-8 cursor-pointer bg-red-700 px-2.5 text-xs text-white hover:bg-red-800"
+                                                    onclick={() => {
+                                                        attRejectTarget = req;
+                                                        attRejectError = null;
+                                                        attRejectReason = '';
+                                                        feedback = null;
+                                                    }}
+                                                >
+                                                    Tolak
+                                                </Button>
+                                            </div>
+                                        {/if}
+                                    </td>
+                                </tr>
+                            {/each}
+                        </tbody>
+                    </table>
+                {/if}
+            </section>
+            {/if}
         </div>
 
 <!-- Dialog Override Batas Cuti 2 Hari/Bulan -->
@@ -808,6 +1231,76 @@
                     onclick={submitPartialCancel}
                 >
                     Batalkan Tanggal Terpilih
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+<!-- Dialog Reject Pengajuan Absensi -->
+{#if attRejectTarget}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div
+            class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
+        >
+            <div
+                class="flex items-center justify-between border-b border-border pb-2"
+            >
+                <h3 class="text-sm font-semibold text-foreground">
+                    Tolak Pengajuan Absensi {attRejectTarget.user.name}
+                </h3>
+                <button
+                    type="button"
+                    class="cursor-pointer"
+                    aria-label="Tutup"
+                    onclick={() => {
+                        attRejectTarget = null;
+                        attRejectError = null;
+                    }}
+                >
+                    <X class="size-4 text-muted-foreground" />
+                </button>
+            </div>
+            <label class="mt-3 block text-xs font-medium text-foreground">
+                Alasan Penolakan
+                <textarea
+                    bind:value={attRejectReason}
+                    rows="3"
+                    class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
+                    placeholder="Tulis alasan penolakan (min. 5 karakter)..."
+                ></textarea>
+            </label>
+            {#if attRejectError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {attRejectError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-8 cursor-pointer px-3 text-xs"
+                    onclick={() => {
+                        attRejectTarget = null;
+                        attRejectError = null;
+                    }}
+                >
+                    Batal
+                </Button>
+                <Button
+                    size="sm"
+                    disabled={busy}
+                    class="h-8 cursor-pointer bg-red-700 px-3 text-xs text-white hover:bg-red-800"
+                    onclick={submitAttendanceReject}
+                >
+                    Tolak Pengajuan
                 </Button>
             </div>
         </div>

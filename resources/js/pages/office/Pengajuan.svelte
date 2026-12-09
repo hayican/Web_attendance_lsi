@@ -1,9 +1,10 @@
 <script lang="ts">
     import { untrack } from 'svelte';
-    import { router } from '@inertiajs/svelte';
+    import { page, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
+    import Clock from '@lucide/svelte/icons/clock';
     import FileText from '@lucide/svelte/icons/file-text';
     import Paperclip from '@lucide/svelte/icons/paperclip';
     import Plus from '@lucide/svelte/icons/plus';
@@ -53,6 +54,34 @@
         };
     };
 
+    type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
+    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'neutral';
+
+    type CalendarDayItem = {
+        date: string;
+        tone: CalendarTone;
+        label: string;
+        can_request_attendance: boolean;
+        suggested_request_type: AttendanceRequestType | null;
+        allowed_request_types: AttendanceRequestType[];
+        pending_request_id: number | null;
+    };
+
+    type AttendanceRequestItem = {
+        id: number;
+        user_id: number;
+        work_date: string;
+        request_type: AttendanceRequestType;
+        clock_in_time: string | null;
+        clock_out_time: string | null;
+        reason: string;
+        status: string;
+        reject_reason: string | null;
+        reviewed_at: string | null;
+        attachment_url: string | null;
+        reviewer: { id?: number; name: string } | null;
+    };
+
     type LeaveProps = {
         office: {
             timezone: string;
@@ -72,6 +101,8 @@
         todayDate: string;
         calendar: LeaveCalendar;
         cutiDaysByMonth: Record<string, number>;
+        attendanceRequests?: AttendanceRequestItem[];
+        attendanceCalendarDays?: CalendarDayItem[];
     };
 
     type LeavePageProps = LeaveProps & {
@@ -85,6 +116,8 @@
         todayDate,
         calendar,
         cutiDaysByMonth,
+        attendanceRequests = [],
+        attendanceCalendarDays = [],
         desktop = false,
     }: LeavePageProps = $props();
 
@@ -508,15 +541,460 @@
             cancellingId = null;
         }
     }
+
+    // --- Tab & Pengajuan Absensi ---
+    type ActiveTab = 'cuti' | 'absensi';
+
+    const attendanceModeOptions: {
+        value: AttendanceRequestType;
+        label: string;
+    }[] = [
+        { value: 'CLOCK_IN', label: 'Clock-In' },
+        { value: 'CLOCK_OUT', label: 'Clock-Out' },
+        { value: 'BOTH', label: 'Keduanya' },
+    ];
+
+    function parseInitialQuery(url: string): {
+        tab: ActiveTab;
+        date: string | null;
+        type: AttendanceRequestType | null;
+    } {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const dateParam = params.get('date');
+        const rawType = params.get('type');
+        const validType: AttendanceRequestType | null =
+            rawType === 'BOTH' ||
+            rawType === 'CLOCK_IN' ||
+            rawType === 'CLOCK_OUT'
+                ? rawType
+                : null;
+        const tab: ActiveTab =
+            params.get('tab') === 'absensi' || dateParam !== null
+                ? 'absensi'
+                : 'cuti';
+
+        return { tab, date: dateParam, type: validType };
+    }
+
+    const initialQuery = parseInitialQuery(page.url);
+
+    let activeTab = $state<ActiveTab>(initialQuery.tab);
+    let attFormOpen = $state(false);
+    let wasAttFormOpen = false;
+    let attWorkDate = $state('');
+    let attRequestType = $state<AttendanceRequestType>('BOTH');
+    let attClockInTime = $state('');
+    let attClockOutTime = $state('');
+    let attReason = $state('');
+    let attAttachment = $state<File | null>(null);
+    let attAttachmentError = $state<string | null>(null);
+    let attFileInput = $state<HTMLInputElement | null>(null);
+    let attSubmitting = $state(false);
+    let attFormError = $state<string | null>(null);
+    let attCancelTarget = $state<AttendanceRequestItem | null>(null);
+    let attCancellingId = $state<number | null>(null);
+    let lastAppliedQueryKey = '';
+
+    const requestableCalendarDays = $derived(
+        attendanceCalendarDays.filter((d) => d.can_request_attendance),
+    );
+
+    const selectedAttDay = $derived(
+        attendanceCalendarDays.find(
+            (d) => d.date.slice(0, 10) === attWorkDate,
+        ) ?? null,
+    );
+
+    const allowedAttTypes = $derived<AttendanceRequestType[]>(
+        selectedAttDay?.allowed_request_types ?? [],
+    );
+
+    const needsClockIn = $derived(
+        attRequestType === 'CLOCK_IN' || attRequestType === 'BOTH',
+    );
+    const needsClockOut = $derived(
+        attRequestType === 'CLOCK_OUT' || attRequestType === 'BOTH',
+    );
+
+    const attDateInvalid = $derived(
+        selectedAttDay === null || !selectedAttDay.can_request_attendance,
+    );
+    const attTypeInvalid = $derived(
+        !allowedAttTypes.includes(attRequestType),
+    );
+    const attTimeInvalid = $derived(
+        (needsClockIn && attClockInTime.trim() === '') ||
+            (needsClockOut && attClockOutTime.trim() === ''),
+    );
+    const attReasonInvalid = $derived(attReason.trim().length < 10);
+    const attAttachmentMissing = $derived(attAttachment === null);
+
+    const canSubmitAttendance = $derived(
+        !attSubmitting &&
+            !attDateInvalid &&
+            !attTypeInvalid &&
+            !attTimeInvalid &&
+            !attReasonInvalid &&
+            !attAttachmentMissing &&
+            attAttachmentError === null,
+    );
+
+    function pickDefaultAttType(
+        day: CalendarDayItem,
+        preferred?: AttendanceRequestType | null,
+    ): AttendanceRequestType {
+        if (preferred && day.allowed_request_types.includes(preferred)) {
+            return preferred;
+        }
+        if (
+            day.suggested_request_type &&
+            day.allowed_request_types.includes(day.suggested_request_type)
+        ) {
+            return day.suggested_request_type;
+        }
+        return day.allowed_request_types[0] ?? 'BOTH';
+    }
+
+    function selectAttDate(
+        day: CalendarDayItem,
+        preferredType?: AttendanceRequestType | null,
+    ) {
+        if (!day.can_request_attendance) {
+            return;
+        }
+        attWorkDate = day.date.slice(0, 10);
+        attRequestType = pickDefaultAttType(day, preferredType);
+        attFormError = null;
+    }
+
+    $effect(() => {
+        const currentUrl = page.url;
+        const days = attendanceCalendarDays;
+        const isDesktop = desktop;
+
+        untrack(() => {
+            const parsed = parseInitialQuery(currentUrl);
+            const queryKey = `${parsed.tab}|${parsed.date ?? ''}|${parsed.type ?? ''}`;
+
+            if (queryKey !== lastAppliedQueryKey) {
+                lastAppliedQueryKey = queryKey;
+                activeTab = parsed.tab;
+
+                if (parsed.date) {
+                    const matched = days.find(
+                        (d) =>
+                            d.date.slice(0, 10) === parsed.date &&
+                            d.can_request_attendance,
+                    );
+                    if (matched) {
+                        selectAttDate(matched, parsed.type);
+                    }
+                    if (!isDesktop) {
+                        attFormOpen = true;
+                    }
+                }
+            }
+
+            if (
+                attWorkDate === '' &&
+                days.some((d) => d.can_request_attendance)
+            ) {
+                const first = days.find((d) => d.can_request_attendance);
+                if (first) {
+                    selectAttDate(first);
+                }
+            }
+        });
+    });
+
+    $effect(() => {
+        const isOpen = attFormOpen;
+        if (!desktop && wasAttFormOpen && !isOpen) {
+            untrack(() => {
+                attFormError = null;
+            });
+        }
+        wasAttFormOpen = isOpen;
+    });
+
+    function switchTab(nextTab: ActiveTab) {
+        activeTab = nextTab;
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', nextTab);
+            url.searchParams.delete('date');
+            url.searchParams.delete('type');
+            window.history.replaceState(
+                window.history.state,
+                '',
+                url.toString(),
+            );
+        }
+    }
+
+    function openAttForm() {
+        attFormOpen = true;
+        attFormError = null;
+        attClockInTime = '';
+        attClockOutTime = '';
+        attReason = '';
+        clearAttAttachment();
+        if (attWorkDate === '' && requestableCalendarDays.length > 0) {
+            selectAttDate(requestableCalendarDays[0]);
+        }
+    }
+
+    function clearAttAttachment() {
+        attAttachment = null;
+        attAttachmentError = null;
+        if (attFileInput) {
+            attFileInput.value = '';
+        }
+    }
+
+    function handleAttFileChange(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        const file = input.files?.[0] ?? null;
+        attAttachmentError = null;
+
+        if (file === null) {
+            attAttachment = null;
+            return;
+        }
+
+        if (file.size > 2 * 1024 * 1024) {
+            attAttachment = null;
+            attAttachmentError = 'Ukuran lampiran maksimal 2 MB.';
+            input.value = '';
+            return;
+        }
+
+        if (
+            !['image/jpeg', 'image/png', 'application/pdf'].includes(
+                file.type,
+            )
+        ) {
+            attAttachment = null;
+            attAttachmentError = 'Lampiran wajib berupa JPG, PNG, atau PDF.';
+            input.value = '';
+            return;
+        }
+
+        attAttachment = file;
+    }
+
+    function miniCalToneClass(
+        tone: CalendarTone,
+        canRequest: boolean,
+    ): string {
+        if (!canRequest) {
+            switch (tone) {
+                case 'green':
+                    return 'border-emerald-200 bg-emerald-50/60 text-emerald-700/70 opacity-60 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-400/70';
+                case 'leave':
+                    return 'border-blue-200 bg-blue-50/60 text-blue-700/70 opacity-60 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-400/70';
+                default:
+                    return 'border-border bg-muted/50 text-muted-foreground opacity-55';
+            }
+        }
+
+        switch (tone) {
+            case 'yellow':
+                return 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-200';
+            case 'red':
+                return 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-800/70 dark:bg-red-950/60 dark:text-red-200';
+            default:
+                return 'border-border bg-background text-foreground hover:bg-muted';
+        }
+    }
+
+    function miniDateParts(value: string): {
+        weekday: string;
+        day: string;
+        month: string;
+    } {
+        const d = new Date(`${value.slice(0, 10)}T12:00:00Z`);
+        const weekday = new Intl.DateTimeFormat('id-ID', {
+            weekday: 'short',
+            timeZone: office.timezone,
+        }).format(d);
+        const month = new Intl.DateTimeFormat('id-ID', {
+            month: 'short',
+            timeZone: office.timezone,
+        }).format(d);
+        const day = value.slice(8, 10);
+
+        return { weekday, day, month };
+    }
+
+    function attendanceTypeLabel(reqType: AttendanceRequestType): string {
+        switch (reqType) {
+            case 'CLOCK_IN':
+                return 'Clock-In';
+            case 'CLOCK_OUT':
+                return 'Clock-Out';
+            case 'BOTH':
+                return 'Clock-In & Out';
+            default:
+                return reqType;
+        }
+    }
+
+    async function submitAttendanceRequest() {
+        if (!canSubmitAttendance || attAttachment === null) {
+            return;
+        }
+
+        attSubmitting = true;
+        attFormError = null;
+
+        try {
+            const form = new FormData();
+            form.append('work_date', attWorkDate);
+            form.append('request_type', attRequestType);
+            if (needsClockIn) {
+                form.append('clock_in_time', attClockInTime.trim());
+            }
+            if (needsClockOut) {
+                form.append('clock_out_time', attClockOutTime.trim());
+            }
+            form.append('reason', attReason.trim());
+            form.append('attachment', attAttachment);
+
+            const res = await fetch('/attendance-requests', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: form,
+            });
+
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+
+            if (!res.ok) {
+                const firstError = data.errors
+                    ? Object.values(data.errors).flat()[0]
+                    : null;
+                attFormError =
+                    firstError ??
+                    data.message ??
+                    'Pengajuan absensi gagal. Periksa kembali data Anda.';
+                return;
+            }
+
+            attFormOpen = false;
+            attClockInTime = '';
+            attClockOutTime = '';
+            attReason = '';
+            clearAttAttachment();
+            notify.success(
+                'Pengajuan Absensi Terkirim',
+                'Pengajuan absensi terkirim. Menunggu cek HR.',
+            );
+            router.reload();
+        } catch {
+            attFormError = 'Koneksi bermasalah. Silakan coba lagi.';
+        } finally {
+            attSubmitting = false;
+        }
+    }
+
+    async function confirmCancelAttendanceRequest() {
+        if (attCancelTarget === null || attCancellingId !== null) {
+            return;
+        }
+
+        const targetId = attCancelTarget.id;
+        attCancellingId = targetId;
+
+        try {
+            const res = await fetch(`/attendance-requests/${targetId}/cancel`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+            });
+
+            if (!res.ok) {
+                const data = (await res.json().catch(() => ({}))) as {
+                    message?: string;
+                    errors?: Record<string, string[]>;
+                };
+                attCancelTarget = null;
+                notify.error(
+                    'Pembatalan Gagal',
+                    (data.errors
+                        ? Object.values(data.errors).flat()[0]
+                        : null) ??
+                        data.message ??
+                        'Gagal membatalkan pengajuan absensi.',
+                );
+                return;
+            }
+
+            attCancelTarget = null;
+            notify.success(
+                'Pengajuan Dibatalkan',
+                'Pengajuan absensi berhasil dibatalkan.',
+            );
+            router.reload();
+        } catch {
+            attCancelTarget = null;
+            notify.error(
+                'Koneksi Bermasalah',
+                'Koneksi bermasalah. Silakan coba lagi.',
+            );
+        } finally {
+            attCancellingId = null;
+        }
+    }
 </script>
 
-<AppHead title="Cuti & Izin" />
+<AppHead title="Pengajuan" />
 
 <div
     class={desktop
         ? 'mx-auto flex w-full max-w-6xl flex-col gap-5 p-6'
         : 'flex flex-col gap-4'}
 >
+    <div
+        class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1"
+        role="tablist"
+        aria-label="Jenis pengajuan"
+    >
+        <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cuti'}
+            class="h-10 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeTab ===
+            'cuti'
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => switchTab('cuti')}
+        >
+            Cuti / Izin / Sakit
+        </button>
+        <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'absensi'}
+            class="h-10 cursor-pointer rounded-lg text-xs font-medium transition-colors {activeTab ===
+            'absensi'
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => switchTab('absensi')}
+        >
+            Pengajuan Absensi
+        </button>
+    </div>
+
     {#if pageFeedback}
         <StatusNotificationCard
             status={pageFeedback.type}
@@ -545,6 +1023,7 @@
         </div>
     {/if}
 
+    {#if activeTab === 'cuti'}
     <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
         <div class="flex items-start justify-between gap-3">
             <div>
@@ -791,6 +1270,160 @@
             </section>
         {/if}
     </div>
+    {:else}
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+        <div class="flex items-start justify-between gap-3">
+            <div>
+                <h1 class="text-lg leading-7 font-medium text-white">
+                    Pengajuan absensi
+                </h1>
+                <p class="mt-0.5 text-xs text-white/80">
+                    Ajukan koreksi Clock-In atau Clock-Out untuk 7 hari terakhir.
+                </p>
+            </div>
+            <span
+                class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-white/90"
+            >
+                {attendanceRequests.length} pengajuan
+            </span>
+        </div>
+
+        {#if !desktop}
+            <button
+                type="button"
+                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-[#4E2E17] transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98]"
+                onclick={openAttForm}
+            >
+                <Plus class="size-4" strokeWidth={1.5} />
+                <span>Ajukan absensi</span>
+            </button>
+        {/if}
+    </section>
+
+    <div
+        class={desktop
+            ? 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-start'
+            : ''}
+    >
+        <section class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-base font-medium text-foreground">
+                    Riwayat pengajuan absensi
+                </h2>
+                <span class="text-xs tabular-nums text-muted-foreground">
+                    {attendanceRequests.length} pengajuan
+                </span>
+            </div>
+
+            {#if attendanceRequests.length === 0}
+                <div
+                    class="rounded-2xl border border-dashed border-border bg-card p-6 text-center"
+                >
+                    <Clock
+                        class="mx-auto size-6 text-muted-foreground"
+                        strokeWidth={1.5}
+                    />
+                    <p class="mt-2 text-sm font-medium text-foreground">
+                        Belum ada pengajuan absensi
+                    </p>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        Pengajuan koreksi Clock-In atau Clock-Out akan tampil di sini.
+                    </p>
+                </div>
+            {:else}
+                {#each attendanceRequests as item (item.id)}
+                    {@const statusInfo = statusMeta(item.status)}
+                    <article class="rounded-2xl border border-border bg-card p-4">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class={`${badgeBase} ${toneInfo}`}>
+                                        {attendanceTypeLabel(item.request_type)}
+                                    </span>
+                                    <span class="text-xs tabular-nums text-muted-foreground">
+                                        {formatDate(item.work_date)}
+                                    </span>
+                                </div>
+                                <div class="mt-1.5 flex flex-wrap gap-3 text-xs tabular-nums text-foreground">
+                                    {#if item.clock_in_time}
+                                        <span>Masuk: <strong>{item.clock_in_time}</strong></span>
+                                    {/if}
+                                    {#if item.clock_out_time}
+                                        <span>Pulang: <strong>{item.clock_out_time}</strong></span>
+                                    {/if}
+                                </div>
+                            </div>
+                            <span class={statusInfo.className}>
+                                {statusInfo.label}
+                            </span>
+                        </div>
+
+                        <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                            {item.reason}
+                        </p>
+
+                        {#if item.reject_reason}
+                            <p
+                                class="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                            >
+                                Alasan ditolak: {item.reject_reason}
+                            </p>
+                        {/if}
+
+                        {#if item.attachment_url}
+                            <a
+                                href={item.attachment_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                            >
+                                <Paperclip class="size-3.5" strokeWidth={1.5} />
+                                Lihat lampiran
+                            </a>
+                        {/if}
+
+                        <div
+                            class="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3"
+                        >
+                            <span class="text-xs text-muted-foreground">
+                                {#if item.reviewer}
+                                    Ditinjau oleh {item.reviewer.name}
+                                {:else}
+                                    Menunggu cek HR
+                                {/if}
+                            </span>
+
+                            {#if item.status === 'PENDING'}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    class={desktop
+                                        ? 'h-9 cursor-pointer rounded-[10px] px-3 text-xs'
+                                        : 'h-11 cursor-pointer rounded-[10px] px-4'}
+                                    disabled={attCancellingId !== null}
+                                    onclick={() => {
+                                        attCancelTarget = item;
+                                    }}
+                                >
+                                    {attCancellingId === item.id
+                                        ? 'Membatalkan…'
+                                        : 'Batalkan'}
+                                </Button>
+                            {/if}
+                        </div>
+                    </article>
+                {/each}
+            {/if}
+        </section>
+
+        {#if desktop}
+            <section class="rounded-2xl border border-border bg-card p-5">
+                {@render attendanceForm()}
+            </section>
+        {/if}
+    </div>
+    {/if}
 </div>
 
 {#snippet leaveForm()}
@@ -1035,6 +1668,220 @@
     </div>
 {/snippet}
 
+{#snippet attendanceForm()}
+    <div class="flex flex-col gap-4">
+        <div class="pr-8">
+            <h2 class="text-base font-medium text-foreground">
+                Ajukan absensi
+            </h2>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                Pilih tanggal 7 hari terakhir yang belum lengkap atau belum absen, lalu unggah bukti dari galeri.
+            </p>
+        </div>
+
+        <div>
+            <p class="text-xs font-medium text-foreground">
+                Pilih tanggal (H-7 s/d hari ini)
+            </p>
+            {#if attendanceCalendarDays.length === 0}
+                <p class="mt-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    Data kalender 7 hari terakhir belum tersedia.
+                </p>
+            {:else}
+                <div class="mt-2 grid grid-cols-4 gap-2">
+                    {#each attendanceCalendarDays as day (day.date)}
+                        {@const parts = miniDateParts(day.date)}
+                        {@const isSelected =
+                            attWorkDate === day.date.slice(0, 10)}
+                        <button
+                            type="button"
+                            disabled={!day.can_request_attendance}
+                            class="flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition-all {day.can_request_attendance
+                                ? 'cursor-pointer active:scale-95'
+                                : 'cursor-not-allowed'} {miniCalToneClass(
+                                day.tone,
+                                day.can_request_attendance,
+                            )} {isSelected
+                                ? 'ring-2 ring-primary ring-offset-1 ring-offset-card'
+                                : ''}"
+                            onclick={() => selectAttDate(day)}
+                        >
+                            <span class="text-[10px] opacity-80">
+                                {parts.weekday}
+                            </span>
+                            <span class="text-sm leading-tight font-semibold tabular-nums">
+                                {parts.day}
+                            </span>
+                            <span class="text-[10px] opacity-80">
+                                {parts.month}
+                            </span>
+                        </button>
+                    {/each}
+                </div>
+                {#if selectedAttDay}
+                    <p class="mt-2 text-xs text-muted-foreground">
+                        Terpilih:
+                        <span class="font-medium text-foreground tabular-nums">
+                            {formatDate(selectedAttDay.date)}
+                        </span>
+                        — {selectedAttDay.label}
+                    </p>
+                {:else if requestableCalendarDays.length === 0}
+                    <p class="mt-2 text-xs text-muted-foreground">
+                        Semua tanggal dalam 7 hari terakhir sudah lengkap atau tidak dapat diajukan.
+                    </p>
+                {/if}
+            {/if}
+        </div>
+
+        <div>
+            <p class="text-xs font-medium text-foreground">Mode pengajuan</p>
+            <div class="mt-1.5 grid grid-cols-3 gap-2">
+                {#each attendanceModeOptions as opt (opt.value)}
+                    {@const allowed = allowedAttTypes.includes(opt.value)}
+                    <button
+                        type="button"
+                        disabled={!allowed}
+                        class="h-11 rounded-[10px] border px-2 text-xs font-medium transition-colors {allowed
+                            ? attRequestType === opt.value
+                                ? 'cursor-pointer border-primary bg-primary text-white'
+                                : 'cursor-pointer border-border bg-background text-foreground hover:bg-muted'
+                            : 'cursor-not-allowed border-border bg-muted/50 text-muted-foreground opacity-50'}"
+                        onclick={() => {
+                            if (allowed) {
+                                attRequestType = opt.value;
+                                attFormError = null;
+                            }
+                        }}
+                    >
+                        {opt.label}
+                    </button>
+                {/each}
+            </div>
+        </div>
+
+        <div
+            class="grid gap-3 {needsClockIn && needsClockOut
+                ? 'grid-cols-2'
+                : 'grid-cols-1'}"
+        >
+            {#if needsClockIn}
+                <label class="block text-xs font-medium text-foreground">
+                    Jam Clock-In (HH:mm)
+                    <Input
+                        type="time"
+                        bind:value={attClockInTime}
+                        class="mt-1.5 h-12 rounded-[10px] bg-background tabular-nums"
+                    />
+                </label>
+            {/if}
+            {#if needsClockOut}
+                <label class="block text-xs font-medium text-foreground">
+                    Jam Clock-Out (HH:mm)
+                    <Input
+                        type="time"
+                        bind:value={attClockOutTime}
+                        class="mt-1.5 h-12 rounded-[10px] bg-background tabular-nums"
+                    />
+                </label>
+            {/if}
+        </div>
+
+        <div>
+            <label class="block text-xs font-medium text-foreground">
+                Alasan pengajuan
+                <textarea
+                    bind:value={attReason}
+                    rows="3"
+                    maxlength="1000"
+                    placeholder="Jelaskan alasan pengajuan absensi (minimal 10 karakter)…"
+                    class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                ></textarea>
+            </label>
+            {#if attReasonInvalid}
+                <p class="mt-1 text-xs text-muted-foreground">
+                    Alasan wajib minimal 10 karakter ({attReason.trim().length}/10).
+                </p>
+            {/if}
+        </div>
+
+        <div
+            class="rounded-2xl border p-3.5 {attAttachment !== null
+                ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/40'
+                : 'border-red-200 bg-red-50/70 dark:border-red-800/60 dark:bg-red-950/40'}"
+        >
+            <p
+                class="flex items-center gap-1.5 text-xs font-medium {attAttachment !==
+                null
+                    ? 'text-emerald-800 dark:text-emerald-300'
+                    : 'text-red-800 dark:text-red-300'}"
+            >
+                {#if attAttachment !== null}
+                    <CircleCheck class="size-4" strokeWidth={1.5} />
+                    Lampiran bukti (terlampir)
+                {:else}
+                    <FileText class="size-4" strokeWidth={1.5} />
+                    Lampiran bukti dari galeri (wajib)
+                {/if}
+            </p>
+            <input
+                bind:this={attFileInput}
+                type="file"
+                accept="image/jpeg,image/png,application/pdf"
+                onchange={handleAttFileChange}
+                class="mt-2 block w-full text-xs text-foreground file:mr-2.5 file:rounded-[10px] file:border file:border-border file:bg-card file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-foreground"
+            />
+            <p
+                class="mt-1.5 text-[11px] {attAttachment !== null
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-red-700 dark:text-red-400'}"
+            >
+                Format JPG/PNG/PDF, maksimal 2 MB.
+            </p>
+            {#if attAttachment}
+                <div class="mt-2 flex items-center justify-between gap-2">
+                    <p class="text-xs font-medium text-foreground">
+                        {attAttachment.name},
+                        <span class="tabular-nums">
+                            {Math.round(attAttachment.size / 1024)} KB
+                        </span>
+                    </p>
+                    <button
+                        type="button"
+                        class="cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
+                        onclick={clearAttAttachment}
+                    >
+                        Hapus
+                    </button>
+                </div>
+            {/if}
+            {#if attAttachmentError}
+                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
+                    {attAttachmentError}
+                </p>
+            {/if}
+        </div>
+
+        {#if attFormError}
+            <p
+                role="alert"
+                class="animate-nudge-x rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+            >
+                {attFormError}
+            </p>
+        {/if}
+
+        <Button
+            type="button"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+            disabled={!canSubmitAttendance}
+            onclick={submitAttendanceRequest}
+        >
+            {attSubmitting ? 'Mengirim…' : 'Kirim pengajuan absensi'}
+        </Button>
+    </div>
+{/snippet}
+
 {#if !desktop}
     <Sheet bind:open={formOpen}>
         <SheetContent
@@ -1044,7 +1891,83 @@
             {@render leaveForm()}
         </SheetContent>
     </Sheet>
+
+    <Sheet bind:open={attFormOpen}>
+        <SheetContent
+            side="bottom"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+        >
+            {@render attendanceForm()}
+        </SheetContent>
+    </Sheet>
 {/if}
+
+<Dialog
+    open={attCancelTarget !== null}
+    onOpenChange={(open) => {
+        if (!open && attCancellingId === null) {
+            attCancelTarget = null;
+        }
+    }}
+>
+    <DialogContent class="max-w-sm rounded-2xl border-border bg-card p-5 shadow-lg">
+        {#if attCancelTarget}
+            <h2 class="text-base font-medium text-foreground">
+                Batalkan pengajuan absensi ini?
+            </h2>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                Pengajuan yang dibatalkan tidak dapat dikembalikan.
+            </p>
+            <div class="mt-3 rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class={`${badgeBase} ${toneInfo}`}>
+                        {attendanceTypeLabel(attCancelTarget.request_type)}
+                    </span>
+                    <span class="tabular-nums text-muted-foreground">
+                        {formatDate(attCancelTarget.work_date)}
+                    </span>
+                </div>
+                <p class="mt-1.5 text-foreground">
+                    {#if attCancelTarget.clock_in_time}
+                        Masuk {attCancelTarget.clock_in_time}
+                    {/if}
+                    {#if attCancelTarget.clock_in_time && attCancelTarget.clock_out_time}
+                        ·
+                    {/if}
+                    {#if attCancelTarget.clock_out_time}
+                        Pulang {attCancelTarget.clock_out_time}
+                    {/if}
+                </p>
+            </div>
+            <div class="mt-4 flex gap-2.5">
+                <Button
+                    type="button"
+                    variant="outline"
+                    class={desktop
+                        ? 'h-10 flex-1 cursor-pointer rounded-[10px] text-xs'
+                        : 'h-12 flex-1 cursor-pointer rounded-[10px]'}
+                    disabled={attCancellingId !== null}
+                    onclick={() => {
+                        attCancelTarget = null;
+                    }}
+                >
+                    Kembali
+                </Button>
+                <Button
+                    type="button"
+                    variant="destructive"
+                    class={desktop
+                        ? 'h-10 flex-1 cursor-pointer rounded-[10px] text-xs'
+                        : 'h-12 flex-1 cursor-pointer rounded-[10px]'}
+                    disabled={attCancellingId !== null}
+                    onclick={confirmCancelAttendanceRequest}
+                >
+                    {attCancellingId !== null ? 'Membatalkan…' : 'Ya, batalkan'}
+                </Button>
+            </div>
+        {/if}
+    </DialogContent>
+</Dialog>
 
 <Dialog
     open={cancelTarget !== null}
