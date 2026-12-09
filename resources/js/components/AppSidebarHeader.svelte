@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Link, page, router } from '@inertiajs/svelte';
+    import Bell from '@lucide/svelte/icons/bell';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import Clock from '@lucide/svelte/icons/clock';
@@ -20,6 +21,12 @@
     import { SidebarTrigger } from '@/components/ui/sidebar';
     import { currentUrlState } from '@/lib/currentUrl.svelte';
     import { getInitials } from '@/lib/initials';
+    import {
+        formatNotificationTime,
+        markAllNotificationsRead,
+        markNotificationRead,
+        type AppNotification,
+    } from '@/lib/notifications';
     import { toUrl } from '@/lib/utils';
     import { edit as editProfile } from '@/routes/profile';
     import type { BreadcrumbItem } from '@/types';
@@ -41,6 +48,31 @@
     const userName = $derived(authUser?.name ?? 'HR Admin');
     const userInitials = $derived(getInitials(userName));
     const onProfilePage = $derived(url.currentUrl.startsWith('/settings/'));
+    const notifications = $derived(
+        (page.props.notifications as AppNotification[] | undefined) ?? [],
+    );
+    const unreadNotifications = $derived(
+        (page.props.unreadNotifications as number | undefined) ?? 0,
+    );
+
+    let notifOpen = $state(false);
+    let notifContainerEl = $state<HTMLDivElement | null>(null);
+
+    async function handleNotificationClick(
+        item: AppNotification,
+    ): Promise<void> {
+        if (!item.read) {
+            await markNotificationRead(item.id);
+        }
+        if (item.url) {
+            notifOpen = false;
+            router.visit(item.url);
+        }
+    }
+
+    async function handleMarkAllRead(): Promise<void> {
+        await markAllNotificationsRead();
+    }
 
     type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
 
@@ -747,8 +779,12 @@
     }
 
     function handleWindowKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Escape' && notifOpen) {
+            notifOpen = false;
+        }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
+            notifOpen = false;
             inputEl?.focus();
             inputEl?.select();
             isOpen = true;
@@ -756,6 +792,14 @@
     }
 
     function handleWindowClick(event: MouseEvent): void {
+        if (
+            notifOpen &&
+            notifContainerEl &&
+            event.target instanceof Node &&
+            !notifContainerEl.contains(event.target)
+        ) {
+            notifOpen = false;
+        }
         if (!isOpen || !containerEl) {
             return;
         }
@@ -827,6 +871,7 @@
                 autocomplete="off"
                 placeholder="Cari menu, karyawan, toko, shift, libur…"
                 onfocus={() => {
+                    notifOpen = false;
                     isOpen = true;
                 }}
                 oninput={() => {
@@ -1014,6 +1059,125 @@
                 </div>
             </div>
         {/if}
+        </div>
+
+        <div bind:this={notifContainerEl} class="relative shrink-0">
+            <button
+                type="button"
+                onclick={() => {
+                    notifOpen = !notifOpen;
+                }}
+                aria-label="Notifikasi"
+                aria-expanded={notifOpen}
+                aria-haspopup="dialog"
+                title="Notifikasi"
+                class="relative inline-flex size-9 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:border-primary/40 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {notifOpen
+                    ? 'border-primary/50 bg-muted/60'
+                    : ''}"
+            >
+                <Bell class="size-4" />
+                {#if unreadNotifications > 0}
+                    <span
+                        class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] leading-4 font-semibold text-destructive-foreground ring-2 ring-background"
+                    >
+                        {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </span>
+                {/if}
+            </button>
+
+            {#if notifOpen}
+                <div
+                    role="dialog"
+                    aria-label="Daftar Notifikasi"
+                    class="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg sm:w-96"
+                >
+                    <div
+                        class="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5"
+                    >
+                        <div class="flex items-center gap-2">
+                            <span class="text-sm font-semibold text-foreground">
+                                Notifikasi
+                            </span>
+                            {#if unreadNotifications > 0}
+                                <span
+                                    class="rounded-full bg-[#E6F6F8] px-2 py-0.5 text-[11px] font-medium text-[#006E7A] dark:bg-[#00aaba]/15 dark:text-[#00aaba]"
+                                >
+                                    {unreadNotifications} baru
+                                </span>
+                            {/if}
+                        </div>
+                        {#if unreadNotifications > 0}
+                            <button
+                                type="button"
+                                onclick={handleMarkAllRead}
+                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                                Tandai semua dibaca
+                            </button>
+                        {/if}
+                    </div>
+
+                    {#if notifications.length === 0}
+                        <div class="p-6 text-center">
+                            <Bell
+                                class="mx-auto size-5 text-muted-foreground"
+                            />
+                            <p class="mt-2 text-sm font-medium text-foreground">
+                                Belum ada notifikasi
+                            </p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Pembaruan absensi dan pengajuan akan muncul di
+                                sini.
+                            </p>
+                        </div>
+                    {:else}
+                        <div class="max-h-96 divide-y divide-border overflow-y-auto">
+                            {#each notifications as item (item.id)}
+                                {@const timestamp = formatNotificationTime(
+                                    item.created_at,
+                                )}
+                                <button
+                                    type="button"
+                                    onclick={() =>
+                                        handleNotificationClick(item)}
+                                    class="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none {!item.read
+                                        ? 'bg-primary/5'
+                                        : ''}"
+                                >
+                                    <span
+                                        class="mt-1.5 size-2 shrink-0 rounded-full {!item.read
+                                            ? 'bg-primary'
+                                            : 'bg-transparent'}"
+                                    ></span>
+                                    <div class="min-w-0 flex-1">
+                                        <div
+                                            class="flex items-start justify-between gap-2"
+                                        >
+                                            <p
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                {item.title}
+                                            </p>
+                                            {#if timestamp}
+                                                <span
+                                                    class="shrink-0 text-[11px] text-muted-foreground"
+                                                >
+                                                    {timestamp}
+                                                </span>
+                                            {/if}
+                                        </div>
+                                        <p
+                                            class="mt-0.5 line-clamp-2 text-muted-foreground"
+                                        >
+                                            {item.message}
+                                        </p>
+                                    </div>
+                                </button>
+                            {/each}
+                        </div>
+                    {/if}
+                </div>
+            {/if}
         </div>
 
         <Link
