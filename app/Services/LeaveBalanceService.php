@@ -85,12 +85,14 @@ class LeaveBalanceService
 
     /**
      * @param  Collection<int, Holiday>|null  $collectiveHolidays
+     * @param  list<string>|null  $preloadedWorkedDates
      */
     public function ensureBalanceForYear(
         User $user,
         int $year,
         ?CarbonImmutable $asOf = null,
         ?Collection $collectiveHolidays = null,
+        ?array $preloadedWorkedDates = null,
     ): LeaveBalance {
         $existing = LeaveBalance::query()
             ->where('user_id', $user->id)
@@ -99,7 +101,7 @@ class LeaveBalanceService
 
         $quota = $this->calculateAnnualQuotaAndProration($user, $year, $asOf);
         $collectiveDeduction = $quota['base_quota'] > 0.0
-            ? $this->countCollectiveLeaveForUser($user, $year, $collectiveHolidays)
+            ? $this->countCollectiveLeaveForUser($user, $year, $collectiveHolidays, $preloadedWorkedDates)
             : 0.0;
 
         if ($existing !== null) {
@@ -145,8 +147,9 @@ class LeaveBalanceService
 
     /**
      * @param  Collection<int, Holiday>|null  $collectiveHolidays
+     * @param  list<string>|null  $preloadedWorkedDates
      */
-    public function countCollectiveLeaveForUser(User $user, int $year, ?Collection $collectiveHolidays = null): float
+    public function countCollectiveLeaveForUser(User $user, int $year, ?Collection $collectiveHolidays = null, ?array $preloadedWorkedDates = null): float
     {
         $joinDate = CarbonImmutable::parse($user->join_date->toDateString());
         $oneYearDate = $this->oneYearAnniversary($joinDate);
@@ -167,7 +170,9 @@ class LeaveBalanceService
             }
         }
 
-        if ($count > 0.0 && $dates !== []) {
+        if ($count > 0.0 && $dates !== [] && $preloadedWorkedDates !== null) {
+            $count = max(0.0, $count - (float) count(array_intersect($dates, $preloadedWorkedDates)));
+        } elseif ($count > 0.0 && $dates !== []) {
             // PRD: collective-leave dates the employee actually worked are not deducted.
             $worked = AttendanceLog::query()
                 ->where('user_id', $user->id)
