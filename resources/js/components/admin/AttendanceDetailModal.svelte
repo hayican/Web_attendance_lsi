@@ -77,7 +77,7 @@
         if (CRITICAL_FLAGS.includes(flag)) {
             return `${BADGE_BASE} text-rose-800 bg-rose-50 border-rose-300 dark:text-rose-300 dark:bg-rose-950/50 dark:border-rose-800/60`;
         }
-        return `${BADGE_BASE} text-amber-800 bg-amber-50 border-amber-300 dark:text-amber-300 dark:bg-amber-950/50 dark:border-amber-800/60`;
+        return `${BADGE_BASE} border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]`;
     }
 
     export function flagLabel(flag: string): string {

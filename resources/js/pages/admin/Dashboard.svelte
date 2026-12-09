@@ -322,13 +322,13 @@
             status === 'AUTO_APPROVED' ||
             status === 'APPROVED'
         ) {
-            return `${badgeBase} text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/60`;
+            return `${badgeBase} border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]`;
         }
         if (
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-primary bg-muted border-primary/25`;
+            return `${badgeBase} border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
             return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
@@ -338,9 +338,9 @@
             status.startsWith('Belum Absen') ||
             status === 'PENDING_REVIEW'
         ) {
-            return `${badgeBase} text-amber-800 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-950/50 dark:border-amber-800/60`;
+            return `${badgeBase} border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]`;
         }
-        return `${badgeBase} text-muted-foreground bg-muted border-border`;
+        return `${badgeBase} border-border bg-muted text-secondary dark:text-[#A89A8B]`;
     }
 
     const visitStatusLabels: Record<string, string> = {
@@ -742,7 +742,7 @@
 
         <Link
             href="/admin/absen-saya"
-            class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17]"
+            class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
             <MapPin class="size-4" strokeWidth={1.5} />
             Absen saya
@@ -783,7 +783,7 @@
                 size="sm"
                 disabled={busy || exporting !== null}
                 aria-busy={exporting === 'office'}
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-white hover:bg-[#4E2E17] disabled:cursor-wait"
+                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/office-attendance')}
             >
                 {#if exporting === 'office'}
@@ -1451,7 +1451,7 @@
                     />
                     <Button
                         disabled={busy}
-                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-primary/90"
                         onclick={submitManual}
                     >
                         Simpan Manual
@@ -1608,7 +1608,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
                     onclick={submitCorrection}
                 >
                     Simpan Koreksi
@@ -1666,7 +1666,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
@@ -1748,7 +1748,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
                     onclick={confirmExport}
                 >
                     {#if busy}

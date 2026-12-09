@@ -37,7 +37,7 @@
 
         L.circle([targetLat, targetLng], {
             radius: radiusM,
-            color: '#8B5A2B',
+            color: '#5e5348',
             fillOpacity: 0.15,
         }).addTo(map);
 
@@ -46,7 +46,7 @@
 
         L.circleMarker([targetLat, targetLng], {
             radius: 6,
-            color: '#8B5A2B',
+            color: '#5e5348',
         })
             .bindPopup(labelEl)
             .addTo(map);
@@ -54,7 +54,7 @@
         if (userLat !== null && userLng !== null) {
             L.circleMarker([userLat, userLng], {
                 radius: 6,
-                color: '#1D4ED8',
+                color: '#007a87',
             })
                 .bindPopup('Posisi User')
                 .addTo(map);
@@ -62,7 +62,7 @@
             if (accuracyM !== null && accuracyM > 0) {
                 L.circle([userLat, userLng], {
                     radius: accuracyM,
-                    color: '#1D4ED8',
+                    color: '#007a87',
                     dashArray: '4 4',
                     fillOpacity: 0.08,
                 }).addTo(map);

@@ -31,7 +31,7 @@
         <h2 class="text-sm font-semibold">Lokasi Kantor Cabang</h2>
         <Button
             size="sm"
-            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-primary/90"
             onclick={() => locModal?.open('OFFICE', null)}
         >
             <Plus class="mr-1 size-3.5" /> Tambah Kantor

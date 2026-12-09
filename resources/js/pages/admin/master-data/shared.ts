@@ -187,16 +187,16 @@ export type SendFormFn = (
 
 export function activeBadge(active: boolean): string {
     return active
-        ? `${BADGE_BASE} border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300`
-        : `${BADGE_BASE} border-border bg-muted text-muted-foreground`;
+        ? `${BADGE_BASE} border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]`
+        : `${BADGE_BASE} border-border bg-muted text-secondary dark:text-[#A89A8B]`;
 }
 
 export function locStatusBadge(status: string): string {
     if (status === 'ACTIVE') {
-        return `${BADGE_BASE} border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300`;
+        return `${BADGE_BASE} border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]`;
     }
     if (status === 'PENDING_VERIFICATION') {
-        return `${BADGE_BASE} border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300`;
+        return `${BADGE_BASE} border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]`;
     }
     return `${BADGE_BASE} border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300`;
 }

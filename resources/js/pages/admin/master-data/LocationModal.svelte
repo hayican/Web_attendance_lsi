@@ -214,7 +214,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitLocation}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-primary/90" onclick={submitLocation}>
                     Simpan
                 </Button>
             </div>

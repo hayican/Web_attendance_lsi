@@ -123,13 +123,14 @@
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
     const toneSuccess =
-        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+        'border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]';
     const toneWarning =
-        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
+        'border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
-    const toneNeutral = 'border-border bg-muted text-muted-foreground';
+    const toneInfo =
+        'border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]';
+    const toneNeutral = 'border-border bg-muted text-secondary dark:text-[#A89A8B]';
 
     let searchQuery = $state('');
     let searchResults = $state<OutletItem[]>([]);
@@ -1058,7 +1059,7 @@
 {/snippet}
 
 <div class="flex flex-col gap-4">
-    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+    <section class="relative overflow-hidden rounded-[20px] bg-sidebar p-5 text-white">
         <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
                 <p class="text-xs text-white/80">{dateLabel}</p>
@@ -1188,7 +1189,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canVisitIn && selectedOutlet !== null
-                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
+                    ? 'bg-white text-secondary hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canVisitIn || selectedOutlet === null}
                 onclick={openVisitInSheet}
@@ -1199,7 +1200,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canVisitOut
-                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
+                    ? 'bg-white text-secondary hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canVisitOut}
                 onclick={openVisitOutSheet}
@@ -1330,7 +1331,7 @@
                             <button
                                 type="button"
                                 class="shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors {isSelected
-                                    ? 'border-primary bg-primary text-white'
+                                    ? 'border-primary bg-primary text-primary-foreground'
                                     : 'border-border bg-background text-foreground hover:bg-muted'}"
                                 onclick={() => {
                                     selectedOutlet =
@@ -1547,7 +1548,7 @@
 
                 <Button
                     type="button"
-                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.98]"
                     disabled={selectedOutlet === null || submitting || visitActionBlocked}
                     onclick={submitVisitIn}
                 >
@@ -1670,7 +1671,7 @@
 
                 <Button
                     type="button"
-                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                     disabled={submitting || inAppWarning}
                     onclick={() => submitNoo(false)}
                 >
@@ -1825,7 +1826,7 @@
                     <div class="flex flex-col gap-2.5">
                         <Button
                             type="button"
-                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.98]"
                             disabled={submitting || visitActionBlocked || !hasVisitOutInput}
                             onclick={submitVisitOut}
                         >

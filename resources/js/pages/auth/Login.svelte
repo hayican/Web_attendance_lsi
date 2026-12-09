@@ -79,7 +79,7 @@
 
             <Button
                 type="submit"
-                class="mt-2 h-14 w-full rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                class="mt-2 h-14 w-full rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                 disabled={processing}
                 data-test="login-button"
             >

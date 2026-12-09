@@ -189,7 +189,7 @@
                 type="button"
                 class={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     activeTab === tab.key
-                        ? 'bg-primary text-white'
+                        ? 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
                 onclick={() => {
