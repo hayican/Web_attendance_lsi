@@ -130,16 +130,15 @@
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
     const toneSuccess =
-        'border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]';
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
     const toneWarning =
-        'border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]';
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
     const toneFraud =
         'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
-    const toneInfo =
-        'border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]';
-    const toneNeutral = 'border-border bg-muted text-secondary dark:text-[#A89A8B]';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
         OUT_OF_RADIUS: 'Di luar radius',
@@ -784,7 +783,7 @@
 
                 return {
                     label: 'Mencari sinyal GPS…',
-                    dotClass: 'bg-highlight animate-pulse',
+                    dotClass: 'bg-[#E0A44A] animate-pulse',
                 };
             }
 
@@ -1055,7 +1054,7 @@
                 aria-selected={currentTab === 'absensi'}
                 class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
                 'absensi'
-                    ? 'bg-primary text-primary-foreground'
+                    ? 'bg-primary text-white'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
                 onclick={() => {
                     currentTab = 'absensi';
@@ -1070,7 +1069,7 @@
                 aria-selected={currentTab === 'kunjungan'}
                 class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
                 'kunjungan'
-                    ? 'bg-primary text-primary-foreground'
+                    ? 'bg-primary text-white'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
                 onclick={() => {
                     currentTab = 'kunjungan';
@@ -1131,7 +1130,7 @@
     {:else}
 
     <section
-        class="relative overflow-hidden rounded-[20px] bg-sidebar p-5 text-white"
+        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
     >
         <div class="relative flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -1352,7 +1351,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canClockIn
-                    ? 'bg-white text-secondary hover:bg-white/90'
+                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canClockIn}
                 onclick={openAttendance}
@@ -1363,7 +1362,7 @@
             <button
                 type="button"
                 class="flex h-14 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] disabled:cursor-not-allowed {canClockOut
-                    ? 'bg-white text-secondary hover:bg-white/90'
+                    ? 'bg-white text-[#4E2E17] hover:bg-white/90'
                     : 'border border-white/15 bg-white/10 text-white/50'}"
                 disabled={!canClockOut}
                 onclick={openAttendance}
@@ -1816,7 +1815,7 @@
                     <div>
                         <Button
                             type="button"
-                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.98]"
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
                             disabled={submitDisabled}
                             onclick={submitAttendance}
                         >

@@ -87,18 +87,17 @@
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
     const toneSuccess =
-        'border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]';
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
     const toneWarning =
-        'border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]';
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
     const toneLeave =
         'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300';
     const toneFraud =
         'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
-    const toneInfo =
-        'border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]';
-    const toneNeutral = 'border-border bg-muted text-secondary dark:text-[#A89A8B]';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
         OUT_OF_RADIUS: 'Di luar radius',
@@ -123,12 +122,12 @@
         [
             {
                 tone: 'green',
-                dot: 'bg-[#77b93f]',
+                dot: 'bg-emerald-500',
                 text: 'Lengkap',
             },
             {
                 tone: 'yellow',
-                dot: 'bg-[#f49201]',
+                dot: 'bg-amber-500',
                 text: 'Belum lengkap / Pending',
             },
             {
@@ -151,9 +150,9 @@
     function calendarCellClass(tone: CalendarTone): string {
         switch (tone) {
             case 'green':
-                return 'border-[#77b93f]/45 bg-[#F1F8EA] text-[#4A7D1E] hover:bg-[#77b93f]/20 dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f] dark:hover:bg-[#77b93f]/25';
+                return 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-950';
             case 'yellow':
-                return 'border-[#f49201]/45 bg-[#FEF4E6] text-[#995800] hover:bg-[#f49201]/20 dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201] dark:hover:bg-[#f49201]/25';
+                return 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-950';
             case 'red':
                 return 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-800/70 dark:bg-red-950/60 dark:text-red-200 dark:hover:bg-red-950';
             case 'leave':
@@ -503,7 +502,7 @@
         : ''}"
 >
     <section
-        class="relative overflow-hidden rounded-[20px] bg-sidebar p-5 text-white"
+        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
     >
         <div class="flex items-start justify-between gap-3">
             <div>
@@ -667,7 +666,7 @@
         {#if quickRequestUrl}
             <Link
                 href={quickRequestUrl}
-                class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.98]"
+                class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
             >
                 <Plus class="size-4" strokeWidth={1.5} />
                 <span>Ajukan Absensi</span>

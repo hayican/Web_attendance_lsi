@@ -221,25 +221,25 @@
 
     function statusBadgeClass(status: string): string {
         if (status === 'APPROVED') {
-            return `${badgeBase} border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]`;
+            return `${badgeBase} border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300`;
         }
         if (status === 'PENDING') {
-            return `${badgeBase} border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]`;
+            return `${badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300`;
         }
         if (status === 'REJECTED') {
             return `${badgeBase} border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300`;
         }
         if (status === 'PARTIALLY_CANCELLED') {
-            return `${badgeBase} border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]`;
+            return `${badgeBase} border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300`;
         }
-        return `${badgeBase} border-border bg-muted text-secondary dark:text-[#A89A8B]`;
+        return `${badgeBase} border-border bg-muted text-muted-foreground`;
     }
 
     function typeBadgeClass(type: string): string {
         if (type === 'SAKIT') {
             return `${badgeBase} border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300`;
         }
-        return `${badgeBase} border-border bg-muted text-secondary dark:text-[#A89A8B]`;
+        return `${badgeBase} border-border bg-muted text-muted-foreground`;
     }
 
     function extractError(
@@ -506,7 +506,7 @@
 
 <div class="space-y-4 p-4 text-foreground lg:p-5">
     <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sidebar p-4 text-white shadow-sm"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary p-4 text-white shadow-sm"
     >
         <div>
             <h1
@@ -1085,7 +1085,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={() =>
                         overrideTarget && approve(overrideTarget.id, true)}
                 >
@@ -1269,7 +1269,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={submitPartialCancel}
                 >
                     Batalkan Tanggal Terpilih

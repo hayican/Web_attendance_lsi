@@ -277,13 +277,13 @@
 <h1 class="sr-only">Profil Saya</h1>
 
 <div class="flex flex-col gap-4">
-    <section class="rounded-[20px] bg-sidebar p-5 text-white">
+    <section class="rounded-[20px] bg-primary p-5 text-white">
         <div class="flex items-center gap-3.5">
             <Avatar class="size-16 shrink-0 border-2 border-white/25 bg-white">
                 {#if profilePhotoUrl}
                     <AvatarImage src={profilePhotoUrl} alt={user.name} />
                 {/if}
-                <AvatarFallback class="bg-white text-base font-medium text-secondary">
+                <AvatarFallback class="bg-white text-base font-medium text-[#4E2E17]">
                     {initials}
                 </AvatarFallback>
             </Avatar>

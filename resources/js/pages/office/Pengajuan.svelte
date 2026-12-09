@@ -129,16 +129,14 @@
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
     const toneSuccess =
-        'border-[#77b93f]/40 bg-[#F1F8EA] text-[#4A7D1E] dark:border-[#77b93f]/40 dark:bg-[#77b93f]/15 dark:text-[#77b93f]';
+        'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300';
     const toneWarning =
-        'border-[#f49201]/40 bg-[#FEF4E6] text-[#995800] dark:border-[#f49201]/40 dark:bg-[#f49201]/15 dark:text-[#f49201]';
+        'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
-    const toneInfo =
-        'border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]';
-    const toneBrand =
-        'border-[#00aaba]/35 bg-[#E6F6F8] text-[#006E7A] dark:border-[#00aaba]/40 dark:bg-[#00aaba]/15 dark:text-[#00aaba]';
-    const toneNeutral = 'border-border bg-muted text-secondary dark:text-[#A89A8B]';
+    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneBrand = 'border-primary/30 bg-muted text-primary';
+    const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     function typeMeta(type: LeaveType): { label: string; className: string } {
         switch (type) {
@@ -980,7 +978,7 @@
         </div>
     {/if}
 
-    <section class="relative overflow-hidden rounded-[20px] bg-sidebar p-5 text-white">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
         <div class="flex items-start justify-between gap-3">
             <div>
                 <p class="text-xs text-white/80">
@@ -1066,7 +1064,7 @@
         {#if !desktop}
             <button
                 type="button"
-                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-secondary transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98]"
+                class="mt-4 flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-white px-4 text-sm font-medium text-[#4E2E17] transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98]"
                 onclick={openForm}
             >
                 <Plus class="size-4" strokeWidth={1.5} />
@@ -1373,7 +1371,7 @@
                     type="button"
                     class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {!isAttendanceForm &&
                     type === option.value
-                        ? 'border-primary bg-primary text-primary-foreground'
+                        ? 'border-primary bg-primary text-white'
                         : 'border-border bg-background text-foreground hover:bg-muted'}"
                     onclick={() => {
                         isAttendanceForm = false;
@@ -1386,7 +1384,7 @@
             <button
                 type="button"
                 class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {isAttendanceForm
-                    ? 'border-primary bg-primary text-primary-foreground'
+                    ? 'border-primary bg-primary text-white'
                     : 'border-border bg-background text-foreground hover:bg-muted'}"
                 onclick={() => {
                     isAttendanceForm = true;
@@ -1592,7 +1590,7 @@
 
         <Button
             type="button"
-            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
             disabled={!canSubmit}
             onclick={submitLeave}
         >
@@ -1674,7 +1672,7 @@
                         disabled={!allowed}
                         class="h-11 rounded-[10px] border px-2 text-xs font-medium transition-colors {allowed
                             ? attRequestType === opt.value
-                                ? 'cursor-pointer border-primary bg-primary text-primary-foreground'
+                                ? 'cursor-pointer border-primary bg-primary text-white'
                                 : 'cursor-pointer border-border bg-background text-foreground hover:bg-muted'
                             : 'cursor-not-allowed border-border bg-muted/50 text-muted-foreground opacity-50'}"
                         onclick={() => {
@@ -1876,7 +1874,7 @@
 
         <Button
             type="button"
-            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
             disabled={!canSubmitAttendance}
             onclick={submitAttendanceRequest}
         >

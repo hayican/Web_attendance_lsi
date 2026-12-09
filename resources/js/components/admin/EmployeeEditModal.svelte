@@ -582,7 +582,7 @@
                     type="button"
                     size="sm"
                     disabled={busy || loading || Boolean(loadError)}
-                    class="bg-primary text-primary-foreground hover:bg-primary/90"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={submitEdit}
                 >
                     {busy ? 'Menyimpan…' : 'Simpan Perubahan'}
