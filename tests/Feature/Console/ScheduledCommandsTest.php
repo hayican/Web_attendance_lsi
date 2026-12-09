@@ -11,6 +11,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\AuditLog;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -331,4 +332,61 @@ test('attendance:prune-retention prunes attendance logs with only clock_out_lat/
     expect($fresh?->clock_out_lat)->toBeNull()
         ->and($fresh?->clock_out_lng)->toBeNull()
         ->and($fresh?->clock_out_ip)->toBeNull();
+});
+
+test('prune commands handle attachment arrays and attendance request files', function () {
+    Storage::fake('local');
+    $disk = Storage::disk('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-08 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $user = User::factory()->create(['office_location_id' => $office->id]);
+
+    $leaveA = 'leave-attachments/'.$user->id.'/a.pdf';
+    $leaveB = 'leave-attachments/'.$user->id.'/b.jpg';
+    $requestA = 'attendance-requests/'.$user->id.'/c.jpg';
+    $orphan = 'attendance-requests/'.$user->id.'/orphan.jpg';
+    foreach ([$leaveA, $leaveB, $requestA, $orphan] as $path) {
+        $disk->put($path, 'binary');
+        touch($disk->path($path), now('UTC')->subHours(2)->getTimestamp());
+    }
+
+    $leave = LeaveRequest::query()->create([
+        'user_id' => $user->id,
+        'type' => LeaveType::SAKIT,
+        'start_date' => '2025-01-10',
+        'end_date' => '2025-01-10',
+        'total_days' => 1,
+        'reason' => 'Sakit',
+        'attachment_path' => $leaveA,
+        'attachment_paths' => [$leaveA, $leaveB],
+        'status' => LeaveStatus::APPROVED,
+    ]);
+    $request = AttendanceRequest::query()->create([
+        'user_id' => $user->id,
+        'work_date' => '2025-01-10',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa absen',
+        'attachment_path' => $requestA,
+        'attachment_paths' => [$requestA],
+        'status' => 'APPROVED',
+    ]);
+    DB::table('leave_requests')->where('id', $leave->id)->update(['created_at' => now('UTC')->subMonths(15)]);
+    DB::table('attendance_requests')->where('id', $request->id)->update(['created_at' => now('UTC')->subMonths(15)]);
+
+    $this->artisan('evidence:prune-orphans')->assertSuccessful();
+    expect($disk->exists($leaveA))->toBeTrue()
+        ->and($disk->exists($leaveB))->toBeTrue()
+        ->and($disk->exists($requestA))->toBeTrue()
+        ->and($disk->exists($orphan))->toBeFalse();
+
+    $this->artisan('attendance:prune-retention')->assertSuccessful();
+    expect($disk->exists($leaveA))->toBeFalse()
+        ->and($disk->exists($leaveB))->toBeFalse()
+        ->and($disk->exists($requestA))->toBeFalse()
+        ->and($leave->fresh()->attachment_paths)->toBeNull()
+        ->and($request->fresh()->attachment_paths)->toBeNull();
+
+    CarbonImmutable::setTestNow();
 });

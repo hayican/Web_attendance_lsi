@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\LeaveRequest;
 use App\Models\SalesVisit;
 use App\Models\User;
@@ -41,9 +42,28 @@ class PruneOrphanFilesCommand extends Command
                 $referenced[$visit->visit_in_photo_url] = true;
             }
         }
-        foreach (LeaveRequest::query()->whereNotNull('attachment_path')->select(['attachment_path'])->cursor() as $leave) {
-            if ($leave->attachment_path !== null) {
-                $referenced[$leave->attachment_path] = true;
+        foreach (LeaveRequest::query()
+            ->where(fn ($query) => $query->whereNotNull('attachment_path')->orWhereNotNull('attachment_paths'))
+            ->select(['attachment_path', 'attachment_paths'])
+            ->cursor() as $leave) {
+            $paths = is_array($leave->attachment_paths) && $leave->attachment_paths !== []
+                ? $leave->attachment_paths
+                : ($leave->attachment_path !== null ? [$leave->attachment_path] : []);
+
+            foreach ($paths as $path) {
+                $referenced[$path] = true;
+            }
+        }
+        foreach (AttendanceRequest::query()
+            ->where(fn ($query) => $query->whereNotNull('attachment_path')->orWhereNotNull('attachment_paths'))
+            ->select(['attachment_path', 'attachment_paths'])
+            ->cursor() as $request) {
+            $paths = is_array($request->attachment_paths) && $request->attachment_paths !== []
+                ? $request->attachment_paths
+                : ($request->attachment_path !== null ? [$request->attachment_path] : []);
+
+            foreach ($paths as $path) {
+                $referenced[$path] = true;
             }
         }
         foreach (User::query()->whereNotNull('reference_photo_url')->select(['reference_photo_url'])->cursor() as $user) {
@@ -56,7 +76,7 @@ class PruneOrphanFilesCommand extends Command
         $cutoff = now('UTC')->subHour()->getTimestamp();
         $orphans = 0;
 
-        foreach ($disk->allFiles('evidence') as $path) {
+        foreach ([...$disk->allFiles('evidence'), ...$disk->allFiles('leave-attachments'), ...$disk->allFiles('attendance-requests')] as $path) {
             if (isset($referenced[$path])) {
                 continue;
             }

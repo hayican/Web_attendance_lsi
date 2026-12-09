@@ -71,11 +71,11 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
     Route::get('attendance/history', [HistoryController::class, 'index'])->name('attendance.history');
 
-    Route::post('attendance-requests', [AttendanceRequestController::class, 'store'])->name('attendance-requests.store');
+    Route::post('attendance-requests', [AttendanceRequestController::class, 'store'])->middleware('throttle:20,1')->name('attendance-requests.store');
     Route::post('attendance-requests/{attendanceRequest}/cancel', [AttendanceRequestController::class, 'cancel'])->name('attendance-requests.cancel');
 
     Route::get('leave', [LeaveController::class, 'index'])->name('leave.index');
-    Route::post('leave', [LeaveController::class, 'store'])->name('leave.store');
+    Route::post('leave', [LeaveController::class, 'store'])->middleware('throttle:20,1')->name('leave.store');
     Route::post('leave/{leaveRequest}/cancel', [LeaveController::class, 'cancelOwn'])->name('leave.cancel');
 
     Route::middleware('role:HR_ADMIN')->prefix('admin')->name('admin.')->group(function () {

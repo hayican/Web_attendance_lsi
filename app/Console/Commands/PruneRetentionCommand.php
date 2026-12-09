@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\LeaveRequest;
 use App\Models\SalesVisit;
 use App\Models\User;
@@ -102,18 +103,46 @@ class PruneRetentionCommand extends Command
 
         LeaveRequest::query()
             ->where('created_at', '<', $cutoff)
-            ->whereNotNull('attachment_path')
+            ->where(fn ($query) => $query->whereNotNull('attachment_path')->orWhereNotNull('attachment_paths'))
             ->chunkById(200, function ($leaves) use ($disk): void {
                 foreach ($leaves as $leave) {
-                    $path = $leave->attachment_path;
-                    if ($path === null) {
-                        continue;
+                    $paths = is_array($leave->attachment_paths) && $leave->attachment_paths !== []
+                        ? $leave->attachment_paths
+                        : ($leave->attachment_path !== null ? [$leave->attachment_path] : []);
+                    $allDeleted = true;
+
+                    foreach ($paths as $path) {
+                        if (! ($disk->delete($path) || ! $disk->exists($path))) {
+                            $allDeleted = false;
+                            $this->warn("Gagal menghapus lampiran pengajuan #{$leave->id}: {$path}");
+                        }
                     }
 
-                    if ($disk->delete($path) || ! $disk->exists($path)) {
-                        $leave->update(['attachment_path' => null]);
-                    } else {
-                        $this->warn("Gagal menghapus lampiran pengajuan #{$leave->id}: {$path}");
+                    if ($allDeleted) {
+                        $leave->update(['attachment_path' => null, 'attachment_paths' => null]);
+                    }
+                }
+            });
+
+        AttendanceRequest::query()
+            ->where('created_at', '<', $cutoff)
+            ->where(fn ($query) => $query->whereNotNull('attachment_path')->orWhereNotNull('attachment_paths'))
+            ->chunkById(200, function ($requests) use ($disk): void {
+                foreach ($requests as $request) {
+                    $paths = is_array($request->attachment_paths) && $request->attachment_paths !== []
+                        ? $request->attachment_paths
+                        : ($request->attachment_path !== null ? [$request->attachment_path] : []);
+                    $allDeleted = true;
+
+                    foreach ($paths as $path) {
+                        if (! ($disk->delete($path) || ! $disk->exists($path))) {
+                            $allDeleted = false;
+                            $this->warn("Gagal menghapus lampiran pengajuan absensi #{$request->id}: {$path}");
+                        }
+                    }
+
+                    if ($allDeleted) {
+                        $request->update(['attachment_path' => null, 'attachment_paths' => null]);
                     }
                 }
             });

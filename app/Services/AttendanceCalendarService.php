@@ -154,6 +154,7 @@ class AttendanceCalendarService
         $suggested = null;
 
         if ($date->betweenIncluded($today->subDays(7), $today)
+            && ! $date->lt($user->join_date->copy()->startOfDay())
             && ! $leaveApproved
             && $pendingRequest === null) {
             if ($log === null) {

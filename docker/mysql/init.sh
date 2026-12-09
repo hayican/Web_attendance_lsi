@@ -49,6 +49,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON \`${app_db}\`.\`holidays\` TO '${app_use
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`${app_db}\`.\`activity_categories\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`${app_db}\`.\`export_mappings\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`${app_db}\`.\`notifications\` TO '${app_user}'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON \`${app_db}\`.\`divisions\` TO '${app_user}'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON \`${app_db}\`.\`attendance_requests\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT ON \`${app_db}\`.\`audit_logs\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE ON \`${app_db}\`.\`audit_chain_state\` TO '${app_user}'@'%';
 GRANT SELECT ON \`${app_db}\`.\`migrations\` TO '${app_user}'@'%';
@@ -74,6 +76,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON \`${test_db}\`.\`holidays\` TO '${app_us
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`${test_db}\`.\`activity_categories\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`${test_db}\`.\`export_mappings\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON \`${test_db}\`.\`notifications\` TO '${app_user}'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON \`${test_db}\`.\`divisions\` TO '${app_user}'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON \`${test_db}\`.\`attendance_requests\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT ON \`${test_db}\`.\`audit_logs\` TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE ON \`${test_db}\`.\`audit_chain_state\` TO '${app_user}'@'%';
 GRANT SELECT ON \`${test_db}\`.\`migrations\` TO '${app_user}'@'%';

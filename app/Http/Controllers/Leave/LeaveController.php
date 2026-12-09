@@ -167,6 +167,12 @@ class LeaveController extends Controller
         $startDate = CarbonImmutable::parse((string) $validated['start_date'], $timezone)->startOfDay();
         $endDate = CarbonImmutable::parse((string) $validated['end_date'], $timezone)->startOfDay();
 
+        if ($startDate->lt($user->join_date->copy()->startOfDay())) {
+            throw ValidationException::withMessages([
+                'start_date' => ['Tanggal mulai tidak boleh sebelum tanggal masuk kerja.'],
+            ]);
+        }
+
         if (in_array($type, [LeaveType::IZIN, LeaveType::SAKIT], true) && $startDate->lessThan($todayLocal->subDays(90))) {
             throw ValidationException::withMessages([
                 'start_date' => ['Tanggal mulai pengajuan terlalu jauh di masa lalu (maksimal 90 hari ke belakang).'],
@@ -425,17 +431,7 @@ class LeaveController extends Controller
 
         $attachmentPaths = [];
         foreach ($files as $file) {
-            $path = $file->storeAs(
-                'leave-attachments/'.$user->id,
-                uniqid('leave_', true).'.'.$file->getClientOriginalExtension(),
-                'local',
-            );
-
-            if ($path === false) {
-                throw ValidationException::withMessages(['attachments' => ['Gagal menyimpan lampiran.']]);
-            }
-
-            $attachmentPaths[] = $path;
+            $attachmentPaths[] = $this->imageEvidence->storePrivateAttachment($file, 'leave-attachments', $user->id);
         }
 
         $attachmentPath = $attachmentPaths[0] ?? null;
