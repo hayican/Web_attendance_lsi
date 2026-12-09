@@ -18,7 +18,10 @@ class EvidenceController extends Controller
         $user = $request->user();
         $path = (string) $request->query('path', '');
 
-        if ($path === '' || str_contains($path, '..') || ! str_starts_with($path, 'evidence/')) {
+        $isEvidence = str_starts_with($path, 'evidence/');
+        $isAttendanceRequest = str_starts_with($path, 'attendance-requests/');
+
+        if ($path === '' || str_contains($path, '..') || (! $isEvidence && ! $isAttendanceRequest)) {
             abort(404);
         }
 

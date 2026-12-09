@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\MasterData\ShiftController;
 use App\Http\Controllers\Admin\MasterData\ShiftPatternController;
 use App\Http\Controllers\Admin\MasterData\UserAdminController;
 use App\Http\Controllers\Admin\MasterDataController;
+use App\Http\Controllers\Attendance\AttendanceRequestController;
 use App\Http\Controllers\Attendance\HistoryController;
 use App\Http\Controllers\Attendance\OfficeAttendanceController;
 use App\Http\Controllers\Attendance\SalesVisitController;
@@ -70,6 +71,9 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
     Route::get('attendance/history', [HistoryController::class, 'index'])->name('attendance.history');
 
+    Route::post('attendance-requests', [AttendanceRequestController::class, 'store'])->name('attendance-requests.store');
+    Route::post('attendance-requests/{attendanceRequest}/cancel', [AttendanceRequestController::class, 'cancel'])->name('attendance-requests.cancel');
+
     Route::get('leave', [LeaveController::class, 'index'])->name('leave.index');
     Route::post('leave', [LeaveController::class, 'store'])->name('leave.store');
     Route::post('leave/{leaveRequest}/cancel', [LeaveController::class, 'cancelOwn'])->name('leave.cancel');
@@ -93,6 +97,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:10,1')->name('exports.sales-visits');
         Route::get('exports/audit', [ExportController::class, 'auditInternal'])->middleware('throttle:10,1')->name('exports.audit');
 
+        Route::post('attendance-requests/{attendanceRequest}/approve', [AttendanceRequestController::class, 'approve'])->name('attendance-requests.approve');
+        Route::post('attendance-requests/{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('attendance-requests.reject');
         Route::get('leaves', [LeaveApprovalController::class, 'index'])->name('leaves.index');
         Route::post('leaves/{leaveRequest}/approve', [LeaveApprovalController::class, 'approve'])->name('leaves.approve');
         Route::post('leaves/{leaveRequest}/reject', [LeaveApprovalController::class, 'reject'])->name('leaves.reject');

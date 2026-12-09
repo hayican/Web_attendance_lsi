@@ -9,6 +9,7 @@ use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\SalesVisit;
 use App\Models\User;
+use App\Services\AttendanceCalendarService;
 use App\Services\ImageEvidenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -17,7 +18,10 @@ use Inertia\Response;
 
 class HistoryController extends Controller
 {
-    public function __construct(private readonly ImageEvidenceService $imageEvidence) {}
+    public function __construct(
+        private readonly ImageEvidenceService $imageEvidence,
+        private readonly AttendanceCalendarService $attendanceCalendar,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -147,6 +151,10 @@ class HistoryController extends Controller
             'items' => $items,
             'attendanceLogs' => $items,
             'salesVisits' => $salesVisits,
+            'calendarDays' => $this->attendanceCalendar->forMonth(
+                $user,
+                CarbonImmutable::parse("{$month}-01", $timezone),
+            ),
         ]);
     }
 }
