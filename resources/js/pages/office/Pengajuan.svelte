@@ -1,5 +1,6 @@
 <script lang="ts">
     import { untrack } from 'svelte';
+    import { fade, fly } from 'svelte/transition';
     import { page, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
@@ -8,6 +9,7 @@
     import FileText from '@lucide/svelte/icons/file-text';
     import Paperclip from '@lucide/svelte/icons/paperclip';
     import Plus from '@lucide/svelte/icons/plus';
+    import Upload from '@lucide/svelte/icons/upload';
     import AppHead from '@/components/AppHead.svelte';
     import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
@@ -375,9 +377,10 @@
         }
     }
 
-    function handleFileChange(event: Event) {
-        const input = event.currentTarget as HTMLInputElement;
-        const file = input.files?.[0] ?? null;
+    let leaveDragging = $state(false);
+    let attDragging = $state(false);
+
+    function applyLeaveFile(file: File | null, input?: HTMLInputElement | null) {
         attachmentError = null;
 
         if (file === null) {
@@ -388,7 +391,7 @@
         if (file.size > 2 * 1024 * 1024) {
             attachment = null;
             attachmentError = 'Ukuran lampiran maksimal 2 MB.';
-            input.value = '';
+            if (input) input.value = '';
             return;
         }
 
@@ -399,11 +402,22 @@
         ) {
             attachment = null;
             attachmentError = 'Lampiran wajib berupa JPG, PNG, atau PDF.';
-            input.value = '';
+            if (input) input.value = '';
             return;
         }
 
         attachment = file;
+    }
+
+    function handleFileChange(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        applyLeaveFile(input.files?.[0] ?? null, input);
+    }
+
+    function handleLeaveDrop(event: DragEvent) {
+        event.preventDefault();
+        leaveDragging = false;
+        applyLeaveFile(event.dataTransfer?.files?.[0] ?? null, fileInput);
     }
 
     async function submitLeave() {
@@ -752,9 +766,7 @@
         }
     }
 
-    function handleAttFileChange(event: Event) {
-        const input = event.currentTarget as HTMLInputElement;
-        const file = input.files?.[0] ?? null;
+    function applyAttFile(file: File | null, input?: HTMLInputElement | null) {
         attAttachmentError = null;
 
         if (file === null) {
@@ -765,7 +777,7 @@
         if (file.size > 2 * 1024 * 1024) {
             attAttachment = null;
             attAttachmentError = 'Ukuran lampiran maksimal 2 MB.';
-            input.value = '';
+            if (input) input.value = '';
             return;
         }
 
@@ -776,11 +788,22 @@
         ) {
             attAttachment = null;
             attAttachmentError = 'Lampiran wajib berupa JPG, PNG, atau PDF.';
-            input.value = '';
+            if (input) input.value = '';
             return;
         }
 
         attAttachment = file;
+    }
+
+    function handleAttFileChange(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        applyAttFile(input.files?.[0] ?? null, input);
+    }
+
+    function handleAttDrop(event: DragEvent) {
+        event.preventDefault();
+        attDragging = false;
+        applyAttFile(event.dataTransfer?.files?.[0] ?? null, attFileInput);
     }
 
     function miniCalToneClass(
@@ -1598,33 +1621,67 @@
                         Lampiran (opsional)
                     {/if}
                 </p>
-                <input
-                    bind:this={fileInput}
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.pdf"
-                    onchange={handleFileChange}
-                    class="mt-2 block w-full text-xs text-foreground file:mr-2.5 file:rounded-[10px] file:border file:border-border file:bg-card file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-foreground"
-                />
-                <p
-                    class="mt-1.5 text-[11px] {type === 'SAKIT'
-                        ? hasAttachment
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-red-700 dark:text-red-400'
-                        : 'text-muted-foreground'}"
+                <label
+                    ondragenter={(e) => {
+                        e.preventDefault();
+                        leaveDragging = true;
+                    }}
+                    ondragover={(e) => {
+                        e.preventDefault();
+                        leaveDragging = true;
+                    }}
+                    ondragleave={() => (leaveDragging = false)}
+                    ondrop={handleLeaveDrop}
+                    class="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-4 text-center transition-all duration-200 active:scale-[0.99] {leaveDragging
+                        ? 'scale-[1.01] border-primary bg-primary/5 ring-2 ring-primary/20'
+                        : 'border-border bg-card/70 hover:border-primary/50 hover:bg-card'}"
                 >
-                    Format JPG/PNG/PDF, maksimal 2 MB.
-                </p>
+                    <input
+                        bind:this={fileInput}
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf"
+                        onchange={handleFileChange}
+                        class="sr-only"
+                    />
+                    <span
+                        class="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground transition-transform duration-200 {leaveDragging
+                            ? '-translate-y-1 scale-110 bg-primary/15 text-primary'
+                            : ''}"
+                    >
+                        <Upload class="size-4" strokeWidth={1.75} />
+                    </span>
+                    <span class="text-xs font-medium text-foreground">
+                        {leaveDragging
+                            ? 'Lepaskan file di sini...'
+                            : attachment
+                              ? 'Ganti file lampiran'
+                              : 'Pilih dari galeri atau tarik file ke sini'}
+                    </span>
+                    <span
+                        class="text-[11px] {type === 'SAKIT'
+                            ? hasAttachment
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-700 dark:text-red-400'
+                            : 'text-muted-foreground'}"
+                    >
+                        Format JPG/PNG/PDF, maksimal 2 MB.
+                    </span>
+                </label>
                 {#if attachment}
-                    <div class="mt-2 flex items-center justify-between gap-2">
-                        <p class="text-xs font-medium text-foreground">
+                    <div
+                        in:fly={{ y: 6, duration: 200 }}
+                        out:fade={{ duration: 150 }}
+                        class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-card px-3 py-2 dark:border-emerald-800/50"
+                    >
+                        <p class="truncate text-xs font-medium text-foreground">
                             {attachment.name},
-                            <span class="tabular-nums">
+                            <span class="tabular-nums text-muted-foreground">
                                 {Math.round(attachment.size / 1024)} KB
                             </span>
                         </p>
                         <button
                             type="button"
-                            class="cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
+                            class="shrink-0 cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
                             onclick={clearAttachment}
                         >
                             Hapus
@@ -1824,31 +1881,65 @@
                     Lampiran bukti dari galeri (wajib)
                 {/if}
             </p>
-            <input
-                bind:this={attFileInput}
-                type="file"
-                accept="image/jpeg,image/png,application/pdf"
-                onchange={handleAttFileChange}
-                class="mt-2 block w-full text-xs text-foreground file:mr-2.5 file:rounded-[10px] file:border file:border-border file:bg-card file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-foreground"
-            />
-            <p
-                class="mt-1.5 text-[11px] {attAttachment !== null
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-red-700 dark:text-red-400'}"
+            <label
+                ondragenter={(e) => {
+                    e.preventDefault();
+                    attDragging = true;
+                }}
+                ondragover={(e) => {
+                    e.preventDefault();
+                    attDragging = true;
+                }}
+                ondragleave={() => (attDragging = false)}
+                ondrop={handleAttDrop}
+                class="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-4 text-center transition-all duration-200 active:scale-[0.99] {attDragging
+                    ? 'scale-[1.01] border-primary bg-primary/5 ring-2 ring-primary/20'
+                    : 'border-border bg-card/70 hover:border-primary/50 hover:bg-card'}"
             >
-                Format JPG/PNG/PDF, maksimal 2 MB.
-            </p>
+                <input
+                    bind:this={attFileInput}
+                    type="file"
+                    accept="image/jpeg,image/png,application/pdf"
+                    onchange={handleAttFileChange}
+                    class="sr-only"
+                />
+                <span
+                    class="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground transition-transform duration-200 {attDragging
+                        ? '-translate-y-1 scale-110 bg-primary/15 text-primary'
+                        : ''}"
+                >
+                    <Upload class="size-4" strokeWidth={1.75} />
+                </span>
+                <span class="text-xs font-medium text-foreground">
+                    {attDragging
+                        ? 'Lepaskan file di sini...'
+                        : attAttachment
+                          ? 'Ganti file lampiran'
+                          : 'Pilih dari galeri atau tarik file ke sini'}
+                </span>
+                <span
+                    class="text-[11px] {attAttachment !== null
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-red-700 dark:text-red-400'}"
+                >
+                    Format JPG/PNG/PDF, maksimal 2 MB.
+                </span>
+            </label>
             {#if attAttachment}
-                <div class="mt-2 flex items-center justify-between gap-2">
-                    <p class="text-xs font-medium text-foreground">
+                <div
+                    in:fly={{ y: 6, duration: 200 }}
+                    out:fade={{ duration: 150 }}
+                    class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-card px-3 py-2 dark:border-emerald-800/50"
+                >
+                    <p class="truncate text-xs font-medium text-foreground">
                         {attAttachment.name},
-                        <span class="tabular-nums">
+                        <span class="tabular-nums text-muted-foreground">
                             {Math.round(attAttachment.size / 1024)} KB
                         </span>
                     </p>
                     <button
                         type="button"
-                        class="cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
+                        class="shrink-0 cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
                         onclick={clearAttAttachment}
                     >
                         Hapus
