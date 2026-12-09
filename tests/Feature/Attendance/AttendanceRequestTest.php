@@ -414,3 +414,50 @@ test('attendance request approve on manual day-off clears shift snapshot and mar
 
     CarbonImmutable::setTestNow();
 });
+
+test('attendance request allows work date equal to join date in Asia/Jakarta and calendar exposes CLOCK_IN', function () {
+    [$employee] = attendanceRequestSetup();
+    $employee->update(['join_date' => '2026-12-07']);
+
+    $history = $this->actingAs($employee)->get('/attendance/history?month=2026-12')->assertOk();
+    $day = collect($history->original->getData()['page']['props']['calendarDays'])->firstWhere('date', '2026-12-07');
+
+    expect($day['can_request_attendance'])->toBeTrue()
+        ->and($day['allowed_request_types'])->toBe(['CLOCK_IN']);
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'work_date' => '2026-12-07',
+    ]))->assertCreated();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('calendar marks PARTIALLY_CANCELLED leave day as leave tone and blocks CLOCK_IN', function () {
+    [$employee] = attendanceRequestSetup();
+
+    $leave = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => 'CUTI',
+        'start_date' => '2026-12-06',
+        'end_date' => '2026-12-07',
+        'total_days' => 1,
+        'reason' => 'Cuti sebagian dibatalkan',
+        'status' => 'PARTIALLY_CANCELLED',
+    ]);
+    LeaveRequestDay::query()->create([
+        'leave_request_id' => $leave->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-12-07',
+        'day_value' => 1,
+        'status' => 'APPROVED',
+    ]);
+
+    $history = $this->actingAs($employee)->get('/attendance/history?month=2026-12')->assertOk();
+    $day = collect($history->original->getData()['page']['props']['calendarDays'])->firstWhere('date', '2026-12-07');
+
+    expect($day['tone'])->toBe('leave')
+        ->and($day['label'])->toBe('Cuti')
+        ->and($day['can_request_attendance'])->toBeFalse();
+
+    CarbonImmutable::setTestNow();
+});

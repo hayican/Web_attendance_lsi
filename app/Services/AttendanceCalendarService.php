@@ -136,8 +136,7 @@ class AttendanceCalendarService
         $log = $logs?->firstWhere('is_active_attempt', 1) ?? $logs?->first();
         $hasHoliday = $holidays->isNotEmpty();
         $isEffective = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $hasHoliday, $schedule);
-        $leaveApproved = $leaveDay?->leaveRequest !== null
-            && $leaveDay->leaveRequest->status->value === 'APPROVED';
+        $leaveApproved = $leaveDay !== null && $leaveDay->leaveRequest !== null;
 
         [$tone, $label] = $this->tone(
             $user,
@@ -154,7 +153,7 @@ class AttendanceCalendarService
         $suggested = null;
 
         if ($date->betweenIncluded($today->subDays(7), $today)
-            && ! $date->lt($user->join_date->copy()->startOfDay())
+            && ! ($dateStr < $user->join_date->toDateString())
             && ! $leaveApproved
             && $pendingRequest === null) {
             if ($log === null) {
@@ -204,7 +203,7 @@ class AttendanceCalendarService
         ?AttendanceLog $log,
         ?AttendanceRequest $pendingRequest,
     ): array {
-        if ($date->gt($today) || $date->lt($user->join_date->copy()->startOfDay())) {
+        if ($date->gt($today) || $date->toDateString() < $user->join_date->toDateString()) {
             return ['neutral', 'Akan Datang'];
         }
 

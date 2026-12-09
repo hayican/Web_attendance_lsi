@@ -167,7 +167,7 @@ class LeaveController extends Controller
         $startDate = CarbonImmutable::parse((string) $validated['start_date'], $timezone)->startOfDay();
         $endDate = CarbonImmutable::parse((string) $validated['end_date'], $timezone)->startOfDay();
 
-        if ($startDate->lt($user->join_date->copy()->startOfDay())) {
+        if ($startDate->toDateString() < $user->join_date->toDateString()) {
             throw ValidationException::withMessages([
                 'start_date' => ['Tanggal mulai tidak boleh sebelum tanggal masuk kerja.'],
             ]);

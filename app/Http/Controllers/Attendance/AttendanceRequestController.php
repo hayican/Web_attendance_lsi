@@ -80,7 +80,9 @@ class AttendanceRequestController extends Controller
             ]);
         }
 
-        if ($workDate->lt($user->join_date->copy()->startOfDay())) {
+        $dateStr = $workDate->toDateString();
+
+        if ($dateStr < $user->join_date->toDateString()) {
             throw ValidationException::withMessages([
                 'work_date' => ['Tanggal pengajuan tidak boleh sebelum tanggal masuk kerja.'],
             ]);
@@ -89,7 +91,6 @@ class AttendanceRequestController extends Controller
         $type = (string) $validated['request_type'];
         $this->assertTimes($type, $validated);
 
-        $dateStr = $workDate->toDateString();
         $this->assertNoConflicts($user, $dateStr, $type);
 
         $activeLog = $this->activeLog($user->id, $dateStr);

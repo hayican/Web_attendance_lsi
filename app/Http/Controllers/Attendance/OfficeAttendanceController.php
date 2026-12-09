@@ -227,6 +227,8 @@ class OfficeAttendanceController extends Controller
                     'visit_status' => $activeVisit->visit_status->value,
                     'verification_status' => $activeVisit->verification_status->value,
                     'visit_in_notes' => $activeVisit->visit_in_notes,
+                    'visit_in_distance_m' => $activeVisit->visit_in_distance_m !== null ? (float) $activeVisit->visit_in_distance_m : null,
+                    'outlet_radius_m' => (int) ($activeVisit->outlet_radius_m ?? $activeVisit->outletLocation->radius_m),
                     'outlet_location' => [
                         'id' => $activeVisit->outletLocation->id,
                         'name' => $activeVisit->outletLocation->name,
