@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin\MasterData;
 
 use App\Enums\AuditAction;
 use App\Http\Controllers\Controller;
+use App\Models\Location;
 use App\Models\ShiftPattern;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -133,6 +134,12 @@ class ShiftPatternController extends Controller
             if ($hasUsers) {
                 throw ValidationException::withMessages([
                     'pattern' => ['Pola jadwal masih dipakai oleh karyawan aktif. Alihkan terlebih dahulu sebelum menonaktifkan.'],
+                ]);
+            }
+
+            if (Location::query()->where('default_shift_pattern_id', $locked->id)->where('status', 'ACTIVE')->exists()) {
+                throw ValidationException::withMessages([
+                    'pattern' => ['Pola jadwal masih menjadi default kantor aktif.'],
                 ]);
             }
 

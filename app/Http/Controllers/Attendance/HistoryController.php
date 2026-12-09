@@ -119,10 +119,11 @@ class HistoryController extends Controller
                 $categoryIds = is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
                     ? array_map('intval', $visit->activity_category_ids)
                     : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []);
-                $categoryLabel = implode(', ', array_values(array_filter(array_map(
+                $categoryList = array_values(array_filter(array_map(
                     fn (int $id): ?string => $visitCategoryNames[$id] ?? null,
                     $categoryIds,
-                ))));
+                )));
+                $categoryLabel = implode(', ', $categoryList);
 
                 return [
                     'id' => $visit->id,
@@ -130,6 +131,7 @@ class HistoryController extends Controller
                     'outlet_name' => $visit->outletLocation->name,
                     'outlet_code' => $visit->outletLocation->code,
                     'activity_category' => $categoryLabel !== '' ? $categoryLabel : '-',
+                    'activity_categories' => $categoryList,
                     'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
                     'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
                     'visit_status' => $visit->visit_status->value,

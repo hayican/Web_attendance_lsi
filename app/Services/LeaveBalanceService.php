@@ -160,7 +160,8 @@ class LeaveBalanceService
         $dates = [];
         foreach ($holidays as $holiday) {
             $hDate = CarbonImmutable::parse($holiday->holiday_date->toDateString());
-            if ($hDate->greaterThanOrEqualTo($oneYearDate)) {
+            if ($hDate->greaterThanOrEqualTo($oneYearDate)
+                && $this->isBaseWorkDay($user, $hDate->toDateString())) {
                 $count += 1.0;
                 $dates[] = $holiday->holiday_date->toDateString();
             }
@@ -276,10 +277,30 @@ class LeaveBalanceService
     /**
      * Read-only variant for validation paths. Never materialises a schedule row.
      */
+    public function isBaseWorkDay(User $user, string $date): bool
+    {
+        $dayIso = CarbonImmutable::parse($date)->dayOfWeekIso;
+        $workDays = $user->officeLocation->work_days ?? [1, 2, 3, 4, 5];
+
+        return in_array($dayIso, $workDays, true);
+    }
+
     public function isEffectiveWorkDayReadOnly(User $user, string $date): bool
     {
         $isHoliday = $this->scheduleResolver->isHoliday($date, $user->office_location_id);
         $schedule = $this->scheduleResolver->findSchedule($user, $date);
+        $timezone = $user->officeLocation->timezone ?? 'Asia/Jakarta';
+        $today = CarbonImmutable::now('UTC')->setTimezone($timezone)->startOfDay();
+
+        if ($schedule === null
+            && $user->defaultShiftPattern !== null
+            && CarbonImmutable::parse($date)->gt($today->addDays(90))) {
+            $shiftId = $user->defaultShiftPattern->shiftIdForIsoDay(
+                CarbonImmutable::parse($date)->dayOfWeekIso
+            );
+
+            return ! $isHoliday && $shiftId !== null;
+        }
 
         return $this->isEffectiveWorkDayFrom($user, $date, $isHoliday, $schedule);
     }

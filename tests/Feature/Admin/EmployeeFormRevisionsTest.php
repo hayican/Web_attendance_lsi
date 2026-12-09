@@ -150,3 +150,23 @@ test('division crud guards active users, audits, and filters employee directory'
     expect(AuditLog::query()->where('entity', 'divisions')->where('action', AuditAction::CREATE)->exists())->toBeTrue()
         ->and(Division::query()->find($divisionId)->is_active)->toBeFalse();
 });
+
+test('division patch guards active users and rename syncs organization', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $division = Division::query()->create(['name' => 'Divisi Lama', 'is_active' => true]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'division_id' => $division->id,
+        'organization' => 'Divisi Lama',
+    ]);
+
+    $this->actingAs($hr)->patchJson("/admin/divisions/{$division->id}", ['is_active' => false])
+        ->assertUnprocessable();
+
+    $this->actingAs($hr)->patchJson("/admin/divisions/{$division->id}", ['name' => 'Divisi Baru'])
+        ->assertOk();
+
+    expect($employee->fresh()->organization)->toBe('Divisi Baru');
+});

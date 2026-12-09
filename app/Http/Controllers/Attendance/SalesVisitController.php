@@ -71,11 +71,12 @@ class SalesVisitController extends Controller
                     });
             })
             ->when($queryText !== '', function ($query) use ($queryText): void {
-                $like = '%'.addcslashes($queryText, '%_\\').'%';
+                $escapedQuery = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $queryText);
+                $like = '%'.$escapedQuery.'%';
                 $query->where(function ($sub) use ($like): void {
-                    $sub->where('name', 'like', $like)
-                        ->orWhere('code', 'like', $like)
-                        ->orWhere('address', 'like', $like);
+                    $sub->whereRaw("name LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("code LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("address LIKE ? ESCAPE '!'", [$like]);
                 });
             })
             ->when($lat === null || $lng === null, fn ($query) => $query->limit(30))
@@ -290,6 +291,7 @@ class SalesVisitController extends Controller
         $notes = trim((string) ($validated['notes'] ?? ''));
 
         $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+
         $this->tokenGuard->validateCameraToken((string) $validated['camera_token'], $user->id);
 
         $deviceId = $this->helper->resolveDeviceId($request);
@@ -517,7 +519,7 @@ class SalesVisitController extends Controller
 
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'activity_category_ids' => ['nullable', 'array'],
+            'activity_category_ids' => ['nullable', 'array', 'max:20'],
             'activity_category_ids.*' => ['integer', 'distinct', Rule::exists('activity_categories', 'id')->where('is_active', true)],
             'activity_category_id' => ['nullable', 'integer', Rule::exists('activity_categories', 'id')->where('is_active', true)],
             'visit_notes' => ['nullable', 'string', 'max:1000'],
@@ -615,6 +617,15 @@ class SalesVisitController extends Controller
         }
 
         $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+        if ($categoryIds !== []) {
+            $activeCount = ActivityCategory::query()->whereIn('id', $categoryIds)->where('is_active', true)->count();
+
+            if ($activeCount !== count($categoryIds)) {
+                throw ValidationException::withMessages([
+                    'activity_category_ids' => ['Kategori aktivitas tidak valid atau sudah nonaktif.'],
+                ]);
+            }
+        }
 
         $deviceId = $this->helper->resolveDeviceId($request);
         $durationMinutes = $visit->visit_in_at !== null

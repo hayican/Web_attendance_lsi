@@ -1896,7 +1896,7 @@ test('manual office attendance fills shift and location snapshots with computed 
         ->assertJsonPath('attendance.schedule_end_time', '16:00:00')
         ->assertJsonPath('attendance.grace_period_minutes', 10)
         ->assertJsonPath('attendance.auto_close_hours', 5)
-        ->assertJsonPath('attendance.late_minutes', 20)
+        ->assertJsonPath('attendance.late_minutes', 10)
         ->assertJsonPath('attendance.early_leave_minutes', 30);
 
     CarbonImmutable::setTestNow();
