@@ -1,0 +1,263 @@
+<?php
+
+use App\Enums\AttendanceSource;
+use App\Enums\LocationType;
+use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
+use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
+use App\Models\LeaveRequest;
+use App\Models\LeaveRequestDay;
+use App\Models\Location;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+
+function attendanceRequestSetup(): array
+{
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-08 10:00:00', 'Asia/Jakarta'));
+    Storage::fake('local');
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $employee = User::factory()->create(['role' => UserRole::EMPLOYEE, 'office_location_id' => $office->id]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    return [$employee, $hr, $office];
+}
+
+function attendanceRequestPayload(array $overrides = []): array
+{
+    return array_merge([
+        'work_date' => '2026-12-07',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa melakukan absen masuk',
+        'attachment' => UploadedFile::fake()->image('bukti.jpg', 300, 300),
+    ], $overrides);
+}
+
+test('employee can submit attendance request with private attachment', function () {
+    [$employee] = attendanceRequestSetup();
+
+    $res = $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload())->assertCreated();
+
+    $request = AttendanceRequest::query()->findOrFail($res->json('attendance_request.id'));
+    expect($request->status)->toBe('PENDING')
+        ->and($request->attachment_path)->toStartWith('attendance-requests/'.$employee->id)
+        ->and($res->json('attachment_url'))->toContain('signature=');
+    Storage::disk('local')->assertExists($request->attachment_path);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request validation rejects out of range, time order, leave, and active clock-in', function () {
+    [$employee, , $office] = attendanceRequestSetup();
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'work_date' => '2026-12-09',
+    ]))->assertStatus(302)->assertSessionHasErrors('work_date');
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'request_type' => 'BOTH',
+        'clock_out_time' => '07:00',
+    ]))->assertStatus(302)->assertSessionHasErrors('clock_out_time');
+
+    LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => 'CUTI',
+        'start_date' => '2026-12-07',
+        'end_date' => '2026-12-07',
+        'total_days' => 1,
+        'reason' => 'Cuti',
+        'status' => 'APPROVED',
+    ]);
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload())
+        ->assertStatus(302)->assertSessionHasErrors('work_date');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('clock-in request rejects when active attendance exists', function () {
+    [$employee, , $office] = attendanceRequestSetup();
+    AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-12-07',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-12-07 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload())
+        ->assertStatus(302)->assertSessionHasErrors('request_type');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('hr approval creates attendance log and cancels pending leave day', function () {
+    [$employee, $hr, $office] = attendanceRequestSetup();
+    $request = AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-12-07',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa absen masuk pagi',
+        'attachment_path' => 'attendance-requests/'.$employee->id.'/bukti.jpg',
+        'status' => 'PENDING',
+    ]);
+    $leave = LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => 'IZIN',
+        'start_date' => '2026-12-07',
+        'end_date' => '2026-12-07',
+        'total_days' => 1,
+        'reason' => 'Keperluan',
+        'status' => 'PENDING',
+    ]);
+    $leaveDay = LeaveRequestDay::query()->create([
+        'leave_request_id' => $leave->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-12-07',
+        'day_value' => 1,
+        'status' => 'PENDING',
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/attendance-requests/{$request->id}/approve")->assertOk();
+
+    $log = AttendanceLog::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-12-07')->firstOrFail();
+    expect($log->source)->toBe(AttendanceSource::MANUAL_HR)
+        ->and($log->clock_in_status)->toBe(VerificationStatus::APPROVED)
+        ->and($request->fresh()->status)->toBe('APPROVED')
+        ->and($leaveDay->fresh()->status->value)->toBe('CANCELLED');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('hr cannot approve own request and rejection requires reason', function () {
+    [$employee, $hr] = attendanceRequestSetup();
+    $hrRequest = AttendanceRequest::query()->create([
+        'user_id' => $hr->id,
+        'work_date' => '2026-12-07',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa absen masuk pagi',
+        'attachment_path' => 'attendance-requests/'.$hr->id.'/bukti.jpg',
+        'status' => 'PENDING',
+    ]);
+    $employeeRequest = AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-12-07',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa absen masuk pagi',
+        'attachment_path' => 'attendance-requests/'.$employee->id.'/bukti.jpg',
+        'status' => 'PENDING',
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/attendance-requests/{$hrRequest->id}/approve")->assertForbidden();
+    $this->actingAs($hr)->postJson("/admin/attendance-requests/{$employeeRequest->id}/reject", [
+        'reject_reason' => 'no',
+    ])->assertUnprocessable()->assertJsonValidationErrors('reject_reason');
+    $this->actingAs($hr)->postJson("/admin/attendance-requests/{$employeeRequest->id}/reject", [
+        'reject_reason' => 'Bukti tidak jelas',
+    ])->assertOk();
+
+    expect($employeeRequest->fresh()->status)->toBe('REJECTED');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('owner can cancel pending request only', function () {
+    [$employee] = attendanceRequestSetup();
+    $request = AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-12-07',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa absen masuk pagi',
+        'attachment_path' => 'attendance-requests/'.$employee->id.'/bukti.jpg',
+        'status' => 'PENDING',
+    ]);
+
+    $this->actingAs($employee)->postJson("/attendance-requests/{$request->id}/cancel")->assertOk();
+    expect($request->fresh()->status)->toBe('CANCELLED');
+    $this->actingAs($employee)->postJson("/attendance-requests/{$request->id}/cancel")->assertUnprocessable();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('calendar and request props are exposed on history and leave pages', function () {
+    [$employee, $hr, $office] = attendanceRequestSetup();
+    AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-12-07',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-12-07 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::AUTO_APPROVED,
+        'clock_out_at' => CarbonImmutable::parse('2026-12-07 17:00:00', 'Asia/Jakarta')->utc(),
+        'clock_out_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+    AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-12-08',
+        'request_type' => 'CLOCK_IN',
+        'clock_in_time' => '08:00',
+        'reason' => 'Lupa absen masuk pagi',
+        'attachment_path' => 'attendance-requests/'.$employee->id.'/bukti.jpg',
+        'status' => 'PENDING',
+    ]);
+
+    $history = $this->actingAs($employee)->get('/attendance/history?month=2026-12')->assertOk();
+    $days = collect($history->original->getData()['page']['props']['calendarDays']);
+    expect($days->firstWhere('date', '2026-12-07')['tone'])->toBe('green')
+        ->and($days->firstWhere('date', '2026-12-08')['tone'])->toBe('yellow')
+        ->and($days->firstWhere('date', '2026-12-08')['pending_request_id'])->not->toBeNull();
+
+    $leave = $this->actingAs($employee)->get('/leave')->assertOk();
+    expect($leave->original->getData()['page']['props'])->toHaveKeys(['attendanceCalendarDays', 'attendanceRequests']);
+
+    $hrLeaves = $this->actingAs($hr)->get('/admin/leaves')->assertOk();
+    expect($hrLeaves->original->getData()['page']['props']['attendanceRequests'])->toHaveCount(1);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('hr approval of clock-out completes log and clears missed flag', function () {
+    [$employee, $hr, $office] = attendanceRequestSetup();
+    $log = AttendanceLog::query()->create([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-12-07',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-12-07 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::APPROVED,
+        'clock_out_anomaly_flags' => ['MISSED_CLOCK_OUT'],
+    ]);
+    $request = AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-12-07',
+        'request_type' => 'CLOCK_OUT',
+        'clock_out_time' => '17:00',
+        'reason' => 'Lupa absen pulang kemarin',
+        'attachment_path' => 'attendance-requests/'.$employee->id.'/bukti.jpg',
+        'status' => 'PENDING',
+        'attendance_log_id' => $log->id,
+    ]);
+
+    $this->actingAs($hr)->postJson("/admin/attendance-requests/{$request->id}/approve")->assertOk();
+
+    $fresh = $log->fresh();
+    expect($fresh->clock_out_status)->toBe(VerificationStatus::APPROVED)
+        ->and($fresh->clock_out_at)->not->toBeNull()
+        ->and($fresh->clock_out_anomaly_flags ?? [])->not->toContain('MISSED_CLOCK_OUT');
+
+    CarbonImmutable::setTestNow();
+});

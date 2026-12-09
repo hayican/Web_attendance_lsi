@@ -1,0 +1,216 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\LeaveDayStatus;
+use App\Enums\VerificationStatus;
+use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
+use App\Models\Holiday;
+use App\Models\LeaveRequestDay;
+use App\Models\User;
+use App\Models\UserShiftSchedule;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+
+class AttendanceCalendarService
+{
+    public function __construct(private readonly LeaveBalanceService $balanceService) {}
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function forRange(User $user, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $user->loadMissing('officeLocation');
+        $timezone = $user->officeLocation->timezone ?? 'Asia/Jakarta';
+        $today = CarbonImmutable::now('UTC')->setTimezone($timezone)->startOfDay();
+        $start = $start->setTimezone($timezone)->startOfDay();
+        $end = $end->setTimezone($timezone)->startOfDay();
+        $startDate = $start->toDateString();
+        $endDate = $end->toDateString();
+
+        $logsByDate = AttendanceLog::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', '>=', $startDate)
+            ->whereDate('work_date', '<=', $endDate)
+            ->orderByDesc('is_active_attempt')
+            ->orderByDesc('attempt_no')
+            ->get()
+            ->groupBy(fn (AttendanceLog $log): string => $log->work_date->toDateString());
+
+        $leaveDays = LeaveRequestDay::query()
+            ->with('leaveRequest:id,type,status')
+            ->where('user_id', $user->id)
+            ->whereDate('leave_date', '>=', $startDate)
+            ->whereDate('leave_date', '<=', $endDate)
+            ->where('status', LeaveDayStatus::APPROVED)
+            ->get()
+            ->keyBy(fn (LeaveRequestDay $day): string => $day->leave_date->toDateString());
+
+        $holidays = Holiday::query()
+            ->whereDate('holiday_date', '>=', $startDate)
+            ->whereDate('holiday_date', '<=', $endDate)
+            ->where(fn ($query) => $query->whereNull('location_id')->orWhere('location_id', $user->office_location_id))
+            ->get()
+            ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
+
+        $schedules = UserShiftSchedule::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', '>=', $startDate)
+            ->whereDate('work_date', '<=', $endDate)
+            ->get()
+            ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->work_date->toDateString());
+
+        $pendingRequests = AttendanceRequest::query()
+            ->where('user_id', $user->id)
+            ->where('status', 'PENDING')
+            ->whereDate('work_date', '>=', $startDate)
+            ->whereDate('work_date', '<=', $endDate)
+            ->get()
+            ->keyBy(fn (AttendanceRequest $request): string => $request->work_date->toDateString());
+
+        $items = [];
+        $cursor = $start;
+
+        while ($cursor->lessThanOrEqualTo($end)) {
+            $date = $cursor->toDateString();
+            $items[] = $this->item(
+                $user,
+                $cursor,
+                $today,
+                $logsByDate->get($date),
+                $leaveDays->get($date),
+                $holidays->get($date, Collection::empty()),
+                $schedules->get($date),
+                $pendingRequests->get($date),
+            );
+            $cursor = $cursor->addDay();
+        }
+
+        return $items;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function forMonth(User $user, CarbonImmutable $month): array
+    {
+        $start = $month->startOfMonth();
+        $end = $month->endOfMonth();
+
+        return $this->forRange($user, $start, $end);
+    }
+
+    /**
+     * @param  Collection<int, AttendanceLog>|null  $logs
+     * @param  Collection<int, Holiday>  $holidays
+     * @return array<string, mixed>
+     */
+    private function item(
+        User $user,
+        CarbonImmutable $date,
+        CarbonImmutable $today,
+        ?Collection $logs,
+        ?LeaveRequestDay $leaveDay,
+        Collection $holidays,
+        ?UserShiftSchedule $schedule,
+        ?AttendanceRequest $pendingRequest,
+    ): array {
+        $dateStr = $date->toDateString();
+        $log = $logs?->firstWhere('is_active_attempt', 1) ?? $logs?->first();
+        $hasHoliday = $holidays->isNotEmpty();
+        $isEffective = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $hasHoliday, $schedule);
+        $leaveApproved = $leaveDay?->leaveRequest !== null
+            && $leaveDay->leaveRequest->status->value === 'APPROVED';
+
+        [$tone, $label] = $this->tone(
+            $user,
+            $date,
+            $today,
+            $isEffective,
+            $leaveDay,
+            $leaveApproved,
+            $log,
+            $pendingRequest,
+        );
+
+        $allowed = [];
+        $suggested = null;
+
+        if ($date->betweenIncluded($today->subDays(7), $today)
+            && ! $leaveApproved
+            && $pendingRequest === null) {
+            if ($log === null) {
+                $allowed = ['CLOCK_IN', 'BOTH'];
+                $suggested = $date->lt($today) ? 'BOTH' : 'CLOCK_IN';
+            } elseif ($log->clock_in_at !== null
+                && ! in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)) {
+                $allowed = ['CLOCK_OUT'];
+                $suggested = 'CLOCK_OUT';
+            }
+        }
+
+        return [
+            'date' => $dateStr,
+            'tone' => $tone,
+            'label' => $label,
+            'can_request_attendance' => $allowed !== [],
+            'suggested_request_type' => $suggested,
+            'allowed_request_types' => $allowed,
+            'pending_request_id' => $pendingRequest?->id,
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function tone(
+        User $user,
+        CarbonImmutable $date,
+        CarbonImmutable $today,
+        bool $isEffective,
+        ?LeaveRequestDay $leaveDay,
+        bool $leaveApproved,
+        ?AttendanceLog $log,
+        ?AttendanceRequest $pendingRequest,
+    ): array {
+        if ($date->gt($today) || $date->lt($user->join_date->copy()->startOfDay())) {
+            return ['neutral', 'Akan Datang'];
+        }
+
+        if ($leaveApproved && $leaveDay?->leaveRequest !== null) {
+            return ['leave', $leaveDay->leaveRequest->type->label()];
+        }
+
+        if (! $isEffective) {
+            return ['neutral', 'Libur'];
+        }
+
+        if ($log !== null) {
+            if ($log->clock_in_status === VerificationStatus::REJECTED) {
+                return ['yellow', 'Clock-In Ditolak'];
+            }
+
+            $validIn = in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true);
+            $validOut = in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true);
+
+            if ($validIn && $validOut && $log->clock_out_at !== null) {
+                return ['green', 'Lengkap'];
+            }
+
+            if ($log->clock_in_status === VerificationStatus::PENDING_REVIEW
+                || $log->clock_out_status === VerificationStatus::PENDING_REVIEW) {
+                return ['yellow', 'Menunggu Review'];
+            }
+
+            return ['yellow', 'Belum Lengkap'];
+        }
+
+        if ($pendingRequest !== null) {
+            return ['yellow', 'Menunggu Review'];
+        }
+
+        return $date->lte($today) ? ['red', 'Belum Absen'] : ['neutral', 'Akan Datang'];
+    }
+}

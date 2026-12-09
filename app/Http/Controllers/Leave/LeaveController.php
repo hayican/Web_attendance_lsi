@@ -12,6 +12,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -19,6 +20,7 @@ use App\Models\LeaveRequestDay;
 use App\Models\SalesVisit;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
+use App\Services\AttendanceCalendarService;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
@@ -38,6 +40,7 @@ class LeaveController extends Controller
     public function __construct(
         private readonly LeaveBalanceService $balanceService,
         private readonly ImageEvidenceService $imageEvidence,
+        private readonly AttendanceCalendarService $attendanceCalendar,
     ) {}
 
     public function index(Request $request): Response
@@ -85,6 +88,17 @@ class LeaveController extends Controller
             });
 
         $calendar = $this->buildCalendarContext($user, $todayLocal);
+
+        $attendanceRequests = AttendanceRequest::query()
+            ->with('reviewer:id,name')
+            ->where('user_id', $user->id)
+            ->latest('id')
+            ->limit(30)
+            ->get()
+            ->map(fn (AttendanceRequest $item): array => [
+                ...$item->toArray(),
+                'attachment_url' => $this->imageEvidence->signedUrl($item->attachment_path),
+            ]);
         $cutiDaysByMonth = $this->cutiDaysByMonth(
             $user,
             $todayLocal,
@@ -107,6 +121,8 @@ class LeaveController extends Controller
             'todayDate' => $todayLocal->toDateString(),
             'calendar' => $calendar,
             'cutiDaysByMonth' => $cutiDaysByMonth,
+            'attendanceCalendarDays' => $this->attendanceCalendar->forRange($user, $todayLocal->subDays(7), $todayLocal),
+            'attendanceRequests' => $attendanceRequests,
         ]);
     }
 
