@@ -673,6 +673,24 @@
             busy = false;
         }
     }
+    function visitDisplayFlags(visit: SalesVisitRow): string[] {
+        const seenLabels: string[] = [];
+        if (visit.radius_label) {
+            seenLabels.push(visit.radius_label.toLowerCase());
+        }
+
+        return visit.anomaly_flags.filter((fl) => {
+            if (fl === 'OUT_OF_RADIUS' && visit.radius_label && !visit.is_within_radius) {
+                return false;
+            }
+            const label = flagLabel(fl).toLowerCase();
+            if (seenLabels.includes(label)) {
+                return false;
+            }
+            seenLabels.push(label);
+            return true;
+        });
+    }
 </script>
 
 <AppHead title="Dashboard HR Admin" />
@@ -1378,7 +1396,7 @@
                                                     {v.radius_label}
                                                 </span>
                                             {/if}
-                                            {#each v.anomaly_flags as fl (fl)}
+                                            {#each visitDisplayFlags(v) as fl (fl)}
                                                 <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
                                             {/each}
                                             {#if v.verification_status === 'REJECTED' && (v.user_id ?? 0) !== currentUserId}
