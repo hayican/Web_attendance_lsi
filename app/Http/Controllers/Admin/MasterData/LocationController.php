@@ -319,13 +319,15 @@ class LocationController extends Controller
             return $locked->fresh('creator');
         });
 
-        $updatedLocation->creator?->notify(new StatusChangedNotification(
-            title: $newStatus === LocationStatus::ACTIVE ? 'Toko NOO disetujui' : 'Toko NOO ditolak',
-            message: $newStatus === LocationStatus::ACTIVE
-                ? "Pengajuan toko {$updatedLocation->name} kini ACTIVE dan bisa dikunjungi."
-                : "Pengajuan toko {$updatedLocation->name} ditolak: ".trim((string) $updatedLocation->reject_reason),
-            url: '/attendance/sales',
-        ));
+        if ($updatedLocation->creator !== null && $updatedLocation->creator->id !== $actor->id) {
+            $updatedLocation->creator->notify(new StatusChangedNotification(
+                title: $newStatus === LocationStatus::ACTIVE ? 'Toko NOO disetujui' : 'Toko NOO ditolak',
+                message: $newStatus === LocationStatus::ACTIVE
+                    ? "Pengajuan toko {$updatedLocation->name} kini ACTIVE dan bisa dikunjungi."
+                    : "Pengajuan toko {$updatedLocation->name} ditolak: ".trim((string) $updatedLocation->reject_reason),
+                url: '/attendance/sales',
+            ));
+        }
 
         return response()->json(['location' => $updatedLocation->unsetRelation('creator')]);
     }

@@ -522,14 +522,32 @@ class HrReviewController extends Controller
             'items.*.phase' => ['nullable', 'in:clock_in,clock_out'],
         ]);
 
+        $ids = [];
+        foreach ($validated['items'] as $item) {
+            if (($item['kind'] ?? null) === 'attendance') {
+                $ids[] = (int) $item['id'];
+            }
+        }
+        $ids = array_values(array_unique($ids));
+
         $approved = 0;
         /** @var list<array{user: User, phase: string, date: string}> $approvedNotifications */
         $approvedNotifications = [];
 
-        DB::transaction(function () use ($validated, $actor, &$approved, &$approvedNotifications): void {
+        DB::transaction(function () use ($validated, $ids, $actor, &$approved, &$approvedNotifications): void {
+            $logsById = AttendanceLog::query()
+                ->with('user')
+                ->whereIn('id', $ids)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            /** @var array<string, array{user: User, date: string}> $collectiveSyncTargets */
+            $collectiveSyncTargets = [];
+
             foreach ($validated['items'] as $item) {
                 if ($item['kind'] === 'attendance') {
-                    $log = AttendanceLog::query()->lockForUpdate()->find((int) $item['id']);
+                    $log = $logsById->get((int) $item['id']);
                     if ($log === null || $log->user_id === $actor->id) {
                         continue;
                     }
@@ -545,7 +563,7 @@ class HrReviewController extends Controller
                             'clock_in_reviewed_at' => now('UTC'),
                         ]);
                         $dateStr = $log->work_date->toDateString();
-                        $this->syncCollectiveLeaveFor($log->user, $dateStr);
+                        $collectiveSyncTargets[$log->user_id.'|'.$dateStr] = ['user' => $log->user, 'date' => $dateStr];
                         $approvedNotifications[] = ['user' => $log->user, 'phase' => $phase, 'date' => $dateStr];
                         $approved++;
                     } elseif ($phase === 'clock_out' && $log->clock_out_status === VerificationStatus::PENDING_REVIEW) {
@@ -555,11 +573,15 @@ class HrReviewController extends Controller
                             'clock_out_reviewed_at' => now('UTC'),
                         ]);
                         $dateStr = $log->work_date->toDateString();
-                        $this->syncCollectiveLeaveFor($log->user, $dateStr);
+                        $collectiveSyncTargets[$log->user_id.'|'.$dateStr] = ['user' => $log->user, 'date' => $dateStr];
                         $approvedNotifications[] = ['user' => $log->user, 'phase' => $phase, 'date' => $dateStr];
                         $approved++;
                     }
                 }
+            }
+
+            foreach ($collectiveSyncTargets as $target) {
+                $this->syncCollectiveLeaveFor($target['user'], $target['date']);
             }
         });
 

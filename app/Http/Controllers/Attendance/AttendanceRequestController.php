@@ -7,6 +7,7 @@ use App\Enums\AuditAction;
 use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveType;
+use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
@@ -274,7 +275,9 @@ class AttendanceRequestController extends Controller
             $user->notify(new StatusChangedNotification(
                 title: 'Pengajuan absensi disetujui',
                 message: 'Pengajuan absensi Anda untuk '.$dateStr.' telah disetujui HR.',
-                url: route('leave.index', absolute: false),
+                url: $user->role === UserRole::HR_ADMIN
+                    ? route('admin.pengajuan-saya', absolute: false)
+                    : route('leave.index', absolute: false),
             ));
 
             return $locked->fresh(['user', 'reviewer', 'attendanceLog']);
@@ -320,10 +323,13 @@ class AttendanceRequestController extends Controller
             newValues: ['status' => 'REJECTED', 'reject_reason' => $validated['reject_reason']],
         );
 
-        $attendanceRequest->user->notify(new StatusChangedNotification(
+        $recipient = $attendanceRequest->user;
+        $recipient->notify(new StatusChangedNotification(
             title: 'Pengajuan absensi ditolak',
             message: 'Pengajuan absensi Anda ditolak: '.trim((string) $validated['reject_reason']),
-            url: route('leave.index', absolute: false),
+            url: $recipient->role === UserRole::HR_ADMIN
+                ? route('admin.pengajuan-saya', absolute: false)
+                : route('leave.index', absolute: false),
         ));
 
         return response()->json(['attendance_request' => $this->serialize($attendanceRequest->fresh(['user', 'reviewer']))]);

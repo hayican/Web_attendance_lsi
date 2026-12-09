@@ -231,10 +231,13 @@ class LeaveApprovalController extends Controller
             ], 409);
         }
 
-        $leaveRequest->user->notify(new StatusChangedNotification(
+        $recipient = $leaveRequest->user;
+        $recipient->notify(new StatusChangedNotification(
             title: 'Pengajuan disetujui',
             message: 'Pengajuan '.$leaveRequest->type->value.' Anda telah disetujui HR.',
-            url: route('leave.index', absolute: false),
+            url: $recipient->role === UserRole::HR_ADMIN
+                ? route('admin.pengajuan-saya', absolute: false)
+                : route('leave.index', absolute: false),
         ));
 
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);
@@ -299,10 +302,13 @@ class LeaveApprovalController extends Controller
 
         });
 
-        $leaveRequest->user->notify(new StatusChangedNotification(
+        $recipient = $leaveRequest->user;
+        $recipient->notify(new StatusChangedNotification(
             title: 'Pengajuan ditolak',
             message: 'Pengajuan '.$leaveRequest->type->value.' Anda ditolak: '.trim((string) $validated['reject_reason']),
-            url: route('leave.index', absolute: false),
+            url: $recipient->role === UserRole::HR_ADMIN
+                ? route('admin.pengajuan-saya', absolute: false)
+                : route('leave.index', absolute: false),
         ));
 
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);
