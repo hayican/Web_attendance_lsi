@@ -39,12 +39,22 @@ class LeaveApprovalController extends Controller
 
     public function index(Request $request): Response
     {
-        $items = LeaveRequest::query()
-            ->with(['user:id,nik,name,role,office_location_id', 'user.officeLocation:id,name,timezone', 'days', 'reviewer:id,name'])
-            ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
+        $with = ['user:id,nik,name,role,office_location_id', 'user.officeLocation:id,name,timezone', 'days', 'reviewer:id,name'];
+
+        $pendingItems = LeaveRequest::query()
+            ->with($with)
+            ->where('status', LeaveStatus::PENDING)
+            ->latest('id')
+            ->get();
+
+        $historyItems = LeaveRequest::query()
+            ->with($with)
+            ->whereIn('status', [LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
             ->latest('id')
             ->limit(100)
             ->get();
+
+        $items = $pendingItems->concat($historyItems)->unique('id')->values();
 
         $hrContext = $this->hrConflictContext($items);
         $rejectedByUserDate = $this->rejectedAttendanceLookup($items);
@@ -96,11 +106,20 @@ class LeaveApprovalController extends Controller
         $actor = $request->user();
         $timezone = $actor->officeLocation->timezone;
 
-        $attendanceRequests = AttendanceRequest::query()
+        $attendancePending = AttendanceRequest::query()
             ->with(['user:id,nik,name,office_location_id', 'user.officeLocation:id,name', 'reviewer:id,name'])
+            ->where('status', 'PENDING')
+            ->latest('id')
+            ->get();
+
+        $attendanceHistory = AttendanceRequest::query()
+            ->with(['user:id,nik,name,office_location_id', 'user.officeLocation:id,name', 'reviewer:id,name'])
+            ->whereIn('status', ['APPROVED', 'REJECTED', 'CANCELLED'])
             ->latest('id')
             ->limit(100)
-            ->get()
+            ->get();
+
+        $attendanceRequests = $attendancePending->concat($attendanceHistory)->unique('id')->values()
             ->map(function (AttendanceRequest $item): array {
                 $paths = (array) ($item->attachment_paths ?? []);
                 if ($paths === [] && $item->attachment_path !== null) {

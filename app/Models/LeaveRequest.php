@@ -17,6 +17,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon $start_date
  * @property Carbon $end_date
  * @property string $total_days
+ * @property string|null $attachment_path
+ * @property list<string>|null $attachment_paths
  * @property LeaveStatus $status
  * @property-read User $user
  */

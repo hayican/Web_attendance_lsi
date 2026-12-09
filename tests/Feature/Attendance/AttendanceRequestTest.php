@@ -63,13 +63,20 @@ test('attendance request validation rejects out of range, time order, leave, and
         'clock_out_time' => '07:00',
     ]))->assertStatus(302)->assertSessionHasErrors('clock_out_time');
 
-    LeaveRequest::query()->create([
+    $leave = LeaveRequest::query()->create([
         'user_id' => $employee->id,
         'type' => 'CUTI',
         'start_date' => '2026-12-07',
         'end_date' => '2026-12-07',
         'total_days' => 1,
         'reason' => 'Cuti',
+        'status' => 'APPROVED',
+    ]);
+    LeaveRequestDay::query()->create([
+        'leave_request_id' => $leave->id,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-12-07',
+        'day_value' => 1,
         'status' => 'APPROVED',
     ]);
     $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload())
@@ -290,6 +297,72 @@ test('attendance request rejects more than ten attachments', function () {
         'attachments' => $files,
         'attachment' => null,
     ]))->assertStatus(302)->assertSessionHasErrors('attachments');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request rejects work date before join date and calendar marks neutral', function () {
+    [$employee] = attendanceRequestSetup();
+    $employee->update(['join_date' => '2026-12-06']);
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'work_date' => '2026-12-05',
+    ]))->assertStatus(302)->assertSessionHasErrors('work_date');
+
+    $history = $this->actingAs($employee)->get('/attendance/history?month=2026-12')->assertOk();
+    $day = collect($history->original->getData()['page']['props']['calendarDays'])->firstWhere('date', '2026-12-05');
+
+    expect($day['tone'])->toBe('neutral')
+        ->and($day['can_request_attendance'])->toBeFalse();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request rejects duplicate pending and cancel removes stored files', function () {
+    [$employee] = attendanceRequestSetup();
+
+    $first = $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload())->assertCreated();
+    $request = AttendanceRequest::query()->findOrFail($first->json('attendance_request.id'));
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'request_type' => 'BOTH',
+        'clock_out_time' => '17:00',
+    ]))->assertStatus(302)->assertSessionHasErrors('work_date');
+
+    $this->actingAs($employee)->postJson("/attendance-requests/{$request->id}/cancel")->assertOk();
+    Storage::disk('local')->assertMissing($request->attachment_path);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request rejects spoofed image extension via magic bytes', function () {
+    [$employee] = attendanceRequestSetup();
+    $file = UploadedFile::fake()->createWithContent('fake.jpg', 'this is not an image');
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'attachment' => $file,
+    ]))->assertStatus(302)->assertSessionHasErrors('attachments');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('leave queue returns all pending attendance requests beyond history limit', function () {
+    [$employee, $hr] = attendanceRequestSetup();
+
+    for ($i = 0; $i < 101; $i++) {
+        AttendanceRequest::query()->create([
+            'user_id' => $employee->id,
+            'work_date' => CarbonImmutable::parse('2026-12-07')->subDays($i % 7)->toDateString(),
+            'request_type' => 'CLOCK_IN',
+            'clock_in_time' => '08:00',
+            'reason' => 'Lupa absen '.$i,
+            'attachment_path' => 'attendance-requests/'.$employee->id.'/f'.$i.'.jpg',
+            'status' => 'PENDING',
+        ]);
+    }
+
+    $queue = $this->actingAs($hr)->get('/admin/leaves')->assertOk();
+    expect($queue->original->getData()['page']['props']['attendanceRequests'])->toHaveCount(101);
 
     CarbonImmutable::setTestNow();
 });

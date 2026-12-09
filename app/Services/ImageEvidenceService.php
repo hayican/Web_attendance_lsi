@@ -109,6 +109,36 @@ class ImageEvidenceService
      *
      * @throws ValidationException
      */
+    public function storePrivateAttachment(UploadedFile $file, string $directory, int $userId): string
+    {
+        if ($file->getSize() > self::MAX_IMAGE_BYTES) {
+            throw ValidationException::withMessages([
+                'attachments' => ['Ukuran tiap lampiran maksimal 2 MB.'],
+            ]);
+        }
+
+        $mime = $this->detectRealMime($file);
+        $extension = match ($mime) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'application/pdf' => 'pdf',
+            default => throw ValidationException::withMessages([
+                'attachments' => ['Lampiran wajib berupa file asli JPG, PNG, atau PDF.'],
+            ]),
+        };
+
+        $relativePath = sprintf('%s/%d/%s.%s', trim($directory, '/'), $userId, Str::uuid(), $extension);
+        $stored = Storage::disk('local')->putFileAs(dirname($relativePath), $file, basename($relativePath));
+
+        if ($stored === false) {
+            throw ValidationException::withMessages([
+                'attachments' => ['Gagal menyimpan lampiran.'],
+            ]);
+        }
+
+        return $stored;
+    }
+
     public function storeLeaveAttachment(UploadedFile $file, int $userId): string
     {
         if ($file->getSize() > self::MAX_IMAGE_BYTES) {

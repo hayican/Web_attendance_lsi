@@ -748,3 +748,19 @@ test('SAKIT accepts multiple attachments and exposes signed urls', function () {
 
     CarbonImmutable::setTestNow();
 });
+
+test('leave request rejects start date before join date', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2026-11-15');
+
+    $this->actingAs($employee)->post('/leave', [
+        'type' => LeaveType::IZIN->value,
+        'start_date' => '2026-11-10',
+        'end_date' => '2026-11-10',
+        'reason' => 'Keperluan keluarga',
+    ])->assertStatus(302)->assertSessionHasErrors('start_date');
+
+    CarbonImmutable::setTestNow();
+});

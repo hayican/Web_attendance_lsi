@@ -19,6 +19,7 @@ return new class extends Migration
 
         Schema::table('attendance_requests', function (Blueprint $table): void {
             $table->text('reason')->nullable()->change();
+            $table->string('attachment_path')->nullable()->change();
         });
 
         DB::table('attendance_requests')

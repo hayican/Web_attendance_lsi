@@ -5,18 +5,19 @@ namespace App\Http\Controllers\Attendance;
 use App\Enums\AttendanceSource;
 use App\Enums\AuditAction;
 use App\Enums\HolidayType;
-use App\Enums\LeaveStatus;
+use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveType;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
 use App\Models\AttendanceRequest;
 use App\Models\Holiday;
-use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
+use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\User;
 use App\Notifications\StatusChangedNotification;
+use App\Services\AttendanceHelperService;
 use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
@@ -27,6 +28,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class AttendanceRequestController extends Controller
 {
@@ -35,6 +37,7 @@ class AttendanceRequestController extends Controller
         private readonly ImageEvidenceService $imageEvidence,
         private readonly ScheduleResolverService $scheduleResolver,
         private readonly LeaveBalanceService $balanceService,
+        private readonly AttendanceHelperService $helper,
     ) {}
 
     public function store(Request $request): JsonResponse
@@ -74,6 +77,12 @@ class AttendanceRequestController extends Controller
         if ($workDate->lt($today->subDays(7)) || $workDate->gt($today)) {
             throw ValidationException::withMessages([
                 'work_date' => ['Tanggal pengajuan harus dalam 7 hari terakhir sampai hari ini.'],
+            ]);
+        }
+
+        if ($workDate->lt($user->join_date->copy()->startOfDay())) {
+            throw ValidationException::withMessages([
+                'work_date' => ['Tanggal pengajuan tidak boleh sebelum tanggal masuk kerja.'],
             ]);
         }
 
@@ -123,32 +132,46 @@ class AttendanceRequestController extends Controller
         }
 
         $paths = [];
-        foreach ($files as $file) {
-            $path = $file->storeAs(
-                'attendance-requests/'.$user->id,
-                uniqid('req_', true).'.'.$file->getClientOriginalExtension(),
-                'local',
-            );
 
-            if ($path === false) {
-                throw ValidationException::withMessages(['attachments' => ['Gagal menyimpan lampiran.']]);
+        try {
+            $created = DB::transaction(function () use ($user, $dateStr, $type, $validated, $activeLog, $files, &$paths): AttendanceRequest {
+                User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+                $hasPending = AttendanceRequest::query()
+                    ->where('user_id', $user->id)
+                    ->whereDate('work_date', $dateStr)
+                    ->where('status', 'PENDING')
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($hasPending) {
+                    throw ValidationException::withMessages(['work_date' => ['Sudah ada pengajuan absensi PENDING di tanggal ini.']]);
+                }
+
+                foreach ($files as $file) {
+                    $paths[] = $this->imageEvidence->storePrivateAttachment($file, 'attendance-requests', $user->id);
+                }
+
+                return AttendanceRequest::query()->create([
+                    'user_id' => $user->id,
+                    'work_date' => $dateStr,
+                    'request_type' => $type,
+                    'clock_in_time' => $validated['clock_in_time'] ?? null,
+                    'clock_out_time' => $validated['clock_out_time'] ?? null,
+                    'reason' => trim((string) ($validated['reason'] ?? '')),
+                    'attachment_path' => $paths[0],
+                    'attachment_paths' => $paths,
+                    'status' => 'PENDING',
+                    'attendance_log_id' => $type === 'CLOCK_OUT' ? $activeLog?->id : null,
+                ]);
+            });
+        } catch (Throwable $e) {
+            foreach ($paths as $path) {
+                $this->imageEvidence->delete($path);
             }
 
-            $paths[] = $path;
+            throw $e;
         }
-
-        $created = AttendanceRequest::query()->create([
-            'user_id' => $user->id,
-            'work_date' => $dateStr,
-            'request_type' => $type,
-            'clock_in_time' => $validated['clock_in_time'] ?? null,
-            'clock_out_time' => $validated['clock_out_time'] ?? null,
-            'reason' => trim((string) ($validated['reason'] ?? '')),
-            'attachment_path' => $paths[0],
-            'attachment_paths' => $paths,
-            'status' => 'PENDING',
-            'attendance_log_id' => $type === 'CLOCK_OUT' ? $activeLog?->id : null,
-        ]);
 
         return response()->json([
             'attendance_request' => $this->serialize($created),
@@ -166,11 +189,20 @@ class AttendanceRequestController extends Controller
             abort(403);
         }
 
-        if ($attendanceRequest->status !== 'PENDING') {
-            throw ValidationException::withMessages(['status' => ['Hanya pengajuan PENDING yang dapat dibatalkan.']]);
-        }
+        DB::transaction(function () use ($attendanceRequest): void {
+            $locked = AttendanceRequest::query()->whereKey($attendanceRequest->id)->lockForUpdate()->firstOrFail();
 
-        $attendanceRequest->update(['status' => 'CANCELLED']);
+            if ($locked->status !== 'PENDING') {
+                throw ValidationException::withMessages(['status' => ['Hanya pengajuan PENDING yang dapat dibatalkan.']]);
+            }
+
+            $locked->update(['status' => 'CANCELLED']);
+
+            $paths = is_array($locked->attachment_paths) ? $locked->attachment_paths : [$locked->attachment_path];
+            foreach (array_filter($paths) as $path) {
+                $this->imageEvidence->delete($path);
+            }
+        });
 
         return response()->json(['attendance_request' => $this->serialize($attendanceRequest->fresh())]);
     }
@@ -198,17 +230,7 @@ class AttendanceRequestController extends Controller
             $this->assertNoConflicts($user, $dateStr, $locked->request_type, $locked->id);
             $log = $this->applyAttendance($user, $locked, $timezone);
 
-            LeaveRequestDay::query()
-                ->where('user_id', $user->id)
-                ->whereDate('leave_date', $dateStr)
-                ->where('status', 'PENDING')
-                ->update([
-                    'status' => 'CANCELLED',
-                    'cancelled_by' => $actor->id,
-                    'cancelled_at' => now('UTC'),
-                    'cancel_reason' => 'Disetujui HR melalui pengajuan absensi.',
-                    'updated_at' => now('UTC'),
-                ]);
+            $this->helper->cancelPendingLeaveDayOnPresence($user->id, $dateStr);
 
             $isCollective = Holiday::query()
                 ->whereDate('holiday_date', $dateStr)
@@ -217,7 +239,7 @@ class AttendanceRequestController extends Controller
                 ->exists();
 
             if ($isCollective) {
-                $this->balanceService->recalculateLeaveRequestDays($dateStr, $user->id);
+                $this->balanceService->syncCollectiveLeaveForYear((int) $locked->work_date->year, $user);
             }
 
             $locked->update([
@@ -262,16 +284,20 @@ class AttendanceRequestController extends Controller
             'reject_reason' => ['required', 'string', 'min:5', 'max:1000'],
         ]);
 
-        if ($attendanceRequest->status !== 'PENDING') {
-            throw ValidationException::withMessages(['status' => ['Pengajuan sudah diproses.']]);
-        }
+        DB::transaction(function () use ($attendanceRequest, $actor, $validated): void {
+            $locked = AttendanceRequest::query()->whereKey($attendanceRequest->id)->lockForUpdate()->firstOrFail();
 
-        $attendanceRequest->update([
-            'status' => 'REJECTED',
-            'reject_reason' => trim((string) $validated['reject_reason']),
-            'reviewed_by' => $actor->id,
-            'reviewed_at' => now('UTC'),
-        ]);
+            if ($locked->status !== 'PENDING') {
+                throw ValidationException::withMessages(['status' => ['Pengajuan sudah diproses.']]);
+            }
+
+            $locked->update([
+                'status' => 'REJECTED',
+                'reject_reason' => trim((string) $validated['reject_reason']),
+                'reviewed_by' => $actor->id,
+                'reviewed_at' => now('UTC'),
+            ]);
+        });
 
         $this->audit->log(
             actorId: $actor->id,
@@ -311,12 +337,11 @@ class AttendanceRequestController extends Controller
 
     private function assertNoConflicts(User $user, string $date, string $type, ?int $ignoreRequestId = null): void
     {
-        $hasLeave = LeaveRequest::query()
+        $hasLeave = LeaveRequestDay::query()
             ->where('user_id', $user->id)
-            ->where('status', LeaveStatus::APPROVED)
-            ->whereIn('type', [LeaveType::CUTI, LeaveType::IZIN, LeaveType::SAKIT])
-            ->whereDate('start_date', '<=', $date)
-            ->whereDate('end_date', '>=', $date)
+            ->whereDate('leave_date', $date)
+            ->where('status', LeaveDayStatus::APPROVED)
+            ->whereHas('leaveRequest', fn ($query) => $query->whereIn('type', [LeaveType::CUTI, LeaveType::IZIN, LeaveType::SAKIT]))
             ->exists();
 
         if ($hasLeave) {
@@ -354,24 +379,42 @@ class AttendanceRequestController extends Controller
     private function applyAttendance(User $user, AttendanceRequest $request, string $timezone): AttendanceLog
     {
         $date = $request->work_date->toDateString();
-        $shift = $this->resolveShift($user, $date);
+        $schedule = $user->shiftSchedules()->with('shift')->whereDate('work_date', $date)->first();
+        $isDayOff = $schedule?->is_day_off === true;
+        $shift = $isDayOff ? null : $schedule?->shift;
+        $shift ??= $this->resolveShift($user, $date);
         $effectiveStart = $this->scheduleResolver->effectiveStartTime($date, $timezone, $shift);
         $effectiveEnd = $this->scheduleResolver->effectiveEndTime($date, $timezone, $shift);
-        $log = $request->request_type === 'CLOCK_OUT'
-            ? AttendanceLog::query()->whereKey($request->attendance_log_id)->lockForUpdate()->first()
-            : null;
 
-        if ($request->request_type === 'CLOCK_OUT' && $log === null) {
-            throw ValidationException::withMessages(['request_type' => ['Clock-In aktif tidak ditemukan.']]);
+        if ($request->request_type === 'CLOCK_OUT') {
+            $log = AttendanceLog::query()->whereKey($request->attendance_log_id)->lockForUpdate()->first();
+
+            if ($log === null
+                || $log->is_active_attempt !== 1
+                || $log->clock_in_status === VerificationStatus::REJECTED
+                || $log->clock_in_at === null) {
+                throw ValidationException::withMessages(['request_type' => ['Clock-In aktif dan sah tidak ditemukan.']]);
+            }
+
+            if (SalesVisit::query()
+                ->where('user_id', $user->id)
+                ->whereDate('visit_date', $date)
+                ->where('visit_status', 'IN_PROGRESS')
+                ->exists()) {
+                throw ValidationException::withMessages(['request_type' => ['Selesaikan Visit-Out terlebih dahulu sebelum Clock-Out.']]);
+            }
+        } else {
+            $log = null;
         }
 
         if ($log === null) {
             $clockIn = CarbonImmutable::parse($date.' '.(string) $request->clock_in_time, $timezone);
             $lateMinutes = 0;
-            if ($effectiveStart !== null && $clockIn->greaterThan($effectiveStart->addMinutes($shift->grace_period_minutes ?? 10))) {
-                $lateMinutes = max(1, (int) ceil($clockIn->diffInMinutes($effectiveStart->addMinutes($shift->grace_period_minutes ?? 10))));
+            if (! $isDayOff && $effectiveStart !== null && $clockIn->greaterThan($effectiveStart->addMinutes($shift->grace_period_minutes))) {
+                $lateMinutes = max(1, (int) ceil($clockIn->diffInMinutes($effectiveStart->addMinutes($shift->grace_period_minutes))));
             }
 
+            $office = $user->officeLocation;
             $log = AttendanceLog::query()->create([
                 'user_id' => $user->id,
                 'location_id' => $user->office_location_id,
@@ -386,6 +429,12 @@ class AttendanceRequestController extends Controller
                 'schedule_start_time' => $effectiveStart?->format('H:i:s'),
                 'schedule_end_time' => $effectiveEnd?->format('H:i:s'),
                 'late_minutes' => $lateMinutes,
+                'grace_period_minutes' => $shift?->grace_period_minutes,
+                'auto_close_hours' => $shift?->auto_close_hours,
+                'office_lat' => $office?->latitude,
+                'office_lng' => $office?->longitude,
+                'office_radius_m' => $office?->radius_m,
+                'clock_in_anomaly_flags' => $isDayOff ? ['OFF_DAY_ATTENDANCE'] : null,
             ]);
         }
 
