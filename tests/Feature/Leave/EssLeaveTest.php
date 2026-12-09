@@ -764,3 +764,20 @@ test('leave request rejects start date before join date', function () {
 
     CarbonImmutable::setTestNow();
 });
+
+test('leave request allows start date equal to join date in Asia/Jakarta', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2026-11-20');
+    app(ShiftScheduleGeneratorService::class)->generateForUser($employee, CarbonImmutable::parse('2026-11-20', 'Asia/Jakarta'), 95);
+
+    $this->actingAs($employee)->post('/leave', [
+        'type' => LeaveType::IZIN->value,
+        'start_date' => '2026-11-20',
+        'end_date' => '2026-11-20',
+        'reason' => 'Keperluan keluarga tepat di tanggal masuk',
+    ])->assertCreated();
+
+    CarbonImmutable::setTestNow();
+});

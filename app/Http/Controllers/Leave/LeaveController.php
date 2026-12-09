@@ -20,6 +20,7 @@ use App\Models\LeaveRequestDay;
 use App\Models\SalesVisit;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AttendanceCalendarService;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
@@ -167,7 +168,7 @@ class LeaveController extends Controller
         $startDate = CarbonImmutable::parse((string) $validated['start_date'], $timezone)->startOfDay();
         $endDate = CarbonImmutable::parse((string) $validated['end_date'], $timezone)->startOfDay();
 
-        if ($startDate->lt($user->join_date->copy()->startOfDay())) {
+        if ($startDate->toDateString() < $user->join_date->toDateString()) {
             throw ValidationException::withMessages([
                 'start_date' => ['Tanggal mulai tidak boleh sebelum tanggal masuk kerja.'],
             ]);
@@ -632,6 +633,13 @@ class LeaveController extends Controller
                 }
             }
         }
+
+        StatusChangedNotification::notifyHrAdmins(
+            $user->id,
+            'Pengajuan Baru',
+            "{$user->name} mengajukan {$type->label()} ({$startStr} - {$endStr}).",
+            '/admin/leaves',
+        );
 
         return response()->json([
             'leave_request' => $leaveRequest->load('days'),

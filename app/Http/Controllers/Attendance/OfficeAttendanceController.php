@@ -14,6 +14,7 @@ use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AntiFraudService;
 use App\Services\AttendanceHelperService;
 use App\Services\GeoLocationService;
@@ -227,6 +228,8 @@ class OfficeAttendanceController extends Controller
                     'visit_status' => $activeVisit->visit_status->value,
                     'verification_status' => $activeVisit->verification_status->value,
                     'visit_in_notes' => $activeVisit->visit_in_notes,
+                    'visit_in_distance_m' => $activeVisit->visit_in_distance_m !== null ? (float) $activeVisit->visit_in_distance_m : null,
+                    'outlet_radius_m' => (int) ($activeVisit->outlet_radius_m ?? $activeVisit->outletLocation->radius_m),
                     'outlet_location' => [
                         'id' => $activeVisit->outletLocation->id,
                         'name' => $activeVisit->outletLocation->name,
@@ -628,6 +631,15 @@ class OfficeAttendanceController extends Controller
             return response()->json(['attendance' => $log, 'idempotent_replay' => true]);
         }
 
+        if ($log->clock_in_status === VerificationStatus::PENDING_REVIEW) {
+            StatusChangedNotification::notifyHrAdmins(
+                $user->id,
+                'Absensi Perlu Tinjauan',
+                "{$user->name} melakukan Clock-In yang perlu ditinjau ({$office->name}).",
+                '/admin/dashboard',
+            );
+        }
+
         return response()->json(['attendance' => $log], 201);
     }
 
@@ -931,6 +943,16 @@ class OfficeAttendanceController extends Controller
             $this->imageEvidence->delete($photoPath);
 
             return response()->json(['attendance' => $updatedLog, 'idempotent_replay' => true]);
+        }
+
+        if ($updatedLog->clock_out_status === VerificationStatus::PENDING_REVIEW) {
+            $branchName = $log->location->name;
+            StatusChangedNotification::notifyHrAdmins(
+                $user->id,
+                'Absensi Perlu Tinjauan',
+                "{$user->name} melakukan Clock-Out yang perlu ditinjau ({$branchName}).",
+                '/admin/dashboard',
+            );
         }
 
         return response()->json(['attendance' => $updatedLog]);

@@ -264,7 +264,11 @@ class UserAdminController extends Controller
                     : ($divisionId === $lockedUser->division_id
                         ? Division::query()->find($divisionId)
                         : Division::query()->where('is_active', true)->findOrFail($divisionId));
-                $validated['organization'] = $division?->name;
+                if ($division !== null) {
+                    $validated['organization'] = $division->name;
+                } elseif ($lockedUser->division_id !== null) {
+                    $validated['organization'] = null;
+                }
             }
 
             $finalPatternId = array_key_exists('default_shift_pattern_id', $validated)

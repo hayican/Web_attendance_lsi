@@ -54,7 +54,7 @@ class HandleInertiaRequests extends Middleware
                 : null,
             'serverTimeIso' => CarbonImmutable::now('UTC')->toIso8601String(),
             'notifications' => $user !== null
-                ? $user->notifications()->latest()->limit(5)->get()->map(fn ($notification): array => [
+                ? $user->notifications()->latest()->limit(20)->get()->map(fn ($notification): array => [
                     'id' => $notification->id,
                     'title' => (string) ($notification->data['title'] ?? 'Notifikasi'),
                     'message' => (string) ($notification->data['message'] ?? ''),

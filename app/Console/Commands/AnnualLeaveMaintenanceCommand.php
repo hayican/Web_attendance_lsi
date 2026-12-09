@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 
 class AnnualLeaveMaintenanceCommand extends Command
 {
@@ -72,7 +73,7 @@ class AnnualLeaveMaintenanceCommand extends Command
                         $user,
                         $today->year,
                         $today,
-                        $collectiveHolidaysByYear->get($today->year),
+                        $collectiveHolidaysByYear->get($today->year, Collection::empty()),
                         $workedByUser[$user->id] ?? [],
                     );
                     $processed++;

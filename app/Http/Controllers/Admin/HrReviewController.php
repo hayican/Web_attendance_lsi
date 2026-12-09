@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Enums\AuditAction;
+use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
@@ -11,6 +12,7 @@ use App\Models\AttendanceLog;
 use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AttendanceHelperService;
 use App\Services\AuditLogger;
 use App\Services\LeaveBalanceService;
@@ -161,15 +163,28 @@ class HrReviewController extends Controller
             return $locked->fresh();
         });
 
+        $owner = $attendanceLog->user;
+        $phaseLabel = $phase === 'clock_in' ? 'Clock-In' : 'Clock-Out';
+        $dateLabel = $attendanceLog->work_date->toDateString();
+
         if ($decision === VerificationStatus::REJECTED) {
-            $owner = $attendanceLog->user;
             Mail::to($owner->email)->queue(new AttendanceRejectedMail(
                 employeeName: $owner->name,
-                dateLabel: $attendanceLog->work_date->toDateString(),
-                phaseLabel: $phase === 'clock_in' ? 'Clock-In' : 'Clock-Out',
+                dateLabel: $dateLabel,
+                phaseLabel: $phaseLabel,
                 rejectReason: $rejectReason,
             ));
         }
+
+        $url = ($owner->role === UserRole::HR_ADMIN && $decision === VerificationStatus::REJECTED)
+            ? '/admin/absen-saya'
+            : '/attendance/history';
+        $title = $decision === VerificationStatus::APPROVED ? 'Absensi Disetujui' : 'Absensi Ditolak';
+        $message = $decision === VerificationStatus::APPROVED
+            ? "{$phaseLabel} tanggal {$dateLabel} disetujui HR."
+            : "{$phaseLabel} tanggal {$dateLabel} ditolak HR: {$rejectReason}";
+
+        $owner->notify(new StatusChangedNotification($title, $message, $url));
 
         return response()->json(['attendance' => $updatedLog]);
     }
@@ -330,6 +345,15 @@ class HrReviewController extends Controller
                 'message' => 'Koreksi ditolak karena sudah ada percobaan lebih baru, baris aktif lain, atau cuti/izin/sakit APPROVED.',
             ], 409);
         }
+
+        $owner = $attendanceLog->user;
+        $phaseLabel = $phase === 'clock_in' ? 'Clock-In' : 'Clock-Out';
+        $dateLabel = $attendanceLog->work_date->toDateString();
+        $owner->notify(new StatusChangedNotification(
+            'Status Absensi Dikoreksi',
+            "{$phaseLabel} tanggal {$dateLabel} dikoreksi menjadi Disetujui oleh HR.",
+            '/attendance/history',
+        ));
 
         return response()->json(['attendance' => $result['attendance']]);
     }
@@ -499,8 +523,10 @@ class HrReviewController extends Controller
         ]);
 
         $approved = 0;
+        /** @var list<array{user: User, phase: string, date: string}> $approvedNotifications */
+        $approvedNotifications = [];
 
-        DB::transaction(function () use ($validated, $actor, &$approved): void {
+        DB::transaction(function () use ($validated, $actor, &$approved, &$approvedNotifications): void {
             foreach ($validated['items'] as $item) {
                 if ($item['kind'] === 'attendance') {
                     $log = AttendanceLog::query()->lockForUpdate()->find((int) $item['id']);
@@ -518,7 +544,9 @@ class HrReviewController extends Controller
                             'clock_in_reviewed_by' => $actor->id,
                             'clock_in_reviewed_at' => now('UTC'),
                         ]);
-                        $this->syncCollectiveLeaveFor($log->user, $log->work_date->toDateString());
+                        $dateStr = $log->work_date->toDateString();
+                        $this->syncCollectiveLeaveFor($log->user, $dateStr);
+                        $approvedNotifications[] = ['user' => $log->user, 'phase' => $phase, 'date' => $dateStr];
                         $approved++;
                     } elseif ($phase === 'clock_out' && $log->clock_out_status === VerificationStatus::PENDING_REVIEW) {
                         $log->update([
@@ -526,12 +554,23 @@ class HrReviewController extends Controller
                             'clock_out_reviewed_by' => $actor->id,
                             'clock_out_reviewed_at' => now('UTC'),
                         ]);
-                        $this->syncCollectiveLeaveFor($log->user, $log->work_date->toDateString());
+                        $dateStr = $log->work_date->toDateString();
+                        $this->syncCollectiveLeaveFor($log->user, $dateStr);
+                        $approvedNotifications[] = ['user' => $log->user, 'phase' => $phase, 'date' => $dateStr];
                         $approved++;
                     }
                 }
             }
         });
+
+        foreach ($approvedNotifications as $entry) {
+            $phaseLabel = $entry['phase'] === 'clock_in' ? 'Clock-In' : 'Clock-Out';
+            $entry['user']->notify(new StatusChangedNotification(
+                'Absensi Disetujui',
+                "{$phaseLabel} tanggal {$entry['date']} disetujui HR.",
+                '/attendance/history',
+            ));
+        }
 
         return response()->json(['approved_count' => $approved]);
     }
