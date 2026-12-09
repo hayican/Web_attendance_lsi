@@ -57,21 +57,65 @@
 
     let notifOpen = $state(false);
     let notifContainerEl = $state<HTMLDivElement | null>(null);
+    let notifBusy = $state(false);
+    let notifError = $state<string | null>(null);
+
+    function toggleNotifications(): void {
+        notifOpen = !notifOpen;
+        if (notifOpen) {
+            notifError = null;
+        }
+    }
 
     async function handleNotificationClick(
         item: AppNotification,
     ): Promise<void> {
-        if (!item.read) {
-            await markNotificationRead(item.id);
+        if (notifBusy) {
+            return;
         }
-        if (item.url) {
-            notifOpen = false;
-            router.visit(item.url);
+
+        if (item.read) {
+            notifError = null;
+            if (item.url) {
+                notifOpen = false;
+                router.visit(item.url);
+            }
+            return;
+        }
+
+        notifBusy = true;
+        notifError = null;
+        try {
+            const result = await markNotificationRead(item.id);
+            if (!result.ok) {
+                notifError =
+                    result.message ?? 'Gagal menandai notifikasi dibaca.';
+                return;
+            }
+            if (item.url) {
+                notifOpen = false;
+                router.visit(item.url);
+            }
+        } finally {
+            notifBusy = false;
         }
     }
 
     async function handleMarkAllRead(): Promise<void> {
-        await markAllNotificationsRead();
+        if (notifBusy) {
+            return;
+        }
+
+        notifBusy = true;
+        notifError = null;
+        try {
+            const result = await markAllNotificationsRead();
+            if (!result.ok && result.message) {
+                notifError = result.message;
+            }
+        } finally {
+            notifBusy = false;
+        }
     }
 
     type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
@@ -1064,9 +1108,7 @@
         <div bind:this={notifContainerEl} class="relative shrink-0">
             <button
                 type="button"
-                onclick={() => {
-                    notifOpen = !notifOpen;
-                }}
+                onclick={toggleNotifications}
                 aria-label="Notifikasi"
                 aria-expanded={notifOpen}
                 aria-haspopup="dialog"
@@ -1109,13 +1151,23 @@
                         {#if unreadNotifications > 0}
                             <button
                                 type="button"
+                                disabled={notifBusy}
                                 onclick={handleMarkAllRead}
-                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 Tandai semua dibaca
                             </button>
                         {/if}
                     </div>
+
+                    {#if notifError}
+                        <div
+                            role="alert"
+                            class="mx-3.5 mt-2.5 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                        >
+                            {notifError}
+                        </div>
+                    {/if}
 
                     {#if notifications.length === 0}
                         <div class="p-6 text-center">
@@ -1138,9 +1190,10 @@
                                 )}
                                 <button
                                     type="button"
+                                    disabled={notifBusy}
                                     onclick={() =>
                                         handleNotificationClick(item)}
-                                    class="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none {!item.read
+                                    class="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70 {!item.read
                                         ? 'bg-primary/5'
                                         : ''}"
                                 >

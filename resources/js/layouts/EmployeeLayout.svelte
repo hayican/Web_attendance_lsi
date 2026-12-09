@@ -198,24 +198,63 @@
         }
     }
 
+    let notifBusy = $state(false);
+    let notifError = $state<string | null>(null);
+
     function openNotifications() {
+        notifError = null;
         notificationSheetOpen = true;
     }
 
     async function handleNotificationClick(
         item: AppNotification,
     ): Promise<void> {
-        if (!item.read) {
-            await markNotificationRead(item.id);
+        if (notifBusy) {
+            return;
         }
-        if (item.url) {
-            notificationSheetOpen = false;
-            router.visit(item.url);
+
+        if (item.read) {
+            notifError = null;
+            if (item.url) {
+                notificationSheetOpen = false;
+                router.visit(item.url);
+            }
+            return;
+        }
+
+        notifBusy = true;
+        notifError = null;
+        try {
+            const result = await markNotificationRead(item.id);
+            if (!result.ok) {
+                notifError =
+                    result.message ?? 'Gagal menandai notifikasi dibaca.';
+                return;
+            }
+            if (item.url) {
+                notificationSheetOpen = false;
+                router.visit(item.url);
+            }
+        } finally {
+            notifBusy = false;
         }
     }
 
     async function handleMarkAllRead(): Promise<void> {
-        await markAllNotificationsRead();
+        if (notifBusy) {
+            return;
+        }
+
+        notifBusy = true;
+        notifError = null;
+        try {
+            const result = await markAllNotificationsRead();
+            if (!result.ok && result.message) {
+                notifError = result.message;
+            }
+        } finally {
+            notifBusy = false;
+        }
     }
 
     const url = currentUrlState();
@@ -345,13 +384,22 @@
                 {#if unreadNotifications > 0}
                     <button
                         type="button"
+                        disabled={notifBusy}
                         onclick={handleMarkAllRead}
-                        class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Tandai semua dibaca
                     </button>
                 {/if}
             </div>
+            {#if notifError}
+                <div
+                    role="alert"
+                    class="mb-3 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                    {notifError}
+                </div>
+            {/if}
             {#if notifications.length === 0}
                 <div
                     class="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-center"
@@ -372,8 +420,9 @@
                         )}
                         <button
                             type="button"
+                            disabled={notifBusy}
                             onclick={() => handleNotificationClick(item)}
-                            class="animate-pop-in flex w-full items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-left text-xs transition hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {!item.read
+                            class="animate-pop-in flex w-full items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-left text-xs transition hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70 {!item.read
                                 ? 'bg-primary/5'
                                 : ''}"
                         >

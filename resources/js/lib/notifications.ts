@@ -10,7 +10,42 @@ export type AppNotification = {
     created_at: string | null;
 };
 
-async function postNotificationAction(endpoint: string): Promise<boolean> {
+export type NotificationActionResult = {
+    ok: boolean;
+    status: number;
+    message?: string;
+};
+
+const inFlightEndpoints = new Set<string>();
+
+function notificationErrorMessage(status: number): string {
+    if (status === 419) {
+        return 'Sesi berakhir. Silakan muat ulang halaman.';
+    }
+    if (status === 429) {
+        return 'Terlalu banyak permintaan. Coba lagi sebentar.';
+    }
+    if (status === 404) {
+        return 'Notifikasi tidak ditemukan.';
+    }
+    if (status >= 500) {
+        return 'Terjadi kesalahan server. Coba lagi nanti.';
+    }
+    if (status === 0) {
+        return 'Koneksi gagal. Periksa jaringan lalu coba lagi.';
+    }
+    return `Gagal memproses notifikasi (${status}).`;
+}
+
+async function postNotificationAction(
+    endpoint: string,
+): Promise<NotificationActionResult> {
+    if (inFlightEndpoints.has(endpoint)) {
+        return { ok: false, status: 0 };
+    }
+
+    inFlightEndpoints.add(endpoint);
+
     try {
         const res = await fetch(endpoint, {
             method: 'POST',
@@ -22,23 +57,41 @@ async function postNotificationAction(endpoint: string): Promise<boolean> {
         });
 
         if (!res.ok) {
-            return false;
+            if (res.status === 404) {
+                router.reload({
+                    only: ['notifications', 'unreadNotifications'],
+                });
+            }
+
+            return {
+                ok: false,
+                status: res.status,
+                message: notificationErrorMessage(res.status),
+            };
         }
 
         router.reload({ only: ['notifications', 'unreadNotifications'] });
-        return true;
+        return { ok: true, status: res.status };
     } catch {
-        return false;
+        return {
+            ok: false,
+            status: 0,
+            message: notificationErrorMessage(0),
+        };
+    } finally {
+        inFlightEndpoints.delete(endpoint);
     }
 }
 
-export function markNotificationRead(id: string): Promise<boolean> {
+export function markNotificationRead(
+    id: string,
+): Promise<NotificationActionResult> {
     return postNotificationAction(
         `/notifications/${encodeURIComponent(id)}/read`,
     );
 }
 
-export function markAllNotificationsRead(): Promise<boolean> {
+export function markAllNotificationsRead(): Promise<NotificationActionResult> {
     return postNotificationAction('/notifications/read-all');
 }
 
