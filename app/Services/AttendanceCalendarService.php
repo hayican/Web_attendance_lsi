@@ -8,6 +8,7 @@ use App\Models\AttendanceLog;
 use App\Models\AttendanceRequest;
 use App\Models\Holiday;
 use App\Models\LeaveRequestDay;
+use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use Carbon\CarbonImmutable;
@@ -22,7 +23,7 @@ class AttendanceCalendarService
      */
     public function forRange(User $user, CarbonImmutable $start, CarbonImmutable $end): array
     {
-        $user->loadMissing('officeLocation');
+        $user->loadMissing(['officeLocation', 'defaultShiftPattern']);
         $timezone = $user->officeLocation->timezone ?? 'Asia/Jakarta';
         $today = CarbonImmutable::now('UTC')->setTimezone($timezone)->startOfDay();
         $start = $start->setTimezone($timezone)->startOfDay();
@@ -56,11 +57,22 @@ class AttendanceCalendarService
             ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
 
         $schedules = UserShiftSchedule::query()
+            ->with('shift:id,code,start_time,end_time')
             ->where('user_id', $user->id)
             ->whereDate('work_date', '>=', $startDate)
             ->whereDate('work_date', '<=', $endDate)
             ->get()
             ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->work_date->toDateString());
+
+        $patternShiftIds = collect([1, 2, 3, 4, 5, 6, 7])
+            ->map(fn (int $isoDay): ?int => $user->defaultShiftPattern?->shiftIdForIsoDay($isoDay))
+            ->filter()
+            ->unique()
+            ->values();
+        /** @var Collection<int, Shift> $patternShifts */
+        $patternShifts = $patternShiftIds->isNotEmpty()
+            ? Shift::query()->whereIn('id', $patternShiftIds)->get(['id', 'code', 'start_time', 'end_time'])->keyBy('id')
+            : Collection::empty();
 
         $pendingRequests = AttendanceRequest::query()
             ->where('user_id', $user->id)
@@ -84,6 +96,7 @@ class AttendanceCalendarService
                 $holidays->get($date, Collection::empty()),
                 $schedules->get($date),
                 $pendingRequests->get($date),
+                $patternShifts,
             );
             $cursor = $cursor->addDay();
         }
@@ -105,6 +118,7 @@ class AttendanceCalendarService
     /**
      * @param  Collection<int, AttendanceLog>|null  $logs
      * @param  Collection<int, Holiday>  $holidays
+     * @param  Collection<int, Shift>  $patternShifts
      * @return array<string, mixed>
      */
     private function item(
@@ -116,6 +130,7 @@ class AttendanceCalendarService
         Collection $holidays,
         ?UserShiftSchedule $schedule,
         ?AttendanceRequest $pendingRequest,
+        Collection $patternShifts,
     ): array {
         $dateStr = $date->toDateString();
         $log = $logs?->firstWhere('is_active_attempt', 1) ?? $logs?->first();
@@ -151,6 +166,16 @@ class AttendanceCalendarService
             }
         }
 
+        $shift = null;
+        if ($schedule !== null) {
+            if (! $schedule->is_day_off) {
+                $shift = $schedule->shift;
+            }
+        } elseif ($user->defaultShiftPattern !== null) {
+            $patternShiftId = $user->defaultShiftPattern->shiftIdForIsoDay($date->dayOfWeekIso);
+            $shift = $patternShiftId !== null ? $patternShifts->get($patternShiftId) : null;
+        }
+
         return [
             'date' => $dateStr,
             'tone' => $tone,
@@ -159,6 +184,9 @@ class AttendanceCalendarService
             'suggested_request_type' => $suggested,
             'allowed_request_types' => $allowed,
             'pending_request_id' => $pendingRequest?->id,
+            'shift_code' => $shift?->code,
+            'shift_start' => $shift !== null ? substr((string) $shift->start_time, 0, 5) : null,
+            'shift_end' => $shift !== null ? substr((string) $shift->end_time, 0, 5) : null,
         ];
     }
 

@@ -87,6 +87,26 @@ class AttendanceRequestController extends Controller
             }
         }
 
+        $schedule = $this->scheduleResolver->resolveOrCreateSchedule($user, $dateStr);
+        $shift = ($schedule !== null && ! $schedule->is_day_off) ? $schedule->shift : null;
+
+        if ($shift !== null) {
+            $shiftStart = substr((string) $shift->start_time, 0, 5);
+            $shiftEnd = substr((string) $shift->end_time, 0, 5);
+
+            if (isset($validated['clock_in_time']) && ((string) $validated['clock_in_time'] < $shiftStart || (string) $validated['clock_in_time'] > $shiftEnd)) {
+                throw ValidationException::withMessages([
+                    'clock_in_time' => ["Jam Clock-In harus dalam rentang shift {$shiftStart}–{$shiftEnd}."],
+                ]);
+            }
+
+            if (isset($validated['clock_out_time']) && ((string) $validated['clock_out_time'] < $shiftStart || (string) $validated['clock_out_time'] > $shiftEnd)) {
+                throw ValidationException::withMessages([
+                    'clock_out_time' => ["Jam Clock-Out harus dalam rentang shift {$shiftStart}–{$shiftEnd}."],
+                ]);
+            }
+        }
+
         $path = $request->file('attachment')->storeAs(
             'attendance-requests/'.$user->id,
             uniqid('req_', true).'.'.$request->file('attachment')->getClientOriginalExtension(),

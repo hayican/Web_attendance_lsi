@@ -67,6 +67,9 @@
         suggested_request_type: AttendanceRequestType | null;
         allowed_request_types: AttendanceRequestType[];
         pending_request_id: number | null;
+        shift_code?: string | null;
+        shift_start?: string | null;
+        shift_end?: string | null;
     };
 
     type AttendanceRequestItem = {
@@ -630,15 +633,91 @@
         attRequestType === 'CLOCK_OUT' || attRequestType === 'BOTH',
     );
 
+    const selectedShiftStart = $derived(selectedAttDay?.shift_start ?? null);
+    const selectedShiftEnd = $derived(selectedAttDay?.shift_end ?? null);
+    const hasShiftBounds = $derived(
+        selectedShiftStart !== null && selectedShiftEnd !== null,
+    );
+
+    function parseHm(value: string): [number, number] {
+        const [h = '0', m = '0'] = value.split(':');
+        return [Number(h) || 0, Number(m) || 0];
+    }
+
+    function pad2(n: number): string {
+        return String(n).padStart(2, '0');
+    }
+
+    const shiftHourOptions = $derived.by(() => {
+        if (!selectedShiftStart || !selectedShiftEnd) return [] as string[];
+        const [sh] = parseHm(selectedShiftStart);
+        const [eh] = parseHm(selectedShiftEnd);
+        const hours: string[] = [];
+        for (let h = sh; h <= eh; h++) {
+            hours.push(pad2(h));
+        }
+        return hours;
+    });
+
+    function shiftMinuteOptions(hourStr: string): string[] {
+        if (!selectedShiftStart || !selectedShiftEnd) return [];
+        const [sh, sm] = parseHm(selectedShiftStart);
+        const [eh, em] = parseHm(selectedShiftEnd);
+        const h = Number(hourStr);
+        const minM = h === sh ? sm : 0;
+        const maxM = h === eh ? em : 59;
+        const mins: string[] = [];
+        for (let m = minM; m <= maxM; m++) {
+            mins.push(pad2(m));
+        }
+        return mins;
+    }
+
+    function updateShiftTimePart(
+        current: string,
+        part: 'hour' | 'minute',
+        nextVal: string,
+    ): string {
+        const [ch, cm] = parseHm(current || selectedShiftStart || '08:00');
+        const nextHour = part === 'hour' ? nextVal : pad2(ch);
+        const validMins = shiftMinuteOptions(nextHour);
+        let nextMin = part === 'minute' ? nextVal : pad2(cm);
+        if (validMins.length > 0 && !validMins.includes(nextMin)) {
+            nextMin = validMins[0];
+        }
+        return `${nextHour}:${nextMin}`;
+    }
+
     const attDateInvalid = $derived(
         selectedAttDay === null || !selectedAttDay.can_request_attendance,
     );
     const attTypeInvalid = $derived(
         !allowedAttTypes.includes(attRequestType),
     );
+    const attTimeOutOfShift = $derived.by(() => {
+        if (!selectedShiftStart || !selectedShiftEnd) return false;
+        if (
+            needsClockIn &&
+            attClockInTime &&
+            (attClockInTime < selectedShiftStart ||
+                attClockInTime > selectedShiftEnd)
+        ) {
+            return true;
+        }
+        if (
+            needsClockOut &&
+            attClockOutTime &&
+            (attClockOutTime < selectedShiftStart ||
+                attClockOutTime > selectedShiftEnd)
+        ) {
+            return true;
+        }
+        return false;
+    });
     const attTimeInvalid = $derived(
         (needsClockIn && attClockInTime.trim() === '') ||
-            (needsClockOut && attClockOutTime.trim() === ''),
+            (needsClockOut && attClockOutTime.trim() === '') ||
+            attTimeOutOfShift,
     );
     const attReasonInvalid = $derived(attReason.trim().length < 10);
     const attAttachmentMissing = $derived(attAttachment === null);
@@ -678,6 +757,8 @@
         }
         attWorkDate = day.date.slice(0, 10);
         attRequestType = pickDefaultAttType(day, preferredType);
+        attClockInTime = day.shift_start ?? '08:00';
+        attClockOutTime = day.shift_end ?? '16:00';
         attFormError = null;
     }
 
@@ -1782,6 +1863,11 @@
                             {formatDate(selectedAttDay.date)}
                         </span>
                         — {selectedAttDay.label}
+                        {#if selectedAttDay.shift_start && selectedAttDay.shift_end}
+                            <span class="ml-1 font-medium text-primary tabular-nums">
+                                (Shift {selectedAttDay.shift_code ?? ''}: {selectedAttDay.shift_start}–{selectedAttDay.shift_end})
+                            </span>
+                        {/if}
                     </p>
                 {:else if requestableCalendarDays.length === 0}
                     <p class="mt-2 text-xs text-muted-foreground">
@@ -1823,24 +1909,102 @@
                 : 'grid-cols-1'}"
         >
             {#if needsClockIn}
-                <label class="block text-xs font-medium text-foreground">
-                    Jam Clock-In (HH:mm)
-                    <Input
-                        type="time"
-                        bind:value={attClockInTime}
-                        class="mt-1.5 h-12 rounded-[10px] bg-background tabular-nums"
-                    />
-                </label>
+                <div class="block text-xs font-medium text-foreground">
+                    <span>Jam Clock-In (HH:mm)</span>
+                    {#if hasShiftBounds}
+                        {@const inHour = (attClockInTime || selectedShiftStart || '08:00').slice(0, 2)}
+                        {@const inMin = (attClockInTime || selectedShiftStart || '08:00').slice(3, 5)}
+                        <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                            <select
+                                aria-label="Jam Clock-In"
+                                value={inHour}
+                                onchange={(e) => {
+                                    attClockInTime = updateShiftTimePart(
+                                        attClockInTime,
+                                        'hour',
+                                        e.currentTarget.value,
+                                    );
+                                }}
+                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                            >
+                                {#each shiftHourOptions as h (h)}
+                                    <option value={h}>{h}</option>
+                                {/each}
+                            </select>
+                            <select
+                                aria-label="Menit Clock-In"
+                                value={inMin}
+                                onchange={(e) => {
+                                    attClockInTime = updateShiftTimePart(
+                                        attClockInTime,
+                                        'minute',
+                                        e.currentTarget.value,
+                                    );
+                                }}
+                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                            >
+                                {#each shiftMinuteOptions(inHour) as m (m)}
+                                    <option value={m}>{m}</option>
+                                {/each}
+                            </select>
+                        </div>
+                    {:else}
+                        <Input
+                            type="time"
+                            bind:value={attClockInTime}
+                            class="mt-1.5 h-12 rounded-[10px] bg-background tabular-nums"
+                        />
+                    {/if}
+                </div>
             {/if}
             {#if needsClockOut}
-                <label class="block text-xs font-medium text-foreground">
-                    Jam Clock-Out (HH:mm)
-                    <Input
-                        type="time"
-                        bind:value={attClockOutTime}
-                        class="mt-1.5 h-12 rounded-[10px] bg-background tabular-nums"
-                    />
-                </label>
+                <div class="block text-xs font-medium text-foreground">
+                    <span>Jam Clock-Out (HH:mm)</span>
+                    {#if hasShiftBounds}
+                        {@const outHour = (attClockOutTime || selectedShiftEnd || '16:00').slice(0, 2)}
+                        {@const outMin = (attClockOutTime || selectedShiftEnd || '16:00').slice(3, 5)}
+                        <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                            <select
+                                aria-label="Jam Clock-Out"
+                                value={outHour}
+                                onchange={(e) => {
+                                    attClockOutTime = updateShiftTimePart(
+                                        attClockOutTime,
+                                        'hour',
+                                        e.currentTarget.value,
+                                    );
+                                }}
+                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                            >
+                                {#each shiftHourOptions as h (h)}
+                                    <option value={h}>{h}</option>
+                                {/each}
+                            </select>
+                            <select
+                                aria-label="Menit Clock-Out"
+                                value={outMin}
+                                onchange={(e) => {
+                                    attClockOutTime = updateShiftTimePart(
+                                        attClockOutTime,
+                                        'minute',
+                                        e.currentTarget.value,
+                                    );
+                                }}
+                                class="h-12 w-full rounded-[10px] border border-input bg-background px-2.5 text-sm text-foreground tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                            >
+                                {#each shiftMinuteOptions(outHour) as m (m)}
+                                    <option value={m}>{m}</option>
+                                {/each}
+                            </select>
+                        </div>
+                    {:else}
+                        <Input
+                            type="time"
+                            bind:value={attClockOutTime}
+                            class="mt-1.5 h-12 rounded-[10px] bg-background tabular-nums"
+                        />
+                    {/if}
+                </div>
             {/if}
         </div>
 
