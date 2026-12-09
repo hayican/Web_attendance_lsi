@@ -196,12 +196,16 @@ class AttendanceRequestController extends Controller
                 throw ValidationException::withMessages(['status' => ['Hanya pengajuan PENDING yang dapat dibatalkan.']]);
             }
 
-            $locked->update(['status' => 'CANCELLED']);
-
             $paths = is_array($locked->attachment_paths) ? $locked->attachment_paths : [$locked->attachment_path];
             foreach (array_filter($paths) as $path) {
                 $this->imageEvidence->delete($path);
             }
+
+            $locked->update([
+                'status' => 'CANCELLED',
+                'attachment_path' => null,
+                'attachment_paths' => null,
+            ]);
         });
 
         return response()->json(['attendance_request' => $this->serialize($attendanceRequest->fresh())]);
@@ -380,9 +384,9 @@ class AttendanceRequestController extends Controller
     {
         $date = $request->work_date->toDateString();
         $schedule = $user->shiftSchedules()->with('shift')->whereDate('work_date', $date)->first();
-        $isDayOff = $schedule?->is_day_off === true;
-        $shift = $isDayOff ? null : $schedule?->shift;
-        $shift ??= $this->resolveShift($user, $date);
+        $isHoliday = $this->scheduleResolver->isHoliday($date, $user->office_location_id);
+        $isDayOff = ! $this->balanceService->isEffectiveWorkDayFrom($user, $date, $isHoliday, $schedule);
+        $shift = $isDayOff ? null : ($schedule->shift ?? $this->resolveShift($user, $date));
         $effectiveStart = $this->scheduleResolver->effectiveStartTime($date, $timezone, $shift);
         $effectiveEnd = $this->scheduleResolver->effectiveEndTime($date, $timezone, $shift);
 
@@ -441,7 +445,7 @@ class AttendanceRequestController extends Controller
         if (in_array($request->request_type, ['CLOCK_OUT', 'BOTH'], true)) {
             $clockOut = CarbonImmutable::parse($date.' '.(string) $request->clock_out_time, $timezone);
             $earlyLeave = 0;
-            if ($effectiveEnd !== null && $clockOut->lessThan($effectiveEnd)) {
+            if (! $isDayOff && $effectiveEnd !== null && $clockOut->lessThan($effectiveEnd)) {
                 $earlyLeave = max(1, (int) ceil($clockOut->diffInMinutes($effectiveEnd)));
             }
 
@@ -449,6 +453,9 @@ class AttendanceRequestController extends Controller
                 $log->clock_out_anomaly_flags ?? [],
                 fn (string $flag): bool => $flag !== 'MISSED_CLOCK_OUT',
             ));
+            if ($isDayOff && ! in_array('OFF_DAY_ATTENDANCE', $flags, true)) {
+                $flags[] = 'OFF_DAY_ATTENDANCE';
+            }
 
             $log->update([
                 'clock_out_at' => $clockOut->utc(),

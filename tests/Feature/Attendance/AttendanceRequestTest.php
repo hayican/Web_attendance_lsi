@@ -2,6 +2,7 @@
 
 use App\Enums\AttendanceSource;
 use App\Enums\LocationType;
+use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Models\AttendanceLog;
@@ -10,6 +11,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
 use App\Models\Location;
 use App\Models\User;
+use App\Models\UserShiftSchedule;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -329,8 +331,13 @@ test('attendance request rejects duplicate pending and cancel removes stored fil
         'clock_out_time' => '17:00',
     ]))->assertStatus(302)->assertSessionHasErrors('work_date');
 
-    $this->actingAs($employee)->postJson("/attendance-requests/{$request->id}/cancel")->assertOk();
+    $cancelRes = $this->actingAs($employee)->postJson("/attendance-requests/{$request->id}/cancel")->assertOk();
     Storage::disk('local')->assertMissing($request->attachment_path);
+    $request->refresh();
+    expect($request->attachment_path)->toBeNull()
+        ->and($request->attachment_paths)->toBeNull()
+        ->and($cancelRes->json('attendance_request.attachment_url'))->toBeNull()
+        ->and($cancelRes->json('attendance_request.attachment_urls'))->toBe([]);
 
     CarbonImmutable::setTestNow();
 });
@@ -363,6 +370,47 @@ test('leave queue returns all pending attendance requests beyond history limit',
 
     $queue = $this->actingAs($hr)->get('/admin/leaves')->assertOk();
     expect($queue->original->getData()['page']['props']['attendanceRequests'])->toHaveCount(101);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request approve on manual day-off clears shift snapshot and marks OFF_DAY_ATTENDANCE', function () {
+    [$employee, $hr] = attendanceRequestSetup();
+    $workDate = '2026-12-06';
+
+    UserShiftSchedule::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => $workDate,
+        'shift_id' => null,
+        'is_day_off' => true,
+        'source' => ScheduleSource::MANUAL_OVERRIDE,
+        'created_by' => $hr->id,
+    ]);
+
+    $created = $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'work_date' => $workDate,
+        'request_type' => 'BOTH',
+        'clock_in_time' => '10:00',
+        'clock_out_time' => '14:00',
+        'reason' => 'Masuk lembur saat hari off.',
+    ]))->assertCreated();
+
+    $requestId = $created->json('attendance_request.id');
+
+    $this->actingAs($hr)->postJson("/admin/attendance-requests/{$requestId}/approve")->assertOk();
+
+    $log = AttendanceLog::query()
+        ->where('user_id', $employee->id)
+        ->whereDate('work_date', $workDate)
+        ->firstOrFail();
+
+    expect($log->shift_id)->toBeNull()
+        ->and($log->schedule_start_time)->toBeNull()
+        ->and($log->schedule_end_time)->toBeNull()
+        ->and($log->late_minutes)->toBe(0)
+        ->and($log->early_leave_minutes)->toBe(0)
+        ->and($log->clock_in_anomaly_flags)->toContain('OFF_DAY_ATTENDANCE')
+        ->and($log->clock_out_anomaly_flags)->toContain('OFF_DAY_ATTENDANCE');
 
     CarbonImmutable::setTestNow();
 });

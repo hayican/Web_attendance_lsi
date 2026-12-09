@@ -282,8 +282,8 @@ class ExportController extends Controller
 
                 $logShift = $log?->shift;
                 $hasValidAttendance = $log !== null
-                    && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
-                    && in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    && $log->clock_in_status === VerificationStatus::APPROVED
+                    && $log->clock_out_status === VerificationStatus::APPROVED
                     && $log->clock_out_at !== null;
                 $isCollectivePresent = $isDayOff && $isCollectiveLeave && $hasValidAttendance;
 

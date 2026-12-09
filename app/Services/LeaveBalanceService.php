@@ -284,7 +284,18 @@ class LeaveBalanceService
      */
     public function isBaseWorkDay(User $user, string $date): bool
     {
+        $user->loadMissing(['officeLocation', 'defaultShiftPattern']);
+        $schedule = $this->scheduleResolver->findSchedule($user, $date);
+
+        if ($schedule !== null && $schedule->compensation_source_date === null) {
+            return ! $schedule->is_day_off;
+        }
+
         $dayIso = CarbonImmutable::parse($date)->dayOfWeekIso;
+        if ($user->defaultShiftPattern !== null) {
+            return $user->defaultShiftPattern->shiftIdForIsoDay($dayIso) !== null;
+        }
+
         $workDays = $user->officeLocation->work_days ?? [1, 2, 3, 4, 5];
 
         return in_array($dayIso, $workDays, true);
