@@ -590,19 +590,12 @@
     const isOutsideRadius = $derived(
         distanceM !== null && distanceM > office.radius_m,
     );
-    const isInsideRadius = $derived(
-        distanceM !== null && distanceM <= office.radius_m,
-    );
     const isAccuracyPoor = $derived(
         accuracyM !== null &&
             (accuracyM > 100 || accuracyM > office.radius_m),
     );
 
     const geoRequiresNotes = $derived.by(() => {
-        if (!isClockOutMode && isInsideRadius) {
-            return false;
-        }
-
         if (distanceM !== null && distanceM > office.radius_m) {
             return true;
         }
@@ -646,10 +639,7 @@
 
         if (isAccuracyPoor) {
             return {
-                label:
-                    !isClockOutMode && !isOutsideRadius
-                        ? 'Di dalam radius kantor (sinyal GPS lemah, catatan opsional).'
-                        : 'Sinyal GPS lemah. Wajib tulis alasan.',
+                label: 'Sinyal GPS lemah. Wajib tulis alasan minimal 10 karakter.',
                 className: 'font-medium text-amber-800 dark:text-amber-300',
             };
         }
@@ -667,7 +657,7 @@
             reasons.push('Lokasi di luar radius atau sinyal GPS lemah');
         }
 
-        if (isDayOff && (isClockOutMode || !isInsideRadius)) {
+        if (isDayOff) {
             reasons.push('Masuk di hari libur (lembur)');
         }
 
@@ -675,7 +665,7 @@
             reasons.push(`Pulang ${earlyLeaveMinutes} menit lebih awal`);
         }
 
-        if (isRetryAfterEnd && !isInsideRadius) {
+        if (isRetryAfterEnd) {
             reasons.push('Absen ulang setelah jam shift selesai');
         }
 
@@ -903,14 +893,10 @@
                 return;
             }
 
-            const freshClockInInsideRadius =
-                !isClockOutMode && freshDistance <= office.radius_m;
-            const freshGeoNotes = freshClockInInsideRadius
-                ? false
-                : freshDistance > office.radius_m ||
-                  (freshAccuracy !== null &&
-                      (freshAccuracy > office.radius_m ||
-                          freshAccuracy > 100));
+            const freshGeoNotes =
+                freshDistance > office.radius_m ||
+                (freshAccuracy !== null &&
+                    (freshAccuracy > office.radius_m || freshAccuracy > 100));
 
             const now = Date.now() + clockOffsetMs;
             const freshEarlyLeave =
@@ -933,14 +919,13 @@
                 clockInMs >= effectiveEndMs;
 
             const trimmedNotes = notes.trim();
-            const freshRequiresNotes = freshClockInInsideRadius
-                ? latePermission
-                : freshGeoNotes ||
-                  isDayOff ||
-                  freshEarlyLeave ||
-                  freshRetryAfterEnd ||
-                  freshClockOutRetry ||
-                  latePermission;
+            const freshRequiresNotes =
+                freshGeoNotes ||
+                isDayOff ||
+                freshEarlyLeave ||
+                freshRetryAfterEnd ||
+                freshClockOutRetry ||
+                latePermission;
 
             if (freshRequiresNotes && trimmedNotes.length < 10) {
                 feedback = {

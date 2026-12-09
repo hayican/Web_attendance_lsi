@@ -7,6 +7,7 @@
         multiple = false,
         maxFiles = 1,
         maxSizeMb = 2,
+        maxTotalSizeMb = null as number | null,
         allowedMimeTypes = [] as string[],
         allowedExtensions = [] as string[],
         files = [] as File[],
@@ -21,6 +22,7 @@
         multiple?: boolean;
         maxFiles?: number;
         maxSizeMb?: number;
+        maxTotalSizeMb?: number | null;
         allowedMimeTypes?: string[];
         allowedExtensions?: string[];
         files?: File[];
@@ -73,7 +75,20 @@
         }
 
         if (!multiple) {
-            onFilesChange(validIncoming.slice(0, 1), null);
+            const single = validIncoming.slice(0, 1);
+            if (
+                maxTotalSizeMb !== null &&
+                single[0] &&
+                single[0].size > maxTotalSizeMb * 1024 * 1024
+            ) {
+                onFilesChange(
+                    files,
+                    `Total ukuran file maksimal ${maxTotalSizeMb} MB.`,
+                );
+                if (inputEl) inputEl.value = '';
+                return;
+            }
+            onFilesChange(single, null);
             if (inputEl) inputEl.value = '';
             return;
         }
@@ -86,6 +101,18 @@
             );
             if (inputEl) inputEl.value = '';
             return;
+        }
+
+        if (maxTotalSizeMb !== null) {
+            const totalBytes = merged.reduce((sum, file) => sum + file.size, 0);
+            if (totalBytes > maxTotalSizeMb * 1024 * 1024) {
+                onFilesChange(
+                    files,
+                    `Total ukuran file maksimal ${maxTotalSizeMb} MB.`,
+                );
+                if (inputEl) inputEl.value = '';
+                return;
+            }
         }
 
         onFilesChange(merged, null);

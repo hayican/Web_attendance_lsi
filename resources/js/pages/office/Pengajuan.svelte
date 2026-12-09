@@ -217,7 +217,6 @@
     let reason = $state('');
     let attachments = $state<File[]>([]);
     let attachmentError = $state<string | null>(null);
-    let fileInput = $state<HTMLInputElement | null>(null);
     let submitting = $state(false);
     let cancellingId = $state<number | null>(null);
     let cancelTarget = $state<LeaveRequestItem | null>(null);
@@ -547,11 +546,6 @@
         return { tab, date: dateParam, type: validType };
     }
 
-    const initialQuery = parseInitialQuery(page.url);
-
-    let activeTab = $state<ActiveTab>(initialQuery.tab);
-    let attFormOpen = $state(false);
-    let wasAttFormOpen = false;
     let attWorkDate = $state('');
     let attRequestType = $state<AttendanceRequestType>('BOTH');
     let attClockInTime = $state('');
@@ -559,7 +553,6 @@
     let attReason = $state('');
     let attAttachments = $state<File[]>([]);
     let attAttachmentError = $state<string | null>(null);
-    let attFileInput = $state<HTMLInputElement | null>(null);
     let attSubmitting = $state(false);
     let attFormError = $state<string | null>(null);
     let attCancelTarget = $state<AttendanceRequestItem | null>(null);
@@ -728,7 +721,6 @@
 
             if (queryKey !== lastAppliedQueryKey) {
                 lastAppliedQueryKey = queryKey;
-                activeTab = parsed.tab;
                 if (parsed.tab === 'absensi' || parsed.date) {
                     isAttendanceForm = true;
                 }
@@ -759,43 +751,6 @@
             }
         });
     });
-
-    $effect(() => {
-        const isOpen = attFormOpen;
-        if (!desktop && wasAttFormOpen && !isOpen) {
-            untrack(() => {
-                attFormError = null;
-            });
-        }
-        wasAttFormOpen = isOpen;
-    });
-
-    function switchTab(nextTab: ActiveTab) {
-        activeTab = nextTab;
-        if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.set('tab', nextTab);
-            url.searchParams.delete('date');
-            url.searchParams.delete('type');
-            window.history.replaceState(
-                window.history.state,
-                '',
-                url.toString(),
-            );
-        }
-    }
-
-    function openAttForm() {
-        attFormOpen = true;
-        attFormError = null;
-        attClockInTime = '';
-        attClockOutTime = '';
-        attReason = '';
-        clearAttAttachment();
-        if (attWorkDate === '' && requestableCalendarDays.length > 0) {
-            selectAttDate(requestableCalendarDays[0]);
-        }
-    }
 
     function clearAttAttachment() {
         attAttachments = [];
@@ -919,7 +874,6 @@
             }
 
             formOpen = false;
-            attFormOpen = false;
             attClockInTime = selectedAttDay?.shift_start ?? '08:00';
             attClockOutTime = selectedAttDay?.shift_end ?? '16:00';
             attReason = '';
@@ -1594,11 +1548,13 @@
                     <FileDropzone
                         multiple
                         maxFiles={10}
+                        maxSizeMb={2}
+                        maxTotalSizeMb={20}
                         accept=".jpg,.jpeg,.png,.pdf"
                         allowedMimeTypes={['image/jpeg', 'image/png', 'application/pdf']}
                         files={attachments}
                         error={attachmentError}
-                        hint="Maksimal 2 MB"
+                        hint="Maksimal 2 MB/file, total 20 MB (maks. 10 file)"
                         placeholder="Pilih foto/file dari galeri atau tarik ke sini"
                         tone={type === 'SAKIT'
                             ? hasAttachment
@@ -1890,11 +1846,13 @@
                 <FileDropzone
                     multiple
                     maxFiles={10}
+                    maxSizeMb={2}
+                    maxTotalSizeMb={20}
                     accept="image/jpeg,image/png,application/pdf"
                     allowedMimeTypes={['image/jpeg', 'image/png', 'application/pdf']}
                     files={attAttachments}
                     error={attAttachmentError}
-                    hint="Maksimal 2 MB"
+                    hint="Maksimal 2 MB/file, total 20 MB (maks. 10 file)"
                     placeholder="Pilih foto/file dari galeri atau tarik ke sini"
                     tone={attAttachments.length > 0 ? 'success' : 'danger'}
                     onFilesChange={(next, err) => {

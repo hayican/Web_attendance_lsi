@@ -156,6 +156,7 @@
     let submitting = $state(false);
     let pendingVisitInKey = $state<string | null>(null);
     let pendingVisitOutKey = $state<string | null>(null);
+    let visitOutNotesError = $state<string | null>(null);
     let feedback = $state<{ type: 'error' | 'success'; message: string } | null>(
         null,
     );
@@ -176,6 +177,7 @@
                 if (feedback?.type === 'error') {
                     feedback = null;
                 }
+                visitOutNotesError = null;
             });
         }
         wasAnySheetOpen = anyOpen;
@@ -641,6 +643,7 @@
     function openVisitOutSheet() {
         if (!canVisitOut) return;
         feedback = null;
+        visitOutNotesError = null;
         visitOutSheetOpen = true;
     }
 
@@ -846,17 +849,24 @@
     async function submitVisitOut() {
         if (submitting || activeVisit === null) return;
         const trimmedNotes = visitOutNotes.trim();
+        visitOutNotesError = null;
         if (selectedCategoryIds.length === 0 && trimmedNotes.length === 0) {
+            const msg =
+                'Pilih minimal 1 kategori aktivitas atau isi catatan kunjungan.';
+            visitOutNotesError = msg;
             feedback = {
                 type: 'error',
-                message: 'Pilih minimal 1 kategori aktivitas atau isi catatan kunjungan.',
+                message: msg,
             };
             return;
         }
         if (visitOutPoorAccuracy && trimmedNotes.length < 10) {
+            const msg =
+                'Sinyal GPS lemah. Tulis catatan kunjungan minimal 10 karakter.';
+            visitOutNotesError = msg;
             feedback = {
                 type: 'error',
-                message: 'Sinyal GPS lemah. Tulis catatan kunjungan minimal 10 karakter.',
+                message: msg,
             };
             return;
         }
@@ -907,14 +917,19 @@
             const data = await readJson(res);
 
             if (!res.ok) {
+                pendingVisitOutKey = null;
+                const serverNotesErr = data.errors?.visit_notes?.[0] ?? null;
+                const msg = requestErrorMessage(res, data, 'Visit Out gagal.');
+                visitOutNotesError = serverNotesErr;
                 feedback = {
                     type: 'error',
-                    message: requestErrorMessage(res, data, 'Visit Out gagal.'),
+                    message: msg,
                 };
                 return;
             }
 
             pendingVisitOutKey = null;
+            visitOutNotesError = null;
             visitOutNotes = '';
             selectedCategoryIds = [];
             clearVisitOutDraft(completedVisitId);
@@ -1706,7 +1721,7 @@
                             ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
                             : gpsUnavailable
                               ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700 dark:text-red-400' }
-                              : { label: 'Lokasi siap dikirim.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
+                              : { label: 'Sinyal GPS siap. Jika di luar radius toko, catatan wajib minimal 10 karakter.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
                     )}
 
                     <div>
@@ -1764,29 +1779,47 @@
                                 </span>
                             {:else}
                                 <span class="text-[11px] text-muted-foreground">
-                                    Opsional jika aktivitas dipilih
+                                    Wajib ≥10 karakter jika luar radius / GPS lemah
                                 </span>
                             {/if}
                         </div>
                         <textarea
                             id="visit-out-notes"
                             bind:value={visitOutNotes}
+                            oninput={() => {
+                                pendingVisitOutKey = null;
+                                visitOutNotesError = null;
+                            }}
                             rows="3"
                             maxlength="1000"
                             placeholder={visitOutPoorAccuracy
                                 ? 'Sinyal GPS lemah / di luar radius: tulis catatan minimal 10 karakter'
-                                : 'Ringkasan hasil kunjungan (wajib jika tidak memilih aktivitas)'}
-                            class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                                : 'Ringkasan hasil kunjungan (wajib min. 10 karakter jika di luar radius toko / GPS lemah, atau jika tanpa aktivitas)'}
+                            class="mt-1.5 w-full rounded-[10px] border bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none {visitOutNotesError
+                                ? 'border-red-500 dark:border-red-500'
+                                : 'border-input'}"
                         ></textarea>
-                        <p class="mt-1 text-[11px] text-muted-foreground">
-                            Jika lokasi di luar radius atau akurasi GPS rendah, catatan wajib minimal 10 karakter.
+                        {#if visitOutNotesError}
+                            <p
+                                role="alert"
+                                class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400"
+                            >
+                                {visitOutNotesError}
+                            </p>
+                        {/if}
+                        <p class="mt-1.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] leading-4 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                            Apabila Anda berada di luar radius toko atau sinyal GPS lemah, catatan minimal 10 karakter wajib diisi (draft tersimpan otomatis).
                         </p>
                     </div>
 
                     {#if feedback?.type === 'error'}
-                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
-                            {feedback.message}
-                        </p>
+                        <div
+                            role="alert"
+                            class="animate-nudge-x flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                        >
+                            <AlertTriangle class="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
+                            <span>{feedback.message}</span>
+                        </div>
                     {/if}
 
                     <div class="flex flex-col gap-2.5">
