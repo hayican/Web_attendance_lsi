@@ -281,7 +281,7 @@
             </Button>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-primary/90"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                 onclick={openCreateUser}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Karyawan
@@ -497,7 +497,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-primary text-primary-foreground hover:bg-primary/90"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!resetTarget) return;
                         modalError = null;
@@ -581,7 +581,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-primary text-primary-foreground hover:bg-primary/90"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!balanceTarget) return;
                         modalError = null;
@@ -730,7 +730,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-primary text-primary-foreground hover:bg-primary/90"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         if (!overrideTarget) return;
                         modalError = null;
@@ -865,7 +865,7 @@
                 <Button
                     size="sm"
                     disabled={busy || csvBalanceRows.length === 0 || csvBalanceRows.some((r) => r.hasError)}
-                    class="bg-primary text-primary-foreground hover:bg-primary/90"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         modalError = null;
                         const ok = await sendJson(

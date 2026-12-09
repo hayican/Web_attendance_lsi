@@ -230,7 +230,7 @@
 
         <Button
             size="sm"
-            class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+            class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17]"
             onclick={() => {
                 wizardOpen = true;
             }}
@@ -352,7 +352,7 @@
             <Button
                 type="submit"
                 size="sm"
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs text-primary-foreground hover:bg-primary/90"
+                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs text-primary-foreground hover:bg-[#4E2E17]"
             >
                 Terapkan
             </Button>
@@ -659,7 +659,7 @@
                     <Button
                         type="button"
                         size="sm"
-                        class="bg-primary text-primary-foreground hover:bg-primary/90"
+                        class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                         onclick={() => {
                             const id = detailUser?.id ?? null;
                             closeDetail();

@@ -224,7 +224,7 @@
         />
         <Button
             size="sm"
-            class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
+            class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
             onclick={applyFilters}
         >
             Filter

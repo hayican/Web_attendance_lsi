@@ -169,7 +169,7 @@
             </Button>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-primary/90"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                 onclick={() => locModal?.open('OUTLET', null)}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Outlet
@@ -221,7 +221,7 @@
                                     {#if loc.status === 'PENDING_VERIFICATION'}
                                         <Button
                                             size="sm"
-                                            class="h-7 cursor-pointer bg-primary px-2 text-[11px] text-primary-foreground hover:bg-primary/90"
+                                            class="h-7 cursor-pointer bg-primary px-2 text-[11px] text-primary-foreground hover:bg-[#4E2E17]"
                                             onclick={() => openNooModal(loc)}
                                         >
                                             <ShieldCheck class="mr-1 size-3" /> Verifikasi NOO
@@ -408,7 +408,7 @@
                 <Button
                     size="sm"
                     disabled={busy || csvOutletRows.length === 0 || csvOutletRows.some((r) => r.unsafe)}
-                    class="bg-primary text-primary-foreground hover:bg-primary/90"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
                     onclick={async () => {
                         modalError = null;
                         const ok = await sendJson(
