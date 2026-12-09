@@ -26,7 +26,6 @@ use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -80,9 +79,12 @@ class LeaveController extends Controller
             ->get()
             ->map(function (LeaveRequest $item): array {
                 $arr = $item->toArray();
-                $arr['attachment_url'] = $item->attachment_path !== null
-                    ? $this->imageEvidence->signedUrl($item->attachment_path)
-                    : null;
+                $paths = (array) ($item->attachment_paths ?? []);
+                if ($paths === [] && $item->attachment_path !== null) {
+                    $paths = [$item->attachment_path];
+                }
+                $arr['attachment_url'] = $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null;
+                $arr['attachment_urls'] = array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths);
 
                 return $arr;
             });
@@ -95,10 +97,18 @@ class LeaveController extends Controller
             ->latest('id')
             ->limit(30)
             ->get()
-            ->map(fn (AttendanceRequest $item): array => [
-                ...$item->toArray(),
-                'attachment_url' => $this->imageEvidence->signedUrl($item->attachment_path),
-            ]);
+            ->map(function (AttendanceRequest $item): array {
+                $paths = (array) ($item->attachment_paths ?? []);
+                if ($paths === [] && $item->attachment_path !== null) {
+                    $paths = [$item->attachment_path];
+                }
+
+                return [
+                    ...$item->toArray(),
+                    'attachment_url' => $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null,
+                    'attachment_urls' => array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths),
+                ];
+            });
         $cutiDaysByMonth = $this->cutiDaysByMonth(
             $user,
             $todayLocal,
@@ -137,8 +147,19 @@ class LeaveController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
-            'attachment' => ['nullable', 'file', 'max:2048'],
+            'attachments' => ['nullable', 'array', 'max:10'],
+            'attachments.*' => ['file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
         ]);
+
+        $files = array_values(array_filter([
+            ...($request->file('attachments') ?? []),
+            $request->file('attachment'),
+        ]));
+
+        if (count($files) > 10) {
+            throw ValidationException::withMessages(['attachments' => ['Maksimal 10 lampiran per pengajuan.']]);
+        }
 
         $type = LeaveType::from((string) $validated['type']);
         $timezone = $user->officeLocation->timezone;
@@ -187,7 +208,7 @@ class LeaveController extends Controller
             }
         }
 
-        if ($type === LeaveType::SAKIT && ! $request->hasFile('attachment')) {
+        if ($type === LeaveType::SAKIT && $files === []) {
             throw ValidationException::withMessages([
                 'attachment' => ['Surat Keterangan Dokter (SKD) wajib dilampirkan untuk pengajuan Sakit.'],
             ]);
@@ -402,12 +423,22 @@ class LeaveController extends Controller
             $monthlyLimitWarning = $this->exceedsMonthlyLeaveLimit($user->id, $dayRows);
         }
 
-        $attachmentPath = null;
-        if ($request->hasFile('attachment')) {
-            /** @var UploadedFile $file */
-            $file = $request->file('attachment');
-            $attachmentPath = $this->imageEvidence->storeLeaveAttachment($file, $user->id);
+        $attachmentPaths = [];
+        foreach ($files as $file) {
+            $path = $file->storeAs(
+                'leave-attachments/'.$user->id,
+                uniqid('leave_', true).'.'.$file->getClientOriginalExtension(),
+                'local',
+            );
+
+            if ($path === false) {
+                throw ValidationException::withMessages(['attachments' => ['Gagal menyimpan lampiran.']]);
+            }
+
+            $attachmentPaths[] = $path;
         }
+
+        $attachmentPath = $attachmentPaths[0] ?? null;
 
         try {
             $leaveRequest = DB::transaction(function () use (
@@ -419,6 +450,7 @@ class LeaveController extends Controller
                 $totalDays,
                 $validated,
                 $attachmentPath,
+                $attachmentPaths,
                 $dayRows,
                 $perYearCuti,
                 $todayLocal,
@@ -534,6 +566,7 @@ class LeaveController extends Controller
                     'total_days' => $totalDays,
                     'reason' => trim((string) $validated['reason']),
                     'attachment_path' => $attachmentPath,
+                    'attachment_paths' => $attachmentPaths !== [] ? $attachmentPaths : null,
                     'status' => LeaveStatus::PENDING,
                 ]);
 
@@ -559,8 +592,8 @@ class LeaveController extends Controller
                 return $header;
             });
         } catch (Throwable $e) {
-            if ($attachmentPath !== null) {
-                $this->imageEvidence->delete($attachmentPath);
+            foreach ($attachmentPaths as $storedPath) {
+                $this->imageEvidence->delete($storedPath);
             }
 
             throw $e;

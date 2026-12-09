@@ -20,8 +20,9 @@ class EvidenceController extends Controller
 
         $isEvidence = str_starts_with($path, 'evidence/');
         $isAttendanceRequest = str_starts_with($path, 'attendance-requests/');
+        $isLeaveAttachment = str_starts_with($path, 'leave-attachments/');
 
-        if ($path === '' || str_contains($path, '..') || (! $isEvidence && ! $isAttendanceRequest)) {
+        if ($path === '' || str_contains($path, '..') || (! $isEvidence && ! $isAttendanceRequest && ! $isLeaveAttachment)) {
             abort(404);
         }
 
