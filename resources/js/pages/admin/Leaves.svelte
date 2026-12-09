@@ -35,6 +35,7 @@
         reason: string;
         status: string;
         attachment_url?: string | null;
+        attachment_urls?: string[];
         reject_reason?: string | null;
         hr_conflict_warning?: boolean;
         monthly_limit_warning?: boolean;
@@ -67,6 +68,7 @@
         reject_reason: string | null;
         reviewed_at: string | null;
         attachment_url: string | null;
+        attachment_urls?: string[];
         reviewer?: { id?: number; name: string } | null;
         user: {
             id: number;
@@ -116,6 +118,16 @@
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border whitespace-nowrap';
+
+    function attachmentLinksOf(item: {
+        attachment_url?: string | null;
+        attachment_urls?: string[];
+    }): string[] {
+        if (item.attachment_urls && item.attachment_urls.length > 0) {
+            return item.attachment_urls;
+        }
+        return item.attachment_url ? [item.attachment_url] : [];
+    }
 
     const filteredRequests = $derived(
         requests.filter((r) => {
@@ -729,16 +741,22 @@
                                     </td>
                                     <td class="max-w-xs px-2.5 py-2 text-xs">
                                         <p class="text-foreground">{req.reason}</p>
-                                        {#if req.attachment_url}
-                                            <a
-                                                href={req.attachment_url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                                            >
-                                                <FileText class="size-3" />
-                                                Lihat Lampiran
-                                            </a>
+                                        {#if attachmentLinksOf(req).length > 0}
+                                            <div class="mt-1 flex flex-wrap gap-2">
+                                                {#each attachmentLinksOf(req) as url, idx (url)}
+                                                    <a
+                                                        href={url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                                                    >
+                                                        <FileText class="size-3" />
+                                                        {attachmentLinksOf(req).length > 1
+                                                            ? `Lampiran ${idx + 1}`
+                                                            : 'Lihat Lampiran'}
+                                                    </a>
+                                                {/each}
+                                            </div>
                                         {/if}
                                     </td>
                                     <td class="px-2.5 py-2">
@@ -943,16 +961,22 @@
                                                 Ditolak: {req.reject_reason}
                                             </p>
                                         {/if}
-                                        {#if req.attachment_url}
-                                            <a
-                                                href={req.attachment_url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                class="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                                            >
-                                                <FileText class="size-3" />
-                                                Lihat Lampiran
-                                            </a>
+                                        {#if attachmentLinksOf(req).length > 0}
+                                            <div class="mt-1 flex flex-wrap gap-2">
+                                                {#each attachmentLinksOf(req) as url, idx (url)}
+                                                    <a
+                                                        href={url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                                                    >
+                                                        <FileText class="size-3" />
+                                                        {attachmentLinksOf(req).length > 1
+                                                            ? `Lampiran ${idx + 1}`
+                                                            : 'Lihat Lampiran'}
+                                                    </a>
+                                                {/each}
+                                            </div>
                                         {/if}
                                     </td>
                                     <td class="px-2.5 py-2">

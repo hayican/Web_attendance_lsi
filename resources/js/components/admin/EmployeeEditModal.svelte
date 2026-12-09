@@ -3,6 +3,7 @@
     import { onDestroy, untrack } from 'svelte';
     import X from '@lucide/svelte/icons/x';
     import { Button } from '@/components/ui/button';
+    import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
     import { notify } from '@/lib/statusNotify.svelte';
@@ -514,20 +515,28 @@
                         <span class="mb-1 block font-medium">Jabatan</span>
                         <Input bind:value={jobPosition} class="h-9 text-xs" />
                     </label>
-                    <label class="block md:col-span-2">
-                        <span class="mb-1 block font-medium">
-                            Foto Profil Referensi Baru (JPG/PNG/WebP max 2MB, opsional)
+                    <div class="block md:col-span-2">
+                        <span class="mb-1.5 block font-medium">
+                            Foto Profil Referensi Baru (opsional)
                         </span>
-                        <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            disabled={isSelfEdit}
-                            onchange={(e) => {
-                                photoFile = e.currentTarget.files?.[0] ?? null;
-                            }}
-                            class="block w-full text-xs text-foreground"
-                        />
-                    </label>
+                        {#if isSelfEdit}
+                            <p class="rounded-xl border border-dashed border-border bg-muted/50 px-3 py-3 text-center text-xs text-muted-foreground">
+                                Tidak dapat mengubah foto profil akun sendiri.
+                            </p>
+                        {:else}
+                            <FileDropzone
+                                compact
+                                accept="image/jpeg,image/png,image/webp"
+                                allowedMimeTypes={['image/jpeg', 'image/png', 'image/webp']}
+                                files={photoFile ? [photoFile] : []}
+                                hint="Maksimal 2 MB"
+                                placeholder="Pilih foto atau tarik ke sini"
+                                onFilesChange={(next) => {
+                                    photoFile = next[0] ?? null;
+                                }}
+                            />
+                        {/if}
+                    </div>
                     <label class="flex items-center gap-2 md:col-span-2">
                         <input type="checkbox" bind:checked={isActive} disabled={isSelfEdit} />
                         <span>Akun Aktif</span>

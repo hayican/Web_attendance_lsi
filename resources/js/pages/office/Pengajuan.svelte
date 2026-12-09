@@ -1,19 +1,17 @@
 <script lang="ts">
     import { untrack } from 'svelte';
-    import { fade, fly } from 'svelte/transition';
     import { page, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
-    import Clock from '@lucide/svelte/icons/clock';
     import FileText from '@lucide/svelte/icons/file-text';
     import Paperclip from '@lucide/svelte/icons/paperclip';
     import Plus from '@lucide/svelte/icons/plus';
-    import Upload from '@lucide/svelte/icons/upload';
     import AppHead from '@/components/AppHead.svelte';
     import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent } from '@/components/ui/dialog';
+    import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { readXsrfToken } from '@/lib/gpsClient';
@@ -42,6 +40,7 @@
         reviewer: { name: string } | null;
         days: LeaveDay[];
         attachment_url: string | null;
+        attachment_urls?: string[];
     };
 
     type LeaveCalendar = {
@@ -84,6 +83,7 @@
         reject_reason: string | null;
         reviewed_at: string | null;
         attachment_url: string | null;
+        attachment_urls?: string[];
         reviewer: { id?: number; name: string } | null;
     };
 
@@ -215,7 +215,7 @@
     // svelte-ignore state_referenced_locally
     let endDate = $state(desktop ? todayDate : '');
     let reason = $state('');
-    let attachment = $state<File | null>(null);
+    let attachments = $state<File[]>([]);
     let attachmentError = $state<string | null>(null);
     let fileInput = $state<HTMLInputElement | null>(null);
     let submitting = $state(false);
@@ -329,9 +329,9 @@
     const hasUnpublishedDates = $derived(unpublishedDates.length > 0);
     const reasonInvalid = $derived(reason.trim().length < 3);
     const attachmentMissing = $derived(
-        type === 'SAKIT' && attachment === null,
+        type === 'SAKIT' && attachments.length === 0,
     );
-    const hasAttachment = $derived(attachment !== null);
+    const hasAttachment = $derived(attachments.length > 0);
 
     const canSubmit = $derived(
         !submitting &&
@@ -372,55 +372,8 @@
     }
 
     function clearAttachment() {
-        attachment = null;
+        attachments = [];
         attachmentError = null;
-
-        if (fileInput) {
-            fileInput.value = '';
-        }
-    }
-
-    let leaveDragging = $state(false);
-    let attDragging = $state(false);
-
-    function applyLeaveFile(file: File | null, input?: HTMLInputElement | null) {
-        attachmentError = null;
-
-        if (file === null) {
-            attachment = null;
-            return;
-        }
-
-        if (file.size > 2 * 1024 * 1024) {
-            attachment = null;
-            attachmentError = 'Ukuran lampiran maksimal 2 MB.';
-            if (input) input.value = '';
-            return;
-        }
-
-        if (
-            !['image/jpeg', 'image/png', 'application/pdf'].includes(
-                file.type,
-            )
-        ) {
-            attachment = null;
-            attachmentError = 'Lampiran wajib berupa JPG, PNG, atau PDF.';
-            if (input) input.value = '';
-            return;
-        }
-
-        attachment = file;
-    }
-
-    function handleFileChange(event: Event) {
-        const input = event.currentTarget as HTMLInputElement;
-        applyLeaveFile(input.files?.[0] ?? null, input);
-    }
-
-    function handleLeaveDrop(event: DragEvent) {
-        event.preventDefault();
-        leaveDragging = false;
-        applyLeaveFile(event.dataTransfer?.files?.[0] ?? null, fileInput);
     }
 
     async function submitLeave() {
@@ -440,9 +393,11 @@
 
             if (
                 (type === 'SAKIT' || type === 'IZIN') &&
-                attachment !== null
+                attachments.length > 0
             ) {
-                form.append('attachment', attachment);
+                for (const file of attachments) {
+                    form.append('attachments[]', file);
+                }
             }
 
             const res = await fetch('/leave', {
@@ -602,7 +557,7 @@
     let attClockInTime = $state('');
     let attClockOutTime = $state('');
     let attReason = $state('');
-    let attAttachment = $state<File | null>(null);
+    let attAttachments = $state<File[]>([]);
     let attAttachmentError = $state<string | null>(null);
     let attFileInput = $state<HTMLInputElement | null>(null);
     let attSubmitting = $state(false);
@@ -718,15 +673,13 @@
             (needsClockOut && attClockOutTime.trim() === '') ||
             attTimeOutOfShift,
     );
-    const attReasonInvalid = $derived(attReason.trim().length < 10);
-    const attAttachmentMissing = $derived(attAttachment === null);
+    const attAttachmentMissing = $derived(attAttachments.length === 0);
 
     const canSubmitAttendance = $derived(
         !attSubmitting &&
             !attDateInvalid &&
             !attTypeInvalid &&
             !attTimeInvalid &&
-            !attReasonInvalid &&
             !attAttachmentMissing &&
             attAttachmentError === null,
     );
@@ -845,51 +798,8 @@
     }
 
     function clearAttAttachment() {
-        attAttachment = null;
+        attAttachments = [];
         attAttachmentError = null;
-        if (attFileInput) {
-            attFileInput.value = '';
-        }
-    }
-
-    function applyAttFile(file: File | null, input?: HTMLInputElement | null) {
-        attAttachmentError = null;
-
-        if (file === null) {
-            attAttachment = null;
-            return;
-        }
-
-        if (file.size > 2 * 1024 * 1024) {
-            attAttachment = null;
-            attAttachmentError = 'Ukuran lampiran maksimal 2 MB.';
-            if (input) input.value = '';
-            return;
-        }
-
-        if (
-            !['image/jpeg', 'image/png', 'application/pdf'].includes(
-                file.type,
-            )
-        ) {
-            attAttachment = null;
-            attAttachmentError = 'Lampiran wajib berupa JPG, PNG, atau PDF.';
-            if (input) input.value = '';
-            return;
-        }
-
-        attAttachment = file;
-    }
-
-    function handleAttFileChange(event: Event) {
-        const input = event.currentTarget as HTMLInputElement;
-        applyAttFile(input.files?.[0] ?? null, input);
-    }
-
-    function handleAttDrop(event: DragEvent) {
-        event.preventDefault();
-        attDragging = false;
-        applyAttFile(event.dataTransfer?.files?.[0] ?? null, attFileInput);
     }
 
     function miniCalToneClass(
@@ -936,6 +846,16 @@
         return { weekday, day, month };
     }
 
+    function attachmentLinksOf(item: {
+        attachment_url?: string | null;
+        attachment_urls?: string[];
+    }): string[] {
+        if (item.attachment_urls && item.attachment_urls.length > 0) {
+            return item.attachment_urls;
+        }
+        return item.attachment_url ? [item.attachment_url] : [];
+    }
+
     function attendanceTypeLabel(reqType: AttendanceRequestType): string {
         switch (reqType) {
             case 'CLOCK_IN':
@@ -950,7 +870,7 @@
     }
 
     async function submitAttendanceRequest() {
-        if (!canSubmitAttendance || attAttachment === null) {
+        if (!canSubmitAttendance || attAttachments.length === 0) {
             return;
         }
 
@@ -968,7 +888,9 @@
                 form.append('clock_out_time', attClockOutTime.trim());
             }
             form.append('reason', attReason.trim());
-            form.append('attachment', attAttachment);
+            for (const file of attAttachments) {
+                form.append('attachments[]', file);
+            }
 
             const res = await fetch('/attendance-requests', {
                 method: 'POST',
@@ -1283,16 +1205,22 @@
                             </p>
                         {/if}
 
-                        {#if item.attachment_url}
-                            <a
-                                href={item.attachment_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
-                            >
-                                <Paperclip class="size-3.5" strokeWidth={1.5} />
-                                Lihat lampiran
-                            </a>
+                        {#if attachmentLinksOf(item).length > 0}
+                            <div class="mt-2 flex flex-wrap gap-3">
+                                {#each attachmentLinksOf(item) as url, idx (url)}
+                                    <a
+                                        href={url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        class="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                                    >
+                                        <Paperclip class="size-3.5" strokeWidth={1.5} />
+                                        {attachmentLinksOf(item).length > 1
+                                            ? `Lampiran ${idx + 1}`
+                                            : 'Lihat lampiran'}
+                                    </a>
+                                {/each}
+                            </div>
                         {/if}
 
                         <div
@@ -1662,78 +1590,27 @@
                         Lampiran (opsional)
                     {/if}
                 </p>
-                <label
-                    ondragenter={(e) => {
-                        e.preventDefault();
-                        leaveDragging = true;
-                    }}
-                    ondragover={(e) => {
-                        e.preventDefault();
-                        leaveDragging = true;
-                    }}
-                    ondragleave={() => (leaveDragging = false)}
-                    ondrop={handleLeaveDrop}
-                    class="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-4 text-center transition-all duration-200 active:scale-[0.99] {leaveDragging
-                        ? 'scale-[1.01] border-primary bg-primary/5 ring-2 ring-primary/20'
-                        : 'border-border bg-card/70 hover:border-primary/50 hover:bg-card'}"
-                >
-                    <input
-                        bind:this={fileInput}
-                        type="file"
+                <div class="mt-2">
+                    <FileDropzone
+                        multiple
+                        maxFiles={10}
                         accept=".jpg,.jpeg,.png,.pdf"
-                        onchange={handleFileChange}
-                        class="sr-only"
-                    />
-                    <span
-                        class="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground transition-transform duration-200 {leaveDragging
-                            ? '-translate-y-1 scale-110 bg-primary/15 text-primary'
-                            : ''}"
-                    >
-                        <Upload class="size-4" strokeWidth={1.75} />
-                    </span>
-                    <span class="text-xs font-medium text-foreground">
-                        {leaveDragging
-                            ? 'Lepaskan file di sini...'
-                            : attachment
-                              ? 'Ganti file lampiran'
-                              : 'Pilih dari galeri atau tarik file ke sini'}
-                    </span>
-                    <span
-                        class="text-[11px] {type === 'SAKIT'
+                        allowedMimeTypes={['image/jpeg', 'image/png', 'application/pdf']}
+                        files={attachments}
+                        error={attachmentError}
+                        hint="Maksimal 2 MB"
+                        placeholder="Pilih foto/file dari galeri atau tarik ke sini"
+                        tone={type === 'SAKIT'
                             ? hasAttachment
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-red-700 dark:text-red-400'
-                            : 'text-muted-foreground'}"
-                    >
-                        Format JPG/PNG/PDF, maksimal 2 MB.
-                    </span>
-                </label>
-                {#if attachment}
-                    <div
-                        in:fly={{ y: 6, duration: 200 }}
-                        out:fade={{ duration: 150 }}
-                        class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-card px-3 py-2 dark:border-emerald-800/50"
-                    >
-                        <p class="truncate text-xs font-medium text-foreground">
-                            {attachment.name},
-                            <span class="tabular-nums text-muted-foreground">
-                                {Math.round(attachment.size / 1024)} KB
-                            </span>
-                        </p>
-                        <button
-                            type="button"
-                            class="shrink-0 cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
-                            onclick={clearAttachment}
-                        >
-                            Hapus
-                        </button>
-                    </div>
-                {/if}
-                {#if attachmentError}
-                    <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
-                        {attachmentError}
-                    </p>
-                {/if}
+                                ? 'success'
+                                : 'danger'
+                            : 'default'}
+                        onFilesChange={(next, err) => {
+                            attachments = next;
+                            attachmentError = err;
+                        }}
+                    />
+                </div>
             </div>
         {/if}
 
@@ -1979,111 +1856,53 @@
 
         <div>
             <label class="block text-xs font-medium text-foreground">
-                Alasan pengajuan
+                Alasan pengajuan (opsional)
                 <textarea
                     bind:value={attReason}
                     rows="3"
                     maxlength="1000"
-                    placeholder="Jelaskan alasan pengajuan absensi (minimal 10 karakter)…"
+                    placeholder="Tulis alasan pengajuan absensi (opsional)…"
                     class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                 ></textarea>
             </label>
-            {#if attReasonInvalid}
-                <p class="mt-1 text-xs text-muted-foreground">
-                    Alasan wajib minimal 10 karakter ({attReason.trim().length}/10).
-                </p>
-            {/if}
         </div>
 
         <div
-            class="rounded-2xl border p-3.5 {attAttachment !== null
+            class="rounded-2xl border p-3.5 {attAttachments.length > 0
                 ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/40'
                 : 'border-red-200 bg-red-50/70 dark:border-red-800/60 dark:bg-red-950/40'}"
         >
             <p
-                class="flex items-center gap-1.5 text-xs font-medium {attAttachment !==
-                null
+                class="flex items-center gap-1.5 text-xs font-medium {attAttachments.length >
+                0
                     ? 'text-emerald-800 dark:text-emerald-300'
                     : 'text-red-800 dark:text-red-300'}"
             >
-                {#if attAttachment !== null}
+                {#if attAttachments.length > 0}
                     <CircleCheck class="size-4" strokeWidth={1.5} />
-                    Lampiran bukti (terlampir)
+                    Lampiran bukti ({attAttachments.length} terlampir)
                 {:else}
                     <FileText class="size-4" strokeWidth={1.5} />
                     Lampiran bukti dari galeri (wajib)
                 {/if}
             </p>
-            <label
-                ondragenter={(e) => {
-                    e.preventDefault();
-                    attDragging = true;
-                }}
-                ondragover={(e) => {
-                    e.preventDefault();
-                    attDragging = true;
-                }}
-                ondragleave={() => (attDragging = false)}
-                ondrop={handleAttDrop}
-                class="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-4 text-center transition-all duration-200 active:scale-[0.99] {attDragging
-                    ? 'scale-[1.01] border-primary bg-primary/5 ring-2 ring-primary/20'
-                    : 'border-border bg-card/70 hover:border-primary/50 hover:bg-card'}"
-            >
-                <input
-                    bind:this={attFileInput}
-                    type="file"
+            <div class="mt-2">
+                <FileDropzone
+                    multiple
+                    maxFiles={10}
                     accept="image/jpeg,image/png,application/pdf"
-                    onchange={handleAttFileChange}
-                    class="sr-only"
+                    allowedMimeTypes={['image/jpeg', 'image/png', 'application/pdf']}
+                    files={attAttachments}
+                    error={attAttachmentError}
+                    hint="Maksimal 2 MB"
+                    placeholder="Pilih foto/file dari galeri atau tarik ke sini"
+                    tone={attAttachments.length > 0 ? 'success' : 'danger'}
+                    onFilesChange={(next, err) => {
+                        attAttachments = next;
+                        attAttachmentError = err;
+                    }}
                 />
-                <span
-                    class="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground transition-transform duration-200 {attDragging
-                        ? '-translate-y-1 scale-110 bg-primary/15 text-primary'
-                        : ''}"
-                >
-                    <Upload class="size-4" strokeWidth={1.75} />
-                </span>
-                <span class="text-xs font-medium text-foreground">
-                    {attDragging
-                        ? 'Lepaskan file di sini...'
-                        : attAttachment
-                          ? 'Ganti file lampiran'
-                          : 'Pilih dari galeri atau tarik file ke sini'}
-                </span>
-                <span
-                    class="text-[11px] {attAttachment !== null
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-red-700 dark:text-red-400'}"
-                >
-                    Format JPG/PNG/PDF, maksimal 2 MB.
-                </span>
-            </label>
-            {#if attAttachment}
-                <div
-                    in:fly={{ y: 6, duration: 200 }}
-                    out:fade={{ duration: 150 }}
-                    class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-card px-3 py-2 dark:border-emerald-800/50"
-                >
-                    <p class="truncate text-xs font-medium text-foreground">
-                        {attAttachment.name},
-                        <span class="tabular-nums text-muted-foreground">
-                            {Math.round(attAttachment.size / 1024)} KB
-                        </span>
-                    </p>
-                    <button
-                        type="button"
-                        class="shrink-0 cursor-pointer text-xs font-medium text-red-700 hover:underline dark:text-red-400"
-                        onclick={clearAttAttachment}
-                    >
-                        Hapus
-                    </button>
-                </div>
-            {/if}
-            {#if attAttachmentError}
-                <p class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
-                    {attAttachmentError}
-                </p>
-            {/if}
+            </div>
         </div>
 
         {#if attFormError}

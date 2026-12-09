@@ -3,13 +3,13 @@
     import ShieldCheck from '@lucide/svelte/icons/shield-check';
     import Upload from '@lucide/svelte/icons/upload';
     import { Button } from '@/components/ui/button';
+    import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { timezoneLabel } from '@/lib/timezone';
     import LocationModal from './LocationModal.svelte';
     import {
         locStatusBadge,
         locStatusLabel,
-        readCsvFile,
         type LocationItem,
         type SendJsonFn,
     } from './shared';
@@ -334,7 +334,21 @@
                 Format: `code,name,address,latitude,longitude,radius_m,timezone` per baris. Jika ada satu baris salah, impor batal semua.
             </p>
             <div class="mt-3 space-y-2 text-xs">
-                <input type="file" accept=".csv,text/csv" onchange={(e) => readCsvFile(e, (t) => (csvOutletText = t))} />
+                <FileDropzone
+                    compact
+                    accept=".csv,text/csv"
+                    allowedExtensions={['.csv']}
+                    hint="Maksimal 2 MB"
+                    placeholder="Pilih file CSV atau tarik ke sini"
+                    onFilesChange={(next) => {
+                        const file = next[0];
+                        if (file) {
+                            void file.text().then((t) => {
+                                csvOutletText = t;
+                            });
+                        }
+                    }}
+                />
                 <textarea bind:value={csvOutletText} rows="4" class="w-full rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground"></textarea>
                 <div class="max-h-44 overflow-y-auto rounded border border-border">
                     <table class="w-full text-left text-xs">
