@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Leave;
 
+use App\Concerns\AttachmentValidationMessages;
 use App\Enums\AttendanceSource;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
@@ -37,6 +38,8 @@ use Throwable;
 
 class LeaveController extends Controller
 {
+    use AttachmentValidationMessages;
+
     public function __construct(
         private readonly LeaveBalanceService $balanceService,
         private readonly ImageEvidenceService $imageEvidence,
@@ -53,7 +56,7 @@ class LeaveController extends Controller
             default => 'office/Pengajuan',
         };
 
-        return $this->renderIndexPage($user, $component);
+        return $this->renderIndexPage($request, $user, $component);
     }
 
     public function adminIndex(Request $request): Response
@@ -61,10 +64,10 @@ class LeaveController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return $this->renderIndexPage($user, 'admin/PengajuanSaya');
+        return $this->renderIndexPage($request, $user, 'admin/PengajuanSaya');
     }
 
-    private function renderIndexPage(User $user, string $component): Response
+    private function renderIndexPage(Request $request, User $user, string $component): Response
     {
         $user->load('officeLocation');
 
@@ -134,6 +137,9 @@ class LeaveController extends Controller
             'cutiDaysByMonth' => $cutiDaysByMonth,
             'attendanceCalendarDays' => $this->attendanceCalendar->forRange($user, $todayLocal->subDays(7), $todayLocal),
             'attendanceRequests' => $attendanceRequests,
+            'initialTab' => $request->query('tab'),
+            'initialDate' => $request->query('date'),
+            'initialType' => $request->query('type'),
         ]);
     }
 
@@ -151,7 +157,7 @@ class LeaveController extends Controller
             'attachments' => ['nullable', 'array', 'max:10'],
             'attachments.*' => ['file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
-        ]);
+        ], $this->attachmentValidationMessages());
 
         $files = array_values(array_filter([
             ...($request->file('attachments') ?? []),

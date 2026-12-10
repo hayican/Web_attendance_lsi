@@ -298,7 +298,29 @@ test('attendance request rejects more than ten attachments', function () {
     $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
         'attachments' => $files,
         'attachment' => null,
-    ]))->assertStatus(302)->assertSessionHasErrors('attachments');
+    ]))->assertStatus(302)->assertSessionHasErrors([
+        'attachments' => 'Maksimal 10 lampiran per pengajuan.',
+    ]);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('attendance request attachment validation returns Indonesian messages', function () {
+    [$employee] = attendanceRequestSetup();
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'attachment' => null,
+        'attachments' => [UploadedFile::fake()->image('besar.jpg', 300, 300)->size(3000)],
+    ]))->assertStatus(302)->assertSessionHasErrors([
+        'attachments.0' => 'Ukuran tiap lampiran maksimal 2 MB.',
+    ]);
+
+    $this->actingAs($employee)->post('/attendance-requests', attendanceRequestPayload([
+        'attachment' => null,
+        'attachments' => [UploadedFile::fake()->create('catatan.txt', 10, 'text/plain')],
+    ]))->assertStatus(302)->assertSessionHasErrors([
+        'attachments.0' => 'Lampiran harus berupa file JPG, JPEG, PNG, atau PDF.',
+    ]);
 
     CarbonImmutable::setTestNow();
 });
