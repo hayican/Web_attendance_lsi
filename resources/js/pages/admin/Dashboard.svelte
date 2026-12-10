@@ -988,9 +988,9 @@
 
         {#if kpi.total > 0}
             {@const pctHadir = Math.round((kpi.hadir / kpi.total) * 100)}
-            {@const pctTepatWaktu = Math.round((kpi.tepatWaktu / kpi.total) * 100)}
             {@const pctTelat = Math.round((kpi.terlambat / kpi.total) * 100)}
             {@const pctAbsen = Math.round((kpi.absen / kpi.total) * 100)}
+            {@const barScale = Math.max(100, pctHadir + pctTelat + pctAbsen)}
             <div class="rounded-2xl border border-border bg-card p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span class="font-medium text-foreground">Proporsi kehadiran hari ini</span>
@@ -1010,14 +1010,14 @@
                     </div>
                 </div>
                 <div class="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                    {#if pctTepatWaktu > 0}
-                        <div class="h-full bg-success" style={`width: ${pctTepatWaktu}%`}></div>
+                    {#if pctHadir > 0}
+                        <div class="h-full bg-success" style={`width: ${(pctHadir / barScale) * 100}%`}></div>
                     {/if}
                     {#if pctTelat > 0}
-                        <div class="h-full bg-warning" style={`width: ${pctTelat}%`}></div>
+                        <div class="h-full bg-warning" style={`width: ${(pctTelat / barScale) * 100}%`}></div>
                     {/if}
                     {#if pctAbsen > 0}
-                        <div class="h-full bg-danger" style={`width: ${pctAbsen}%`}></div>
+                        <div class="h-full bg-danger" style={`width: ${(pctAbsen / barScale) * 100}%`}></div>
                     {/if}
                 </div>
             </div>
