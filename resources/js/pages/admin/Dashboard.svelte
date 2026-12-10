@@ -157,7 +157,7 @@
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
-    let filterDate = $state('');
+    let filterDate = $derived(selectedDate);
     let recapSearch = $state('');
     let filterBranch = $state('');
     let filterRole = $state('');
@@ -266,12 +266,9 @@
     }
 
     $effect(() => {
-        if (!filterDate) {
-            filterDate = selectedDate;
-            manualDate = selectedDate;
-            exportStart = selectedDate;
-            exportEnd = selectedDate;
-        }
+        if (!manualDate) manualDate = selectedDate;
+        if (!exportStart) exportStart = selectedDate;
+        if (!exportEnd) exportEnd = selectedDate;
     });
 
     const branches = $derived(
@@ -389,7 +386,14 @@
     }
 
     function applyDateFilter() {
-        if (filterDate && filterDate !== selectedDate) {
+        if (!filterDate) {
+            filterDate = todayDate;
+            if (selectedDate !== todayDate) {
+                router.get('/admin/dashboard', { date: todayDate });
+            }
+            return;
+        }
+        if (filterDate !== selectedDate) {
             router.get('/admin/dashboard', { date: filterDate });
         }
     }
@@ -1162,6 +1166,7 @@
             <Input
                 type="date"
                 bind:value={filterDate}
+                max={todayDate}
                 onchange={applyDateFilter}
                 aria-label="Tanggal rekap"
                 class="h-8 w-36 rounded-lg bg-background text-xs tabular-nums {!filterDate

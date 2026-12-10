@@ -297,7 +297,17 @@
     }
 
     function applyDateFilter() {
-        if (filterDate && filterDate !== selectedDate) {
+        if (!filterDate) {
+            filterDate = todayDate;
+            if (selectedDate !== todayDate) {
+                router.get('/admin/rekap-harian', {
+                    date: todayDate,
+                    tab: activeTab,
+                });
+            }
+            return;
+        }
+        if (filterDate !== selectedDate) {
             router.get('/admin/rekap-harian', {
                 date: filterDate,
                 tab: activeTab,
@@ -869,7 +879,7 @@
             <div class="mb-4 flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                     <h3 id="visit-detail-title" class="text-base font-semibold">
-                        Detail Kunjungan Sales
+                        Detail Kunjungan Toko
                     </h3>
                     {#if visitDetailSubject}
                         <p class="text-xs text-muted-foreground">{visitDetailSubject}</p>

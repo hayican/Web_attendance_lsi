@@ -92,7 +92,7 @@
         >
             <CheckCircle2 class="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
             <div class="min-w-0">
-                <p class="text-sm font-semibold">Persetujuan Data Pribadi Aktif</p>
+                <p class="text-sm font-semibold">Persetujuan sudah aktif</p>
                 <p class="mt-0.5 text-xs leading-5 text-emerald-800/90 dark:text-emerald-300/90">
                     {#if formattedConsentedAt}
                         Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran pada <span class="font-medium">{formattedConsentedAt}</span>.
@@ -137,7 +137,7 @@
             class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-[#4E2E17]"
         >
             <ArrowLeft class="size-4" strokeWidth={1.75} />
-            <span>Kembali ke Dashboard</span>
+            <span>Kembali</span>
         </Link>
     {:else}
         <div class="flex flex-col gap-3">
