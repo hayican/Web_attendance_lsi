@@ -1093,7 +1093,7 @@
 {/snippet}
 
 <div class="flex flex-col gap-4">
-    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]">
         <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
                 <p class="text-xs text-white/80">{dateLabel}</p>
@@ -1365,7 +1365,7 @@
                             <button
                                 type="button"
                                 class="shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors {isSelected
-                                    ? 'border-primary bg-primary text-white'
+                                    ? 'border-primary bg-primary text-primary-foreground'
                                     : 'border-border bg-background text-foreground hover:bg-muted'}"
                                 onclick={() => {
                                     selectedOutlet =
@@ -1582,7 +1582,7 @@
 
                 <Button
                     type="button"
-                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
                     disabled={selectedOutlet === null || submitting || visitActionBlocked}
                     onclick={submitVisitIn}
                 >
@@ -1705,7 +1705,7 @@
 
                 <Button
                     type="button"
-                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     disabled={submitting || inAppWarning}
                     onclick={() => submitNoo(false)}
                 >
@@ -1860,7 +1860,7 @@
                     <div class="flex flex-col gap-2.5">
                         <Button
                             type="button"
-                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
                             disabled={submitting || visitActionBlocked || !hasVisitOutInput}
                             onclick={submitVisitOut}
                         >

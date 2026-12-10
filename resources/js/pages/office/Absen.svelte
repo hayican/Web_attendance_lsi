@@ -1072,7 +1072,7 @@
                 aria-selected={currentTab === 'absensi'}
                 class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
                 'absensi'
-                    ? 'bg-primary text-white'
+                    ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
                 onclick={() => {
                     currentTab = 'absensi';
@@ -1087,7 +1087,7 @@
                 aria-selected={currentTab === 'kunjungan'}
                 class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
                 'kunjungan'
-                    ? 'bg-primary text-white'
+                    ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
                 onclick={() => {
                     currentTab = 'kunjungan';
@@ -1104,7 +1104,7 @@
                     <span
                         class="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums {currentTab ===
                         'kunjungan'
-                            ? 'bg-white/20 text-white'
+                            ? 'bg-primary-foreground/20 text-primary-foreground'
                             : 'bg-muted text-muted-foreground'}"
                     >
                         {visitData.todayVisits.length}
@@ -1148,7 +1148,7 @@
     {:else}
 
     <section
-        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
+        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]"
     >
         <div class="relative flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -1833,7 +1833,7 @@
                     <div>
                         <Button
                             type="button"
-                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
                             disabled={submitDisabled}
                             onclick={submitAttendance}
                         >

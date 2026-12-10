@@ -136,7 +136,7 @@
         <h2 class="text-sm font-semibold">Kategori Aktivitas Sales</h2>
         <Button
             size="sm"
-            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
             onclick={() => openCatModal(null)}
         >
             <Plus class="mr-1 size-3.5" /> Tambah Kategori
@@ -207,7 +207,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitCategory}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitCategory}>
                     Simpan
                 </Button>
             </div>

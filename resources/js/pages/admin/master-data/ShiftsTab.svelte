@@ -302,7 +302,7 @@
             </div>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 onclick={() => openPatternModal(null)}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Pola
@@ -355,7 +355,7 @@
             <h2 class="text-sm font-semibold">Master Jam Shift</h2>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 onclick={() => openShiftModal(null)}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Shift
@@ -449,7 +449,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitShift}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitShift}>
                     Simpan
                 </Button>
             </div>
@@ -499,7 +499,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitPattern}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitPattern}>
                     Simpan Pola
                 </Button>
             </div>

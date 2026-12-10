@@ -157,7 +157,7 @@
         onfocus={handleFocus}
         onblur={handleBlur}
         onclick={handleClick}
-        class="inline-flex cursor-help items-center justify-center rounded-full p-0.5 text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        class="inline-flex cursor-help items-center justify-center rounded-full p-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-muted-foreground"
     >
         <Info class="size-3.5" strokeWidth={1.75} />
     </button>

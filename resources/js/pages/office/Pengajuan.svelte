@@ -996,7 +996,7 @@
         </div>
     {/if}
 
-    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]">
         <div class="flex items-start justify-between gap-3">
             <div>
                 <p class="text-xs text-white/80">
@@ -1403,7 +1403,7 @@
                     type="button"
                     class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {!isAttendanceForm &&
                     type === option.value
-                        ? 'border-primary bg-primary text-white'
+                        ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border bg-background text-foreground hover:bg-muted'}"
                     onclick={() => {
                         isAttendanceForm = false;
@@ -1416,7 +1416,7 @@
             <button
                 type="button"
                 class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {isAttendanceForm
-                    ? 'border-primary bg-primary text-white'
+                    ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-border bg-background text-foreground hover:bg-muted'}"
                 onclick={() => {
                     isAttendanceForm = true;
@@ -1622,7 +1622,7 @@
 
         <Button
             type="button"
-            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
             disabled={!canSubmit}
             onclick={submitLeave}
         >
@@ -1704,7 +1704,7 @@
                         disabled={!allowed}
                         class="h-11 rounded-[10px] border px-2 text-xs font-medium transition-colors {allowed
                             ? attRequestType === opt.value
-                                ? 'cursor-pointer border-primary bg-primary text-white'
+                                ? 'cursor-pointer border-primary bg-primary text-primary-foreground'
                                 : 'cursor-pointer border-border bg-background text-foreground hover:bg-muted'
                             : 'cursor-not-allowed border-border bg-muted/50 text-muted-foreground opacity-50'}"
                         onclick={() => {
@@ -1906,7 +1906,7 @@
 
         <Button
             type="button"
-            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
             disabled={!canSubmitAttendance}
             onclick={submitAttendanceRequest}
         >
