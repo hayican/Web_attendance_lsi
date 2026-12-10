@@ -163,7 +163,10 @@
     let actionSuccess = $state<string | null>(null);
 
     let openMenuId = $state<number | null>(null);
-    let menuCoords = $state<{ top: number; right: number }>({ top: 0, right: 0 });
+    let menuCoords = $state<{ top?: number; bottom?: number; right: number }>({
+        top: 0,
+        right: 0,
+    });
 
     let resetConfirmTarget = $state<DirectoryUser | null>(null);
     let tempPasswordModal = $state<{ user: DirectoryUser; password: string } | null>(null);
@@ -229,7 +232,7 @@
 
     const activeFilterCount = $derived(
         [
-            searchQuery.trim() !== '',
+            (filters.search ?? '').trim() !== '',
             filterOffice !== '',
             filterEmployment !== '',
             filterDivision !== '',
@@ -566,24 +569,53 @@
         }
         const btn = event.currentTarget as HTMLElement;
         const rect = btn.getBoundingClientRect();
-        menuCoords = {
-            top: rect.bottom + 4,
-            right: window.innerWidth - rect.right,
-        };
+        const estimatedMenuHeight = 300;
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        const right = Math.max(8, window.innerWidth - rect.right);
+
+        if (spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow) {
+            menuCoords = {
+                bottom: Math.max(8, window.innerHeight - rect.top + 4),
+                right,
+            };
+        } else {
+            menuCoords = {
+                top: rect.bottom + 4,
+                right,
+            };
+        }
         openMenuId = userId;
     }
 
-    function handleWindowKeydown(event: KeyboardEvent): void {
-        if (event.key === 'Escape' && openMenuId !== null) {
-            openMenuId = null;
-        }
-    }
-
-    function handleWindowClick(): void {
+    function closeRowMenu(): void {
         if (openMenuId !== null) {
             openMenuId = null;
         }
     }
+
+    function handleWindowKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Escape') {
+            closeRowMenu();
+        }
+    }
+
+    function handleWindowClick(): void {
+        closeRowMenu();
+    }
+
+    $effect(() => {
+        if (openMenuId === null) return;
+        const onScrollOrResize = () => {
+            openMenuId = null;
+        };
+        window.addEventListener('scroll', onScrollOrResize, true);
+        window.addEventListener('resize', onScrollOrResize);
+        return () => {
+            window.removeEventListener('scroll', onScrollOrResize, true);
+            window.removeEventListener('resize', onScrollOrResize);
+        };
+    });
 
     async function sendUserAction(
         url: string,
@@ -1044,10 +1076,10 @@
                                     <div
                                         role="menu"
                                         tabindex="-1"
-                                        style="top: {menuCoords.top}px; right: {menuCoords.right}px;"
+                                        style="{menuCoords.top !== undefined ? `top: ${menuCoords.top}px;` : `bottom: ${menuCoords.bottom}px;`} right: {menuCoords.right}px;"
                                         onclick={(e) => e.stopPropagation()}
                                         onkeydown={(e) => e.stopPropagation()}
-                                        class="fixed z-50 w-52 rounded-xl border border-border bg-popover p-1 text-left text-xs text-popover-foreground shadow-lg"
+                                        class="fixed z-50 max-h-[calc(100vh-16px)] w-52 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-left text-xs text-popover-foreground shadow-lg"
                                     >
                                         <button
                                             type="button"

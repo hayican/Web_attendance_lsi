@@ -7,6 +7,7 @@
     import Clock from '@lucide/svelte/icons/clock';
     import Compass from '@lucide/svelte/icons/compass';
     import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
+    import FileCheck from '@lucide/svelte/icons/file-check';
     import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
@@ -1327,6 +1328,15 @@
                         >
                             <ShieldCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
                             <span>Keamanan</span>
+                        </Link>
+                        <Link
+                            href="/consent"
+                            role="menuitem"
+                            onclick={() => (profileMenuOpen = false)}
+                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                            <FileCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
+                            <span>Perizinan</span>
                         </Link>
                         <Link
                             href="/settings/appearance"
