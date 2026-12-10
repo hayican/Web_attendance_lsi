@@ -125,7 +125,7 @@
     let filterOffice = $state('');
     let filterEmployment = $state('');
     let filterDivision = $state('');
-    let filterActive = $state('');
+    let filterActive = $state('1');
     let searchQuery = $state('');
 
     $effect(() => {
@@ -138,12 +138,14 @@
             filters.is_active === undefined ||
             filters.is_active === null ||
             filters.is_active === ''
-                ? ''
-                : filters.is_active === true ||
-                    filters.is_active === 1 ||
-                    filters.is_active === '1'
-                  ? '1'
-                  : '0';
+                ? '1'
+                : filters.is_active === 'all'
+                  ? 'all'
+                  : filters.is_active === true ||
+                      filters.is_active === 1 ||
+                      filters.is_active === '1'
+                    ? '1'
+                    : '0';
         const nextSearch = filters.search ?? '';
 
         untrack(() => {
@@ -173,7 +175,12 @@
     let tempPasswordCopied = $state(false);
     let toggleActiveTarget = $state<DirectoryUser | null>(null);
     let deleteTarget = $state<DirectoryUser | null>(null);
+    let deleteConfirmText = $state('');
     let modalError = $state<string | null>(null);
+
+    const isForceDeleteEmployee = $derived(
+        deleteTarget !== null && !deleteTarget.is_active && deleteTarget.role === 'EMPLOYEE',
+    );
 
     // Lazy support state from /admin/master-data when not passed directly as props
     let supportLoaded = $state(false);
@@ -236,7 +243,7 @@
             filterOffice !== '',
             filterEmployment !== '',
             filterDivision !== '',
-            filterActive !== '',
+            filterActive !== '1',
         ].filter(Boolean).length,
     );
 
@@ -621,7 +628,7 @@
         url: string,
         method: 'POST' | 'PATCH' | 'DELETE',
         payload: Record<string, unknown>,
-    ): Promise<{ ok: boolean; data: Record<string, unknown>; message?: string }> {
+    ): Promise<{ ok: boolean; status: number; data: Record<string, unknown>; message?: string }> {
         actionBusy = true;
         modalError = null;
         actionError = null;
@@ -647,13 +654,13 @@
                     : undefined;
                 const msg = firstErr || data.message || 'Operasi gagal diproses.';
                 modalError = msg;
-                return { ok: false, data, message: msg };
+                return { ok: false, status: res.status, data, message: msg };
             }
-            return { ok: true, data };
+            return { ok: true, status: res.status, data };
         } catch {
             const msg = 'Koneksi bermasalah. Silakan coba lagi.';
             modalError = msg;
-            return { ok: false, data: {}, message: msg };
+            return { ok: false, status: 0, data: {}, message: msg };
         } finally {
             actionBusy = false;
         }
@@ -697,10 +704,28 @@
     async function confirmDeleteUser(): Promise<void> {
         if (!deleteTarget) return;
         const target = deleteTarget;
-        const res = await sendUserAction(`/admin/users/${target.id}`, 'DELETE', {});
-        if (!res.ok) return;
+        const forceEmployeeDelete = !target.is_active && target.role === 'EMPLOYEE';
+        if (forceEmployeeDelete && deleteConfirmText !== 'HAPUS') {
+            modalError = 'Ketik HAPUS persis seperti contoh untuk melanjutkan.';
+            return;
+        }
+        const payload = forceEmployeeDelete
+            ? { force: true, confirmation: 'HAPUS' }
+            : {};
+        const res = await sendUserAction(`/admin/users/${target.id}`, 'DELETE', payload);
+        if (!res.ok) {
+            if (!forceEmployeeDelete && res.status === 422) {
+                modalError = target.is_active
+                    ? 'Akun masih aktif atau memiliki riwayat kerja. Silakan Nonaktifkan (Resign) terlebih dahulu sebelum menghapus permanen.'
+                    : res.message || 'Akun tidak dapat dihapus langsung. Silakan Nonaktifkan (Resign) terlebih dahulu.';
+            }
+            return;
+        }
         deleteTarget = null;
-        actionSuccess = `Akun ${target.name} berhasil dihapus.`;
+        deleteConfirmText = '';
+        actionSuccess = forceEmployeeDelete
+            ? `Akun dan seluruh riwayat ${target.name} berhasil dihapus permanen.`
+            : `Akun ${target.name} berhasil dihapus.`;
         router.reload({ only: ['users'] });
     }
 
@@ -719,7 +744,7 @@
         if (filterOffice) params.office_location_id = filterOffice;
         if (filterEmployment) params.employment_status = filterEmployment;
         if (filterDivision) params.division_id = filterDivision;
-        if (filterActive !== '') params.is_active = filterActive;
+        if (filterActive) params.is_active = filterActive;
         if (searchQuery.trim()) params.search = searchQuery.trim();
 
         router.get('/admin/employees', params, {
@@ -733,11 +758,11 @@
         filterOffice = '';
         filterEmployment = '';
         filterDivision = '';
-        filterActive = '';
+        filterActive = '1';
         searchQuery = '';
         router.get(
             '/admin/employees',
-            {},
+            { is_active: '1' },
             {
                 preserveState: true,
                 preserveScroll: true,
@@ -889,9 +914,9 @@
 
         <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
             {#each [
-                { val: '', label: 'Semua' },
                 { val: '1', label: 'Aktif' },
-                { val: '0', label: 'Nonaktif' },
+                { val: '0', label: 'Nonaktif / Arsip' },
+                { val: 'all', label: 'Semua' },
             ] as pill (pill.val)}
                 <button
                     type="button"
@@ -1178,6 +1203,7 @@
                                                 onclick={() => {
                                                     openMenuId = null;
                                                     modalError = null;
+                                                    deleteConfirmText = '';
                                                     deleteTarget = u;
                                                 }}
                                                 class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
@@ -1493,22 +1519,67 @@
 
 {#if deleteTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <h3 class="text-sm font-semibold">Hapus Akun Karyawan?</h3>
-            <p class="mt-1 text-xs text-muted-foreground">
-                Akun <span class="font-semibold text-foreground">{deleteTarget.name}</span> ({deleteTarget.nik}) akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
-            </p>
+        <div class="w-full {isForceDeleteEmployee ? 'max-w-md' : 'max-w-sm'} rounded-2xl border border-border bg-card p-5 shadow-lg">
+            {#if isForceDeleteEmployee}
+                <h3 class="text-sm font-semibold text-red-700 dark:text-red-400">
+                    Hapus Permanen Akun &amp; Riwayat?
+                </h3>
+                <p class="mt-1 text-xs text-muted-foreground">
+                    Karyawan <span class="font-semibold text-foreground">{deleteTarget.name}</span> ({deleteTarget.nik}) berstatus nonaktif/arsip.
+                </p>
+                <div class="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/70 dark:bg-red-950/60 dark:text-red-200">
+                    <p class="font-semibold">Peringatan Keras: Penghapusan Tidak Dapat Dibatalkan</p>
+                    <p class="mt-1 leading-relaxed">
+                        Seluruh riwayat absensi, pengajuan cuti/izin, saldo cuti, jadwal, dan kunjungan toko karyawan ini akan ikut terhapus permanen dari sistem. Pastikan seluruh laporan Excel sudah diekspor sebelum melanjutkan.
+                    </p>
+                </div>
+                <label class="mt-3 block text-xs">
+                    <span class="mb-1 block font-medium text-foreground">
+                        Ketik <code class="rounded bg-muted px-1 py-0.5 font-mono font-semibold">HAPUS</code> (huruf kapital) untuk konfirmasi:
+                    </span>
+                    <Input
+                        bind:value={deleteConfirmText}
+                        placeholder="HAPUS"
+                        autocomplete="off"
+                        class="h-8 font-mono text-xs"
+                    />
+                </label>
+            {:else}
+                <h3 class="text-sm font-semibold">Hapus Akun Karyawan?</h3>
+                <p class="mt-1 text-xs text-muted-foreground">
+                    Akun <span class="font-semibold text-foreground">{deleteTarget.name}</span> ({deleteTarget.nik}) akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
+                </p>
+            {/if}
             {#if modalError}
                 <div role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
                     {modalError}
                 </div>
             {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => { deleteTarget = null; modalError = null; }}>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        deleteTarget = null;
+                        deleteConfirmText = '';
+                        modalError = null;
+                    }}
+                >
                     Batal
                 </Button>
-                <Button size="sm" disabled={actionBusy} class="bg-red-700 text-white hover:bg-red-800" onclick={confirmDeleteUser}>
-                    {actionBusy ? 'Menghapus…' : 'Hapus Akun'}
+                <Button
+                    size="sm"
+                    disabled={actionBusy || (isForceDeleteEmployee && deleteConfirmText !== 'HAPUS')}
+                    class="bg-red-700 text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    onclick={confirmDeleteUser}
+                >
+                    {#if actionBusy}
+                        Menghapus…
+                    {:else if isForceDeleteEmployee}
+                        Hapus Permanen (+ Riwayat)
+                    {:else}
+                        Hapus Akun
+                    {/if}
                 </Button>
             </div>
         </div>
