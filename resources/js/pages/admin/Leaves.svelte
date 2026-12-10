@@ -13,6 +13,7 @@
     import { page, router } from '@inertiajs/svelte';
     import CalendarX from '@lucide/svelte/icons/calendar-x';
     import Check from '@lucide/svelte/icons/check';
+    import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import FileText from '@lucide/svelte/icons/file-text';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
@@ -273,6 +274,53 @@
                 };
             });
     });
+
+    let manualGroupOpen = $state<Record<string, boolean>>({});
+
+    $effect(() => {
+        void filterDate;
+        void search;
+        manualGroupOpen = {};
+    });
+
+    function defaultGroupOpen(index: number, pendingCount: number): boolean {
+        if (filterDate !== '' || search.trim() !== '') {
+            return true;
+        }
+        return index === 0 || pendingCount > 0;
+    }
+
+    function isGroupOpen(
+        date: string,
+        index: number,
+        pendingCount: number,
+    ): boolean {
+        return manualGroupOpen[date] ?? defaultGroupOpen(index, pendingCount);
+    }
+
+    function toggleGroup(
+        date: string,
+        index: number,
+        pendingCount: number,
+    ): void {
+        const current = isGroupOpen(date, index, pendingCount);
+        manualGroupOpen = { ...manualGroupOpen, [date]: !current };
+    }
+
+    const allGroupsOpen = $derived(
+        groupedRows.length > 0 &&
+            groupedRows.every((group, idx) =>
+                isGroupOpen(group.date, idx, group.pendingCount),
+            ),
+    );
+
+    function setAllGroupsOpen(open: boolean): void {
+        const next: Record<string, boolean> = {};
+        for (const group of groupedRows) {
+            next[group.date] = open;
+        }
+        manualGroupOpen = next;
+    }
 
     const summary = $derived({
         pending: unifiedRows.filter((r) => r.item.status === 'PENDING').length,
@@ -747,6 +795,7 @@
                     filterDate = '';
                     filterKind = '';
                     filterStatus = '';
+                    manualGroupOpen = {};
                 }}
             >
                 <RotateCcw class="mr-1 size-3" />
@@ -755,60 +804,83 @@
         </div>
     </div>
 
-    <section
-        class="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
-    >
-        <div class="border-b border-border px-3 py-2.5">
+    <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
             <h2 class="text-sm font-semibold text-foreground">
                 Daftar Pengajuan ({filteredRows.length})
             </h2>
+            {#if groupedRows.length > 0}
+                <button
+                    type="button"
+                    class="cursor-pointer text-xs font-medium text-primary transition-colors hover:underline"
+                    onclick={() => setAllGroupsOpen(!allGroupsOpen)}
+                >
+                    {allGroupsOpen ? 'Lipat semua' : 'Buka semua'}
+                </button>
+            {/if}
         </div>
 
         {#if filteredRows.length === 0}
-            <p class="p-4 text-xs text-muted-foreground">
+            <div class="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
                 Tidak ada pengajuan yang sesuai filter.
-            </p>
+            </div>
         {:else}
-            <table class="w-full text-left">
-                <thead>
-                    <tr
-                        class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
+            {#each groupedRows as group, idx (group.date)}
+                {@const isOpen = isGroupOpen(group.date, idx, group.pendingCount)}
+                <section class="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
+                    <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onclick={() => toggleGroup(group.date, idx, group.pendingCount)}
+                        class="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/40"
                     >
-                        <th class="px-2.5">Karyawan</th>
-                        <th class="px-2.5">Jenis</th>
-                        <th class="px-2.5">Tanggal &amp; Waktu</th>
-                        <th class="px-2.5">Alasan &amp; Bukti</th>
-                        <th class="px-2.5">Status</th>
-                        <th class="px-2.5 text-right">Aksi</th>
-                    </tr>
-                </thead>
-                <tbody
-                    class="divide-y divide-border text-[13px] text-foreground"
-                >
-                    {#each groupedRows as group (group.date)}
-                        <tr class="bg-muted/50">
-                            <td colspan="6" class="px-3 py-2">
-                                <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="text-xs font-semibold text-foreground">
-                                            {group.label}
-                                        </span>
-                                        <span class="text-[11px] tabular-nums text-muted-foreground">
-                                            {group.rows.length} pengajuan
-                                        </span>
-                                    </div>
-                                    {#if group.pendingCount > 0}
-                                        <span
-                                            class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
-                                        >
-                                            {group.pendingCount} menunggu
-                                        </span>
-                                    {/if}
-                                </div>
-                            </td>
-                        </tr>
-                        {#each group.rows as row (`${row.kind}-${row.item.id}`)}
-                            {@const isSelf = row.item.user_id === currentUserId}
+                        <span class="flex flex-wrap items-center gap-2">
+                            <ChevronDown
+                                class="size-4 shrink-0 text-muted-foreground transition-transform duration-150 {isOpen
+                                    ? ''
+                                    : '-rotate-90'}"
+                            />
+                            <span class="text-sm font-semibold text-foreground">
+                                {group.label}
+                            </span>
+                            <span
+                                class="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+                            >
+                                {group.rows.length} pengajuan
+                            </span>
+                            {#if group.pendingCount > 0}
+                                <span
+                                    class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                                >
+                                    {group.pendingCount} menunggu
+                                </span>
+                            {/if}
+                        </span>
+                        <span class="text-[11px] font-medium text-muted-foreground">
+                            {isOpen ? 'Tutup' : 'Buka'}
+                        </span>
+                    </button>
+
+                    {#if isOpen}
+                        <div class="overflow-x-auto border-t border-border">
+                            <table class="w-full text-left">
+                                <thead>
+                                    <tr
+                                        class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
+                                    >
+                                        <th class="px-2.5">Karyawan</th>
+                                        <th class="px-2.5">Jenis</th>
+                                        <th class="px-2.5">Tanggal &amp; Waktu</th>
+                                        <th class="px-2.5">Alasan &amp; Bukti</th>
+                                        <th class="px-2.5">Status</th>
+                                        <th class="px-2.5 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody
+                                    class="divide-y divide-border text-[13px] text-foreground"
+                                >
+                                    {#each group.rows as row (`${row.kind}-${row.item.id}`)}
+                                        {@const isSelf = row.item.user_id === currentUserId}
                         {@const statusHint = getStatusHint(row.item.status)}
                         <tr class="align-top hover:bg-muted/40">
                             <td class="px-2.5 py-2 whitespace-nowrap">
@@ -1013,15 +1085,18 @@
                                     {/if}
                                 {:else}
                                     <span class="text-xs text-muted-foreground">—</span>
-                                {/if}
-                            </td>
-                        </tr>
-                        {/each}
-                    {/each}
-                </tbody>
-            </table>
+                                            {/if}
+                                        </td>
+                                    </tr>
+                                    {/each}
+                                </tbody>
+                            </table>
+                        </div>
+                    {/if}
+                </section>
+            {/each}
         {/if}
-    </section>
+    </div>
 </div>
 
 <!-- Dialog Override Batas Cuti 2 Hari/Bulan -->
