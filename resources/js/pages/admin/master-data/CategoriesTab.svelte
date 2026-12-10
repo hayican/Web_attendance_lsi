@@ -2,9 +2,11 @@
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import { activeBadge, type CategoryItem, type SendJsonFn } from './shared';
 
     let {
@@ -22,6 +24,8 @@
     let editingCat = $state<CategoryItem | null>(null);
     let cName = $state('');
     let cExempt = $state(false);
+    let deleteCategoryTarget = $state<CategoryItem | null>(null);
+    let deleteError = $state<string | null>(null);
 
     function openCatModal(c: CategoryItem | null) {
         editingCat = c;
@@ -56,6 +60,7 @@
     }
 
     function buildCategoryActions(cat: CategoryItem): RowActionItem[] {
+        const isInactive = !cat.is_active;
         const items: RowActionItem[] = [
             {
                 label: 'Edit',
@@ -77,8 +82,49 @@
                         `Kategori ${cat.name} dinonaktifkan.`,
                     ),
             });
+        } else {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/activity-categories/${cat.id}`,
+                        'PATCH',
+                        { is_active: true },
+                        `Kategori ${cat.name} diaktifkan kembali.`,
+                    ),
+            });
         }
+        items.push({
+            label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deleteCategoryTarget = cat;
+            },
+        });
         return items;
+    }
+
+    async function confirmDeleteCategory() {
+        if (!deleteCategoryTarget) return;
+        const target = deleteCategoryTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/activity-categories/${target.id}`,
+            'DELETE',
+            {},
+            `Kategori ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteCategoryTarget = null;
     }
 </script>
 
@@ -165,3 +211,17 @@
         </div>
     </div>
 {/if}
+
+<ConfirmDeleteModal
+    open={deleteCategoryTarget !== null}
+    title="Hapus Permanen Kategori Aktivitas?"
+    itemLabel="Kategori"
+    itemName={deleteCategoryTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteCategoryTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteCategory()}
+/>

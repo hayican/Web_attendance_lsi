@@ -10,6 +10,7 @@
     import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { timezoneLabel } from '@/lib/timezone';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import LocationModal from './LocationModal.svelte';
     import {
         locStatusBadge,
@@ -104,11 +105,12 @@
                     ),
             });
         }
+        const isInactive = loc.status === 'INACTIVE';
         items.push({
-            label: 'Hapus',
+            label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
             icon: Trash2,
             variant: 'danger',
-            disabled: busy,
+            disabled: busy || !isInactive,
             separatorBefore: true,
             onclick: () => {
                 modalError = null;
@@ -357,57 +359,32 @@
     </div>
 {/if}
 
-{#if deleteOutletTarget}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <h3 class="text-sm font-semibold">Hapus Data Toko?</h3>
-            <p class="mt-1 text-xs text-muted-foreground">
-                Toko <span class="font-semibold text-foreground">{deleteOutletTarget.name}</span> akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
-            </p>
-            {#if modalError}
-                <div
-                    role="alert"
-                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                >
-                    {modalError}
-                </div>
-            {/if}
-            <div class="mt-4 flex justify-end gap-2">
-                <Button
-                    size="sm"
-                    variant="outline"
-                    onclick={() => {
-                        deleteOutletTarget = null;
-                        modalError = null;
-                    }}
-                >
-                    Batal
-                </Button>
-                <Button
-                    size="sm"
-                    disabled={busy}
-                    class="bg-red-700 text-white hover:bg-red-800"
-                    onclick={async () => {
-                        if (!deleteOutletTarget) return;
-                        modalError = null;
-                        const ok = await sendJson(
-                            `/admin/locations/${deleteOutletTarget.id}`,
-                            'DELETE',
-                            {},
-                            `Toko ${deleteOutletTarget.name} berhasil dihapus.`,
-                            (msg) => {
-                                modalError = msg;
-                            },
-                        );
-                        if (ok) deleteOutletTarget = null;
-                    }}
-                >
-                    Hapus
-                </Button>
-            </div>
-        </div>
-    </div>
-{/if}
+<ConfirmDeleteModal
+    open={deleteOutletTarget !== null}
+    title="Hapus Permanen Data Toko?"
+    itemLabel="Toko"
+    itemName={deleteOutletTarget?.name ?? ''}
+    {busy}
+    error={modalError}
+    onCancel={() => {
+        deleteOutletTarget = null;
+        modalError = null;
+    }}
+    onConfirm={async () => {
+        if (!deleteOutletTarget) return;
+        modalError = null;
+        const ok = await sendJson(
+            `/admin/locations/${deleteOutletTarget.id}`,
+            'DELETE',
+            {},
+            `Toko ${deleteOutletTarget.name} berhasil dihapus permanen.`,
+            (msg) => {
+                modalError = msg;
+            },
+        );
+        if (ok) deleteOutletTarget = null;
+    }}
+/>
 
 {#if csvOutletOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
