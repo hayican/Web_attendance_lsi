@@ -147,8 +147,9 @@
     const actionLabels: Record<string, string> = {
         CREATE: 'Tambah data',
         UPDATE: 'Ubah data',
+        DELETE: 'Hapus data',
         SOFT_DELETE: 'Nonaktifkan',
-        RESET_PASSWORD: 'Reset password',
+        RESET_PASSWORD: 'Reset kata sandi',
         UNLOCK_ACCOUNT: 'Buka kunci akun',
         CORRECT_STATUS: 'Koreksi status',
         MANUAL_ATTENDANCE: 'Input absen manual',
@@ -176,6 +177,7 @@
             case 'UPDATE':
             case 'CORRECT_STATUS':
                 return `${base} border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300`;
+            case 'DELETE':
             case 'SOFT_DELETE':
                 return `${base} border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300`;
             case 'RESET_PASSWORD':

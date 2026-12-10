@@ -1809,7 +1809,7 @@
                         <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
                         Mengunduh…
                     {:else}
-                        Tetap Export
+                        Tetap Ekspor
                     {/if}
                 </Button>
             </div>

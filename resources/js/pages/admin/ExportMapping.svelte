@@ -139,7 +139,7 @@
             </p>
         </div>
         <Link
-            href="/admin/master-data"
+            href="/admin/employees"
             class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted"
         >
             Profil karyawan

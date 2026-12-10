@@ -903,7 +903,7 @@
                 <div class="space-y-4 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class={visitStatusBadgeClass(visitDetail.visit_status)}>
-                            {visitStatusLabel(visitDetail.visit_status)} ({visitDetail.visit_status})
+                            {visitStatusLabel(visitDetail.visit_status)}
                         </span>
                         <span class={radiusBadgeClass(visitDetail.is_within_radius)}>
                             {visitDetail.radius_label}
@@ -925,7 +925,7 @@
                             <dd class="mt-0.5 font-medium">{visitDetail.branch ?? '—'}</dd>
                         </div>
                         <div>
-                            <dt class="text-muted-foreground">Outlet</dt>
+                            <dt class="text-muted-foreground">Toko</dt>
                             <dd class="mt-0.5 font-medium">
                                 {visitDetail.outlet_name}
                                 {#if visitDetail.outlet_code}
