@@ -1,11 +1,11 @@
 <script lang="ts">
-    import MoreVertical from '@lucide/svelte/icons/more-vertical';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Power from '@lucide/svelte/icons/power';
     import ShieldCheck from '@lucide/svelte/icons/shield-check';
     import Trash2 from '@lucide/svelte/icons/trash-2';
     import Upload from '@lucide/svelte/icons/upload';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
@@ -60,63 +60,63 @@
     let newOutletRejectReason = $state('');
     let deleteOutletTarget = $state<LocationItem | null>(null);
 
-    let openMenuId = $state<number | null>(null);
-    let menuCoords = $state<{ top?: number; bottom?: number; right: number }>({
-        top: 0,
-        right: 0,
-    });
-
-    function toggleRowMenu(locId: number, event: MouseEvent): void {
-        event.stopPropagation();
-        if (openMenuId === locId) {
-            openMenuId = null;
-            return;
+    function buildOutletActions(loc: LocationItem): RowActionItem[] {
+        const items: RowActionItem[] = [];
+        if (loc.status === 'PENDING_VERIFICATION') {
+            items.push({
+                label: 'Verifikasi Toko Baru',
+                icon: ShieldCheck,
+                variant: 'success',
+                onclick: () => openVerifyModal(loc),
+            });
         }
-        const btn = event.currentTarget as HTMLElement;
-        const rect = btn.getBoundingClientRect();
-        const estimatedMenuHeight = 180;
-        const spaceBelow = window.innerHeight - rect.bottom;
-        const spaceAbove = rect.top;
-        const right = Math.max(8, window.innerWidth - rect.right);
-
-        if (spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow) {
-            menuCoords = {
-                bottom: Math.max(8, window.innerHeight - rect.top + 4),
-                right,
-            };
+        items.push({
+            label: 'Edit',
+            icon: Pencil,
+            onclick: () => locModal?.open('OUTLET', loc),
+        });
+        if (loc.status !== 'INACTIVE') {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/locations/${loc.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Toko ${loc.name} dinonaktifkan.`,
+                    ),
+            });
         } else {
-            menuCoords = {
-                top: rect.bottom + 4,
-                right,
-            };
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/locations/${loc.id}`,
+                        'PATCH',
+                        { status: 'ACTIVE' },
+                        `Toko ${loc.name} diaktifkan kembali.`,
+                    ),
+            });
         }
-        openMenuId = locId;
+        items.push({
+            label: 'Hapus',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy,
+            separatorBefore: true,
+            onclick: () => {
+                modalError = null;
+                deleteOutletTarget = loc;
+            },
+        });
+        return items;
     }
-
-    function handleWindowKeydown(event: KeyboardEvent): void {
-        if (event.key === 'Escape' && openMenuId !== null) {
-            openMenuId = null;
-        }
-    }
-
-    function handleWindowClick(): void {
-        if (openMenuId !== null) {
-            openMenuId = null;
-        }
-    }
-
-    $effect(() => {
-        if (openMenuId === null) return;
-        const onScrollOrResize = () => {
-            openMenuId = null;
-        };
-        window.addEventListener('scroll', onScrollOrResize, true);
-        window.addEventListener('resize', onScrollOrResize);
-        return () => {
-            window.removeEventListener('scroll', onScrollOrResize, true);
-            window.removeEventListener('resize', onScrollOrResize);
-        };
-    });
 
     function openVerifyModal(loc: LocationItem) {
         newOutletTarget = loc;
@@ -203,8 +203,6 @@
     );
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
-
 <section class="rounded-2xl border border-border bg-card">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -284,108 +282,8 @@
                             <td class="px-2.5 py-2">
                                 <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
                             </td>
-                            <td class="px-2.5 py-2 text-right">
-                                <button
-                                    type="button"
-                                    aria-label="Menu tindakan toko"
-                                    aria-haspopup="menu"
-                                    aria-expanded={openMenuId === loc.id}
-                                    onclick={(e) => toggleRowMenu(loc.id, e)}
-                                    class="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                >
-                                    <MoreVertical class="size-4" />
-                                </button>
-                                {#if openMenuId === loc.id}
-                                    <div
-                                        role="menu"
-                                        tabindex="-1"
-                                        style="{menuCoords.top !== undefined ? `top: ${menuCoords.top}px;` : `bottom: ${menuCoords.bottom}px;`} right: {menuCoords.right}px;"
-                                        onclick={(e) => e.stopPropagation()}
-                                        onkeydown={(e) => e.stopPropagation()}
-                                        class="fixed z-50 max-h-[calc(100vh-16px)] w-48 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-left text-xs text-popover-foreground shadow-lg"
-                                    >
-                                        {#if loc.status === 'PENDING_VERIFICATION'}
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    openVerifyModal(loc);
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-primary hover:bg-primary/10"
-                                            >
-                                                <ShieldCheck class="size-3.5" />
-                                                <span>Verifikasi Toko Baru</span>
-                                            </button>
-                                        {/if}
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            onclick={() => {
-                                                openMenuId = null;
-                                                locModal?.open('OUTLET', loc);
-                                            }}
-                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                        >
-                                            <Pencil class="size-3.5 text-muted-foreground" />
-                                            <span>Edit</span>
-                                        </button>
-                                        {#if loc.status !== 'INACTIVE'}
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                disabled={busy}
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    void sendJson(
-                                                        `/admin/locations/${loc.id}/deactivate`,
-                                                        'POST',
-                                                        {},
-                                                        `Toko ${loc.name} dinonaktifkan.`,
-                                                    );
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50"
-                                            >
-                                                <Power class="size-3.5" />
-                                                <span>Nonaktifkan</span>
-                                            </button>
-                                        {:else}
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                disabled={busy}
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    void sendJson(
-                                                        `/admin/locations/${loc.id}`,
-                                                        'PATCH',
-                                                        { status: 'ACTIVE' },
-                                                        `Toko ${loc.name} diaktifkan kembali.`,
-                                                    );
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                                            >
-                                                <Power class="size-3.5" />
-                                                <span>Aktifkan</span>
-                                            </button>
-                                        {/if}
-                                        <div class="my-1 border-t border-border/70"></div>
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            disabled={busy}
-                                            onclick={() => {
-                                                openMenuId = null;
-                                                modalError = null;
-                                                deleteOutletTarget = loc;
-                                            }}
-                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
-                                        >
-                                            <Trash2 class="size-3.5" />
-                                            <span>Hapus</span>
-                                        </button>
-                                    </div>
-                                {/if}
+                            <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildOutletActions(loc)} />
                             </td>
                         </tr>
                     {/each}

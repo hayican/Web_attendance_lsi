@@ -1,5 +1,8 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import {
@@ -27,6 +30,58 @@
     function shiftLabel(shiftId: number | null): string {
         if (!shiftId) return 'LIBUR';
         return shifts.find((s) => s.id === shiftId)?.code ?? `#${shiftId}`;
+    }
+
+    function buildPatternActions(p: PatternItem): RowActionItem[] {
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => openPatternModal(p),
+            },
+        ];
+        if (p.is_active) {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shift-patterns/${p.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Pola ${p.name} dinonaktifkan.`,
+                    ),
+            });
+        }
+        return items;
+    }
+
+    function buildShiftActions(s: ShiftItem): RowActionItem[] {
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => openShiftModal(s),
+            },
+        ];
+        if (s.is_active) {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shifts/${s.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Shift ${s.code} dinonaktifkan.`,
+                    ),
+            });
+        }
+        return items;
     }
 
     // Shift Modal State
@@ -170,7 +225,7 @@
                         <th class="px-2.5">Sab</th>
                         <th class="px-2.5">Min</th>
                         <th class="px-2.5">Status</th>
-                        <th class="px-2.5">Aksi</th>
+                        <th class="px-2.5 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
@@ -189,34 +244,8 @@
                                     {p.is_active ? 'AKTIF' : 'NONAKTIF'}
                                 </span>
                             </td>
-                            <td class="px-2.5 py-2">
-                                <div class="flex flex-wrap gap-1">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => openPatternModal(p)}
-                                    >
-                                        Edit
-                                    </Button>
-                                    {#if p.is_active}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() =>
-                                                sendJson(
-                                                    `/admin/shift-patterns/${p.id}/deactivate`,
-                                                    'POST',
-                                                    {},
-                                                    `Pola ${p.name} dinonaktifkan.`,
-                                                )}
-                                        >
-                                            Nonaktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                            <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildPatternActions(p)} />
                             </td>
                         </tr>
                     {/each}
@@ -246,7 +275,7 @@
                         <th class="px-2.5">Toleransi</th>
                         <th class="px-2.5">Tutup Otomatis</th>
                         <th class="px-2.5">Status</th>
-                        <th class="px-2.5">Aksi</th>
+                        <th class="px-2.5 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
@@ -264,34 +293,8 @@
                                     {s.is_active ? 'AKTIF' : 'NONAKTIF'}
                                 </span>
                             </td>
-                            <td class="px-2.5 py-2">
-                                <div class="flex gap-1.5">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => openShiftModal(s)}
-                                    >
-                                        Edit
-                                    </Button>
-                                    {#if s.is_active}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() =>
-                                                sendJson(
-                                                    `/admin/shifts/${s.id}/deactivate`,
-                                                    'POST',
-                                                    {},
-                                                    `Shift ${s.code} dinonaktifkan.`,
-                                                )}
-                                        >
-                                            Nonaktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                            <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildShiftActions(s)} />
                             </td>
                         </tr>
                     {/each}

@@ -1,5 +1,8 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { activeBadge, type DivisionItem, type SendJsonFn } from './shared';
@@ -87,6 +90,31 @@
             },
         );
     }
+
+    function buildDivisionActions(division: DivisionItem, isActive: boolean): RowActionItem[] {
+        return [
+            {
+                label: 'Ubah Nama',
+                icon: Pencil,
+                onclick: () => openModal(division),
+            },
+            isActive
+                ? {
+                      label: 'Nonaktifkan',
+                      icon: Power,
+                      variant: 'warning',
+                      disabled: busy,
+                      onclick: () => void deactivate(division),
+                  }
+                : {
+                      label: 'Aktifkan',
+                      icon: Power,
+                      variant: 'success',
+                      disabled: busy,
+                      onclick: () => void activate(division),
+                  },
+        ];
+    }
 </script>
 
 <section class="rounded-2xl border border-border bg-card">
@@ -138,38 +166,8 @@
                                     {isActive ? 'Aktif' : 'Nonaktif'}
                                 </span>
                             </td>
-                            <td class="px-3 py-2 text-right">
-                                <div class="inline-flex gap-1.5">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => openModal(division)}
-                                    >
-                                        Rename
-                                    </Button>
-                                    {#if isActive}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() => deactivate(division)}
-                                        >
-                                            Nonaktifkan
-                                        </Button>
-                                    {:else}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                                            onclick={() => activate(division)}
-                                        >
-                                            Aktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                            <td class="px-3 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildDivisionActions(division, isActive)} />
                             </td>
                         </tr>
                     {/each}

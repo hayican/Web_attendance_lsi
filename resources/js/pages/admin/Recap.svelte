@@ -14,6 +14,7 @@
     import { onDestroy, untrack } from 'svelte';
     import { SvelteURL } from 'svelte/reactivity';
     import ExternalLink from '@lucide/svelte/icons/external-link';
+    import Eye from '@lucide/svelte/icons/eye';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
@@ -22,6 +23,7 @@
         verificationLabel,
         type AttendanceDetailItem,
     } from '@/components/admin/AttendanceDetailModal.svelte';
+    import RowActionMenu from '@/components/admin/RowActionMenu.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
@@ -822,16 +824,16 @@
                                         {visitStatusLabel(v.visit_status)}
                                     </span>
                                 </td>
-                                <td class="px-3 py-2.5 text-right">
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2.5 text-[11px]"
-                                        onclick={() => openVisitDetail(v)}
-                                    >
-                                        Detail
-                                    </Button>
+                                <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                                    <RowActionMenu
+                                        items={[
+                                            {
+                                                label: 'Lihat Detail',
+                                                icon: Eye,
+                                                onclick: () => void openVisitDetail(v),
+                                            },
+                                        ]}
+                                    />
                                 </td>
                             </tr>
                         {:else}
