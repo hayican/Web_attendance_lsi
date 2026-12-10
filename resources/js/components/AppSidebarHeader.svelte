@@ -287,7 +287,7 @@
         },
         {
             id: 'menu-master-outlets',
-            title: 'Daftar Toko & Toko Baru',
+            title: 'Daftar Toko',
             section: 'Master Data',
             href: '/admin/master-data?tab=outlets',
             keywords: 'daftar toko outlet toko baru sales kunjungan verifikasi',

@@ -719,24 +719,6 @@
                     />
                 </div>
 
-                <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-                    {#each [
-                        { val: '', label: 'Semua' },
-                        { val: 'PENDING', label: 'Menunggu' },
-                        { val: 'APPROVED', label: 'Disetujui' },
-                    ] as pill (pill.val)}
-                        <button
-                            type="button"
-                            onclick={() => (filterStatus = pill.val)}
-                            class="cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors {filterStatus === pill.val
-                                ? 'bg-primary text-primary-foreground'
-                                : 'text-muted-foreground hover:text-foreground'}"
-                        >
-                            {pill.label}
-                        </button>
-                    {/each}
-                </div>
-
                 <select
                     bind:value={filterStatus}
                     aria-label="Filter status pengajuan"
@@ -760,27 +742,23 @@
                     <option value="SAKIT">Sakit</option>
                 </select>
 
-                {#if activeLeaveFilterCount > 0}
-                    <div class="ml-auto flex items-center gap-2">
-                        <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                            {activeLeaveFilterCount} filter aktif
-                        </span>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                            onclick={() => {
-                                search = '';
-                                filterStatus = '';
-                                filterType = '';
-                            }}
-                        >
-                            <RotateCcw class="mr-1 size-3" />
-                            Reset Filter
-                        </Button>
-                    </div>
-                {/if}
+                <div class="ml-auto flex items-center">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={activeLeaveFilterCount === 0}
+                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                        onclick={() => {
+                            search = '';
+                            filterStatus = '';
+                            filterType = '';
+                        }}
+                    >
+                        <RotateCcw class="mr-1 size-3" />
+                        Reset Filter
+                    </Button>
+                </div>
             </div>
 
             <section
@@ -988,25 +966,6 @@
                     />
                 </div>
 
-                <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-                    {#each [
-                        { val: '', label: 'Semua' },
-                        { val: 'PENDING', label: 'Menunggu' },
-                        { val: 'APPROVED', label: 'Disetujui' },
-                        { val: 'REJECTED', label: 'Ditolak' },
-                    ] as pill (pill.val)}
-                        <button
-                            type="button"
-                            onclick={() => (attFilterStatus = pill.val)}
-                            class="cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors {attFilterStatus === pill.val
-                                ? 'bg-primary text-primary-foreground'
-                                : 'text-muted-foreground hover:text-foreground'}"
-                        >
-                            {pill.label}
-                        </button>
-                    {/each}
-                </div>
-
                 <select
                     bind:value={attFilterStatus}
                     aria-label="Filter status pengajuan absensi"
@@ -1019,26 +978,22 @@
                     <option value="CANCELLED">Dibatalkan</option>
                 </select>
 
-                {#if activeAttFilterCount > 0}
-                    <div class="ml-auto flex items-center gap-2">
-                        <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                            {activeAttFilterCount} filter aktif
-                        </span>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                            onclick={() => {
-                                attSearch = '';
-                                attFilterStatus = '';
-                            }}
-                        >
-                            <RotateCcw class="mr-1 size-3" />
-                            Reset Filter
-                        </Button>
-                    </div>
-                {/if}
+                <div class="ml-auto flex items-center">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={activeAttFilterCount === 0}
+                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                        onclick={() => {
+                            attSearch = '';
+                            attFilterStatus = '';
+                        }}
+                    >
+                        <RotateCcw class="mr-1 size-3" />
+                        Reset Filter
+                    </Button>
+                </div>
             </div>
 
             <section

@@ -230,28 +230,6 @@
             />
         </div>
 
-        <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-            {#each [
-                { val: '', label: 'Semua' },
-                { val: 'CREATE', label: 'Tambah' },
-                { val: 'UPDATE', label: 'Ubah' },
-                { val: 'SOFT_DELETE', label: 'Nonaktif' },
-            ] as pill (pill.val)}
-                <button
-                    type="button"
-                    onclick={() => {
-                        filterAction = pill.val;
-                        applyFilters();
-                    }}
-                    class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterAction === pill.val
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground'}"
-                >
-                    {pill.label}
-                </button>
-            {/each}
-        </div>
-
         <select
             bind:value={filterEntity}
             onchange={applyFilters}
@@ -288,20 +266,16 @@
         />
 
         <div class="ml-auto flex items-center gap-2">
-            {#if activeFilterCount > 0}
-                <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                    {activeFilterCount} filter aktif
-                </span>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                    onclick={resetFilters}
-                >
-                    <RotateCcw class="mr-1 size-3" />
-                    Reset Filter
-                </Button>
-            {/if}
+            <Button
+                size="sm"
+                variant="outline"
+                disabled={activeFilterCount === 0}
+                class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                onclick={resetFilters}
+            >
+                <RotateCcw class="mr-1 size-3" />
+                Reset Filter
+            </Button>
             <Button
                 size="sm"
                 class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
