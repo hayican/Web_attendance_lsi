@@ -317,17 +317,26 @@
             .map((q) => ({ kind: q.kind, id: q.id, phase: q.phase })),
     );
 
-    const kpi = $derived({
-        total: dailyRecap.length,
-        hadir: dailyRecap.filter((r) => r.attendance_status === 'Hadir').length,
-        terlambat: dailyRecap.filter((r) => r.attendance_status === 'Terlambat')
-            .length,
-        absen: dailyRecap.filter(
-            (r) =>
-                r.attendance_status.startsWith('Belum Absen') ||
-                r.attendance_status.startsWith('Alpa'),
-        ).length,
-        review: pendingQueue.length,
+    const kpi = $derived.by(() => {
+        const tepatWaktu = dailyRecap.filter(
+            (r) => r.attendance_status === 'Hadir',
+        ).length;
+        const terlambat = dailyRecap.filter(
+            (r) => r.attendance_status === 'Terlambat',
+        ).length;
+
+        return {
+            total: dailyRecap.length,
+            tepatWaktu,
+            hadir: tepatWaktu + terlambat,
+            terlambat,
+            absen: dailyRecap.filter(
+                (r) =>
+                    r.attendance_status.startsWith('Belum Absen') ||
+                    r.attendance_status.startsWith('Alpa'),
+            ).length,
+            review: pendingQueue.length,
+        };
     });
 
     const badgeBase =
@@ -979,6 +988,7 @@
 
         {#if kpi.total > 0}
             {@const pctHadir = Math.round((kpi.hadir / kpi.total) * 100)}
+            {@const pctTepatWaktu = Math.round((kpi.tepatWaktu / kpi.total) * 100)}
             {@const pctTelat = Math.round((kpi.terlambat / kpi.total) * 100)}
             {@const pctAbsen = Math.round((kpi.absen / kpi.total) * 100)}
             <div class="rounded-2xl border border-border bg-card p-4">
@@ -1000,8 +1010,8 @@
                     </div>
                 </div>
                 <div class="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                    {#if pctHadir > 0}
-                        <div class="h-full bg-success" style={`width: ${pctHadir}%`}></div>
+                    {#if pctTepatWaktu > 0}
+                        <div class="h-full bg-success" style={`width: ${pctTepatWaktu}%`}></div>
                     {/if}
                     {#if pctTelat > 0}
                         <div class="h-full bg-warning" style={`width: ${pctTelat}%`}></div>
