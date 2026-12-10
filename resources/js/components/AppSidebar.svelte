@@ -68,7 +68,7 @@
     <div class="flex min-h-full w-full text-white">
         <!-- Left lighter cassava icon rail -->
         <div
-            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] dark:bg-[#6E4621] py-5 {isCollapsed
+            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] dark:bg-sidebar-accent py-5 {isCollapsed
                 ? 'w-full rounded-r-[24px]'
                 : 'w-14 rounded-r-[24px]'}"
         >
@@ -141,7 +141,7 @@
                             <p class="truncate text-sm font-semibold text-white">
                                 Ladang Lima
                             </p>
-                            <p class="truncate text-[11px] text-white/70">
+                            <p class="truncate text-[11px] text-white/70 dark:text-sidebar-foreground/80">
                                 Kehadiran HR
                             </p>
                         </div>
@@ -164,7 +164,7 @@
                 >
                     {#each sections as section, idx (section.title)}
                         <div class="flex flex-col gap-1 {idx > 0 ? 'mt-4' : ''}">
-                            <p class="flex h-6 items-center px-4 text-[11px] font-medium text-white/55">
+                            <p class="flex h-6 items-center px-4 text-[11px] font-medium text-white/55 dark:text-sidebar-foreground/75">
                                 {section.title}
                             </p>
                             {#each section.items as item (item.href)}
@@ -175,7 +175,7 @@
                                     onclick={() => setOpenMobile(false)}
                                     class="flex h-10 items-center px-4 text-[13px] transition-colors {active
                                         ? 'lsi-sidebar-active font-semibold'
-                                        : 'rounded-l-full font-medium text-white/85 hover:bg-white/10 hover:text-white'}"
+                                        : 'rounded-l-full font-medium text-white/85 hover:bg-white/10 hover:text-white dark:text-sidebar-foreground/90'}"
                                 >
                                     <span class="truncate">{item.title}</span>
                                 </Link>

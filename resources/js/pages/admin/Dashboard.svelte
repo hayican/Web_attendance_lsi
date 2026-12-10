@@ -879,7 +879,7 @@
             </Button>
             <Link
                 href="/admin/absen-saya"
-                class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90"
             >
                 <MapPin class="size-4" strokeWidth={1.5} />
                 Absen saya
@@ -921,7 +921,7 @@
                 size="sm"
                 disabled={busy || exporting !== null}
                 aria-busy={exporting === 'office'}
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-white hover:bg-[#4E2E17] disabled:cursor-wait"
+                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90 disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/office-attendance')}
             >
                 {#if exporting === 'office'}
@@ -1131,7 +1131,7 @@
                 <Button
                     size="sm"
                     disabled={busy || eligibleBulkItems.length === 0}
-                    class="h-9 cursor-pointer rounded-[10px] bg-success px-3.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    class="h-9 cursor-pointer rounded-[10px] bg-emerald-700 px-3.5 text-xs font-medium text-white hover:bg-emerald-800"
                     onclick={() => {
                         bulkApproveConfirm = true;
                     }}
@@ -1523,7 +1523,7 @@
                                 {@const radiusHint = !v.is_within_radius
                                     ? getStatusHint('OUT_OF_RADIUS')
                                     : null}
-                                <tr class="hover:bg-background/60">
+                                <tr class="hover:bg-muted/60">
                                     <td class="px-3 py-2.5 whitespace-nowrap">
                                         <span class="text-xs tabular-nums text-muted-foreground">{v.nik}</span>
                                         <span class="ml-1.5 font-medium">{v.name}</span>
@@ -1641,7 +1641,7 @@
                     />
                     <Button
                         disabled={busy}
-                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                         onclick={submitManual}
                     >
                         Simpan Manual
@@ -1798,7 +1798,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={submitCorrection}
                 >
                     Simpan Koreksi
@@ -1856,7 +1856,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
@@ -1895,7 +1895,7 @@
                 <Button
                     size="sm"
                     disabled={busy || eligibleBulkItems.length === 0}
-                    class="h-8 cursor-pointer bg-success px-3 text-xs text-white hover:bg-emerald-700"
+                    class="h-8 cursor-pointer bg-emerald-700 px-3 text-xs text-white hover:bg-emerald-800"
                     onclick={runBulkApprove}
                 >
                     {busy ? 'Memproses…' : 'Ya, Setujui Semua'}
@@ -1993,7 +1993,7 @@
                     type="button"
                     size="sm"
                     disabled={consentBusy || (consentScope === 'user' && !consentUserId)}
-                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={() => void submitConsentRequest()}
                 >
                     {consentBusy ? 'Mengirim…' : 'Kirim Permintaan'}
@@ -2036,7 +2036,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={confirmExport}
                 >
                     {#if busy}

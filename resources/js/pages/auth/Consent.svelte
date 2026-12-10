@@ -134,7 +134,7 @@
     {#if readOnly}
         <Link
             href="/dashboard"
-            class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-[#4E2E17]"
+            class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90"
         >
             <ArrowLeft class="size-4" strokeWidth={1.75} />
             <span>Kembali</span>
@@ -143,7 +143,7 @@
         <div class="flex flex-col gap-3">
             <Button
                 type="button"
-                class="h-14 w-full rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                class="h-14 w-full rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 disabled={processing}
                 onclick={acceptConsent}
             >

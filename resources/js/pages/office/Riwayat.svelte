@@ -513,7 +513,7 @@
         : ''}"
 >
     <section
-        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
+        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]"
     >
         <div class="flex items-start justify-between gap-3">
             <div>
@@ -677,7 +677,7 @@
         {#if quickRequestUrl}
             <Link
                 href={quickRequestUrl}
-                class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
             >
                 <Plus class="size-4" strokeWidth={1.5} />
                 <span>Ajukan Absensi</span>

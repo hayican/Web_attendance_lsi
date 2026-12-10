@@ -920,7 +920,7 @@
     function badgeClasses(badge: ResultBadge, active: boolean): string {
         if (badge.mono) {
             return active
-                ? 'shrink-0 text-xs font-normal tabular-nums text-white/80'
+                ? 'shrink-0 text-xs font-normal tabular-nums text-primary-foreground/80'
                 : 'shrink-0 text-xs font-normal tabular-nums text-muted-foreground';
         }
 
@@ -928,7 +928,7 @@
             'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none';
 
         if (active) {
-            return `${base} border-white/25 bg-white/15 text-white`;
+            return `${base} border-primary-foreground/25 bg-primary-foreground/15 text-primary-foreground`;
         }
 
         const toneMap: Record<BadgeTone, string> = {
@@ -1018,7 +1018,7 @@
                 id={LISTBOX_ID}
                 role="listbox"
                 aria-label="Hasil pencarian HR"
-                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10"
+                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10 dark:shadow-black/40"
             >
                 <div
                     bind:this={listboxEl}
@@ -1059,7 +1059,7 @@
                                                 <div class="flex min-w-0 flex-1 items-center gap-3">
                                                     <span
                                                         class="flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors {isActive
-                                                            ? 'bg-white/15 text-white'
+                                                            ? 'bg-primary-foreground/15 text-primary-foreground'
                                                             : 'bg-muted text-muted-foreground'}"
                                                     >
                                                         <GroupIcon class="size-4" strokeWidth={1.5} />
@@ -1069,7 +1069,7 @@
                                                         <div class="flex flex-wrap items-center gap-1.5">
                                                             <span
                                                                 class="truncate text-sm font-medium {isActive
-                                                                    ? 'text-white'
+                                                                    ? 'text-primary-foreground'
                                                                     : 'text-foreground'}"
                                                             >
                                                                 {entry.item.title}
@@ -1083,7 +1083,7 @@
                                                         {#if entry.item.subtitle}
                                                             <p
                                                                 class="mt-0.5 truncate text-xs {isActive
-                                                                    ? 'text-white/80'
+                                                                    ? 'text-primary-foreground/80'
                                                                     : 'text-muted-foreground'}"
                                                             >
                                                                 {entry.item.subtitle}
@@ -1094,7 +1094,7 @@
 
                                                 {#if isActive}
                                                     <CornerDownLeft
-                                                        class="size-3.5 shrink-0 text-white/85"
+                                                        class="size-3.5 shrink-0 text-primary-foreground/85"
                                                         strokeWidth={1.5}
                                                     />
                                                 {/if}

@@ -606,7 +606,7 @@
                             onclick={handleGenerateAndCopy}
                         >
                             {#if copied}
-                                <Check class="mr-1.5 size-3.5 text-emerald-600" />
+                                <Check class="mr-1.5 size-3.5 text-emerald-600 dark:text-emerald-400" />
                                 Disalin!
                             {:else}
                                 <Sparkles class="mr-1.5 size-3.5" />
@@ -689,7 +689,7 @@
                     <Button
                         type="button"
                         size="sm"
-                        class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
+                        class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                         onclick={nextStep}
                     >
                         Selanjutnya
@@ -699,7 +699,7 @@
                         type="button"
                         size="sm"
                         disabled={busy}
-                        class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
+                        class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                         onclick={submitWizard}
                     >
                         {busy ? 'Menyimpan…' : 'Buat Akun Karyawan'}
