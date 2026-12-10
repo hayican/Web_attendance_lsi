@@ -1537,3 +1537,75 @@ test('strict delete removes inactive unreferenced master data records', function
         ->where('action', AuditAction::DELETE)
         ->exists())->toBeTrue();
 });
+
+test('HR can request consent from all active users without resetting self', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $activeA = User::factory()->create(['office_location_id' => $office->id]);
+    $activeB = User::factory()->create(['office_location_id' => $office->id]);
+    $inactive = User::factory()->create(['office_location_id' => $office->id, 'is_active' => false]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'all'])
+        ->assertOk()
+        ->assertJsonPath('ok', true)
+        ->assertJsonPath('affected_count', 2)
+        ->assertJsonPath('message', 'Permintaan perizinan berhasil dikirim ke 2 karyawan aktif.');
+
+    expect($activeA->fresh()?->consent_accepted_at)->toBeNull()
+        ->and($activeB->fresh()?->consent_accepted_at)->toBeNull()
+        ->and($inactive->fresh()?->consent_accepted_at)->not->toBeNull()
+        ->and($hr->fresh()?->consent_accepted_at)->not->toBeNull();
+
+    foreach ([$activeA, $activeB] as $target) {
+        expect($target->notifications()->count())->toBe(1)
+            ->and($target->notifications()->first()->data['title'])->toBe('Permintaan Persetujuan Data Pribadi')
+            ->and($target->notifications()->first()->data['message'])->toBe('HR meminta Anda meninjau dan menyetujui ulang kebijakan persetujuan data pribadi.')
+            ->and($target->notifications()->first()->data['url'])->toBe(route('consent.show'));
+    }
+
+    expect($inactive->notifications()->count())->toBe(0)
+        ->and($hr->notifications()->count())->toBe(0);
+
+    $audit = AuditLog::query()->latest('id')->firstOrFail();
+    expect($audit->new_values['action'])->toBe('request_consent')
+        ->and($audit->new_values['scope'])->toBe('all')
+        ->and($audit->new_values['affected_count'])->toBe(2)
+        ->and($audit->new_values['subject_id'])->toBeNull();
+});
+
+test('HR can request consent from one user and blocks self or inactive target', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $target = User::factory()->create(['office_location_id' => $office->id]);
+    $other = User::factory()->create(['office_location_id' => $office->id]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'user', 'user_id' => $target->id])
+        ->assertOk()
+        ->assertJsonPath('affected_count', 1)
+        ->assertJsonPath('message', 'Permintaan perizinan berhasil dikirim ke 1 karyawan aktif.');
+
+    expect($target->fresh()?->consent_accepted_at)->toBeNull()
+        ->and($other->fresh()?->consent_accepted_at)->not->toBeNull()
+        ->and($target->notifications()->count())->toBe(1)
+        ->and($target->notifications()->first()->data['title'])->toBe('Permintaan Persetujuan Data Pribadi')
+        ->and($other->notifications()->count())->toBe(0);
+
+    $this->actingAs($target->fresh())
+        ->get('/attendance/office')
+        ->assertRedirect('/consent');
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'user', 'user_id' => $hr->id])
+        ->assertForbidden();
+
+    $inactive = User::factory()->create(['office_location_id' => $office->id, 'is_active' => false]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'user', 'user_id' => $inactive->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.user_id.0', 'Karyawan nonaktif tidak dapat dikirimi permintaan perizinan.');
+
+    expect($inactive->fresh()?->consent_accepted_at)->not->toBeNull();
+});
