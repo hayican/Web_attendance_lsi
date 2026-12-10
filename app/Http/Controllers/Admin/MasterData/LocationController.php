@@ -6,12 +6,16 @@ use App\Enums\AuditAction;
 use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use App\Http\Controllers\Controller;
+use App\Models\AttendanceLog;
+use App\Models\Holiday;
 use App\Models\Location;
+use App\Models\SalesVisit;
 use App\Models\User;
 use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -271,7 +275,7 @@ class LocationController extends Controller
         $rejectReason = trim((string) ($validated['reject_reason'] ?? ''));
         if ($newStatus === LocationStatus::INACTIVE && $rejectReason === '') {
             throw ValidationException::withMessages([
-                'reject_reason' => ['Alasan penolakan wajib diisi saat menolak toko NOO.'],
+                'reject_reason' => ['Alasan penolakan wajib diisi saat menolak Toko Baru.'],
             ]);
         }
 
@@ -288,7 +292,7 @@ class LocationController extends Controller
 
             if ($locked->status !== LocationStatus::PENDING_VERIFICATION) {
                 throw ValidationException::withMessages([
-                    'location' => ['Hanya toko NOO berstatus PENDING_VERIFICATION yang dapat diverifikasi.'],
+                    'location' => ['Hanya Toko Baru berstatus PENDING_VERIFICATION yang dapat diverifikasi.'],
                 ]);
             }
 
@@ -322,7 +326,7 @@ class LocationController extends Controller
 
         if ($updatedLocation->creator !== null && $updatedLocation->creator->id !== $actor->id) {
             $updatedLocation->creator->notify(new StatusChangedNotification(
-                title: $newStatus === LocationStatus::ACTIVE ? 'Toko NOO disetujui' : 'Toko NOO ditolak',
+                title: $newStatus === LocationStatus::ACTIVE ? 'Toko Baru disetujui' : 'Toko Baru ditolak',
                 message: $newStatus === LocationStatus::ACTIVE
                     ? "Pengajuan toko {$updatedLocation->name} kini ACTIVE dan bisa dikunjungi."
                     : "Pengajuan toko {$updatedLocation->name} ditolak: ".trim((string) $updatedLocation->reject_reason),
@@ -380,5 +384,55 @@ class LocationController extends Controller
         });
 
         return response()->json(['location' => $location->fresh()]);
+    }
+
+    public function destroyLocation(Request $request, Location $location): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        DB::transaction(function () use ($location, $actor): void {
+            $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
+
+            $inUse = SalesVisit::query()
+                ->where('outlet_location_id', $locked->id)
+                ->lockForUpdate()
+                ->exists()
+                || User::query()
+                    ->where('office_location_id', $locked->id)
+                    ->lockForUpdate()
+                    ->exists()
+                || Holiday::query()
+                    ->where('location_id', $locked->id)
+                    ->lockForUpdate()
+                    ->exists()
+                || AttendanceLog::query()
+                    ->where('location_id', $locked->id)
+                    ->lockForUpdate()
+                    ->exists();
+
+            if ($inUse) {
+                throw ValidationException::withMessages([
+                    'location' => ['Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+                ]);
+            }
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'locations',
+                recordId: $locked->id,
+                action: AuditAction::DELETE,
+                oldValues: $locked->only(['code', 'name', 'type', 'status']),
+                reason: 'Hapus lokasi/toko tanpa relasi',
+            );
+
+            $locked->delete();
+        });
+
+        $message = 'Lokasi berhasil dihapus.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
     }
 }
