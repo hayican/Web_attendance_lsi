@@ -775,6 +775,14 @@
         feedback = null;
 
         try {
+            if (
+                gps === null ||
+                gps.gpsSessionToken === null ||
+                gps.lat === null ||
+                gps.lng === null
+            ) {
+                await onRefreshGps();
+            }
             const fresh = gps;
             if (
                 fresh === null ||
@@ -818,9 +826,18 @@
             const data = await readJson(res);
 
             if (!res.ok) {
+                const msg = requestErrorMessage(res, data, 'Visit In gagal.');
+                if (
+                    res.status === 403 ||
+                    (res.status === 422 &&
+                        (Boolean(data.errors?.gps_session_token) ||
+                            /gps|sesi|token/i.test(msg)))
+                ) {
+                    void onRefreshGps();
+                }
                 feedback = {
                     type: 'error',
-                    message: requestErrorMessage(res, data, 'Visit In gagal.'),
+                    message: msg,
                 };
                 return;
             }
@@ -835,6 +852,7 @@
                 type: 'success',
                 message: 'Visit In berhasil dicatat.',
             };
+            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -875,6 +893,14 @@
         feedback = null;
 
         try {
+            if (
+                gps === null ||
+                gps.gpsSessionToken === null ||
+                gps.lat === null ||
+                gps.lng === null
+            ) {
+                await onRefreshGps();
+            }
             const fresh = gps;
             if (
                 fresh === null ||
@@ -920,6 +946,14 @@
                 pendingVisitOutKey = null;
                 const serverNotesErr = data.errors?.visit_notes?.[0] ?? null;
                 const msg = requestErrorMessage(res, data, 'Visit Out gagal.');
+                if (
+                    res.status === 403 ||
+                    (res.status === 422 &&
+                        (Boolean(data.errors?.gps_session_token) ||
+                            /gps|sesi|token/i.test(msg)))
+                ) {
+                    void onRefreshGps();
+                }
                 visitOutNotesError = serverNotesErr;
                 feedback = {
                     type: 'error',
@@ -938,6 +972,7 @@
                 type: 'success',
                 message: 'Visit Out berhasil dicatat.',
             };
+            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
