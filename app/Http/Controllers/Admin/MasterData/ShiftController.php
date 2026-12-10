@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Admin\MasterData;
 
 use App\Enums\AuditAction;
 use App\Http\Controllers\Controller;
+use App\Models\AttendanceLog;
 use App\Models\Shift;
 use App\Models\ShiftPattern;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
 use App\Services\AuditLogger;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -146,6 +149,76 @@ class ShiftController extends Controller
         });
 
         return response()->json(['shift' => $shift->fresh()]);
+    }
+
+    public function destroyShift(Request $request, Shift $shift): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        try {
+            DB::transaction(function () use ($shift, $actor): void {
+                $locked = Shift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->is_active) {
+                    throw ValidationException::withMessages([
+                        'shift' => ['Nonaktifkan data terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $usedInPattern = ShiftPattern::query()
+                    ->where(function ($query) use ($locked): void {
+                        $query->where('mon_shift_id', $locked->id)
+                            ->orWhere('tue_shift_id', $locked->id)
+                            ->orWhere('wed_shift_id', $locked->id)
+                            ->orWhere('thu_shift_id', $locked->id)
+                            ->orWhere('fri_shift_id', $locked->id)
+                            ->orWhere('sat_shift_id', $locked->id)
+                            ->orWhere('sun_shift_id', $locked->id);
+                    })
+                    ->lockForUpdate()
+                    ->exists();
+
+                $isReferenced = $usedInPattern
+                    || UserShiftSchedule::query()
+                        ->where('shift_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || AttendanceLog::query()
+                        ->where('shift_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists();
+
+                if ($isReferenced) {
+                    throw ValidationException::withMessages([
+                        'shift' => ['Shift masih dipakai di pola jadwal, jadwal karyawan, atau riwayat absensi. Alihkan atau hapus data terkait terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'shifts',
+                    recordId: $locked->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $locked->only(['code', 'name', 'is_active']),
+                    reason: 'Hapus shift tanpa relasi',
+                );
+
+                $locked->delete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'shift' => ['Shift gagal dihapus karena masih terkait data lain. Pastikan tidak ada relasi sebelum menghapus permanen.'],
+            ]);
+        }
+
+        $message = 'Shift berhasil dihapus.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
     }
 
     private function assertShiftUnused(Shift $shift): void

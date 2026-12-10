@@ -12,6 +12,7 @@ use App\Enums\UserRole;
 use App\Http\Middleware\EnsureSingleSession;
 use App\Models\ActivityCategory;
 use App\Models\AuditLog;
+use App\Models\Division;
 use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
@@ -983,7 +984,7 @@ test('HR can delete a location without relations and is blocked when visits exis
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
-    $clean = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $clean = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
     $this->actingAs($hr)
         ->deleteJson("/admin/locations/{$clean->id}")
         ->assertOk()
@@ -996,7 +997,7 @@ test('HR can delete a location without relations and is blocked when visits exis
             ->where('action', AuditAction::DELETE)
             ->exists())->toBeTrue();
 
-    $used = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $used = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
     DB::table('sales_visits')->insert([
         'user_id' => $hr->id,
         'outlet_location_id' => $used->id,
@@ -1018,7 +1019,7 @@ test('HR can delete a location without relations and is blocked when visits exis
 
 test('destroyLocation blocks a location used as clock-out location', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
-    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
     $employee = User::factory()->create(['office_location_id' => $office->id]);
 
@@ -1371,4 +1372,168 @@ test('force delete requires confirmation, inactive employee, and non-HR role', f
     expect(User::query()->whereKey($inactive->id)->exists())->toBeTrue()
         ->and(User::query()->whereKey($active->id)->exists())->toBeTrue()
         ->and(User::query()->whereKey($hrTarget->id)->exists())->toBeTrue();
+});
+
+test('strict delete blocks active master data records', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $division = Division::query()->create(['name' => 'Divisi Aktif', 'is_active' => true]);
+    $shift = Shift::query()->create([
+        'code' => 'SA',
+        'name' => 'Shift Aktif',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Aktif', 'is_active' => true]);
+    $category = ActivityCategory::query()->create([
+        'name' => 'Kategori Aktif',
+        'exempt_short_duration' => false,
+        'is_active' => true,
+    ]);
+    $location = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::ACTIVE]);
+
+    $cases = [
+        ["/admin/divisions/{$division->id}", 'division'],
+        ["/admin/shifts/{$shift->id}", 'shift'],
+        ["/admin/shift-patterns/{$pattern->id}", 'pattern'],
+        ["/admin/activity-categories/{$category->id}", 'category'],
+        ["/admin/locations/{$location->id}", 'location'],
+    ];
+
+    foreach ($cases as [$url, $key]) {
+        $this->actingAs($hr)
+            ->deleteJson($url)
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                "errors.{$key}.0",
+                'Nonaktifkan data terlebih dahulu sebelum menghapus permanen.',
+            );
+    }
+
+    expect(Division::query()->whereKey($division->id)->exists())->toBeTrue()
+        ->and(Shift::query()->whereKey($shift->id)->exists())->toBeTrue()
+        ->and(ShiftPattern::query()->whereKey($pattern->id)->exists())->toBeTrue()
+        ->and(ActivityCategory::query()->whereKey($category->id)->exists())->toBeTrue()
+        ->and(Location::query()->whereKey($location->id)->exists())->toBeTrue();
+});
+
+test('strict delete blocks referenced master data records', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+
+    $division = Division::query()->create(['name' => 'Divisi Dipakai', 'is_active' => false]);
+    User::factory()->create(['office_location_id' => $office->id, 'division_id' => $division->id]);
+
+    $shift = Shift::query()->create([
+        'code' => 'SU',
+        'name' => 'Shift Dipakai',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'is_active' => false,
+    ]);
+    ShiftPattern::query()->create(['name' => 'Pola Pemakai Shift', 'mon_shift_id' => $shift->id, 'is_active' => false]);
+
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Dipakai User', 'is_active' => false]);
+    User::factory()->create(['office_location_id' => $office->id, 'default_shift_pattern_id' => $pattern->id]);
+
+    $category = ActivityCategory::query()->create([
+        'name' => 'Kategori Dipakai FK',
+        'exempt_short_duration' => false,
+        'is_active' => false,
+    ]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'visit_date' => '2026-05-01',
+        'activity_category_id' => $category->id,
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $jsonCategory = ActivityCategory::query()->create([
+        'name' => 'Kategori Dipakai JSON',
+        'exempt_short_duration' => false,
+        'is_active' => false,
+    ]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'visit_date' => '2026-05-02',
+        'activity_category_ids' => json_encode([$jsonCategory->id]),
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $location = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $location->id,
+        'visit_date' => '2026-05-03',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $cases = [
+        ["/admin/divisions/{$division->id}", 'division', 'Divisi masih dipakai oleh data karyawan. Alihkan karyawan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/shifts/{$shift->id}", 'shift', 'Shift masih dipakai di pola jadwal, jadwal karyawan, atau riwayat absensi. Alihkan atau hapus data terkait terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/shift-patterns/{$pattern->id}", 'pattern', 'Pola jadwal masih dipakai oleh karyawan atau lokasi. Alihkan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/activity-categories/{$category->id}", 'category', 'Kategori aktivitas masih dipakai pada data kunjungan sales. Alihkan atau hapus data kunjungan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/activity-categories/{$jsonCategory->id}", 'category', 'Kategori aktivitas masih dipakai pada data kunjungan sales. Alihkan atau hapus data kunjungan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/locations/{$location->id}", 'location', 'Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+    ];
+
+    foreach ($cases as [$url, $key, $message]) {
+        $this->actingAs($hr)
+            ->deleteJson($url)
+            ->assertUnprocessable()
+            ->assertJsonPath("errors.{$key}.0", $message);
+    }
+});
+
+test('strict delete removes inactive unreferenced master data records', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $division = Division::query()->create(['name' => 'Divisi Bersih', 'is_active' => false]);
+    $shift = Shift::query()->create([
+        'code' => 'SC',
+        'name' => 'Shift Bersih',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'is_active' => false,
+    ]);
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Bersih', 'is_active' => false]);
+    $category = ActivityCategory::query()->create([
+        'name' => 'Kategori Bersih',
+        'exempt_short_duration' => false,
+        'is_active' => false,
+    ]);
+    $location = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
+
+    $cases = [
+        ["/admin/divisions/{$division->id}", 'Divisi berhasil dihapus.', Division::class, $division->id],
+        ["/admin/shifts/{$shift->id}", 'Shift berhasil dihapus.', Shift::class, $shift->id],
+        ["/admin/shift-patterns/{$pattern->id}", 'Pola jadwal berhasil dihapus.', ShiftPattern::class, $pattern->id],
+        ["/admin/activity-categories/{$category->id}", 'Kategori aktivitas berhasil dihapus.', ActivityCategory::class, $category->id],
+        ["/admin/locations/{$location->id}", 'Lokasi berhasil dihapus.', Location::class, $location->id],
+    ];
+
+    foreach ($cases as [$url, $message, $model, $id]) {
+        $this->actingAs($hr)
+            ->deleteJson($url)
+            ->assertOk()
+            ->assertJsonPath('message', $message);
+
+        expect($model::query()->whereKey($id)->exists())->toBeFalse();
+    }
+
+    expect(AuditLog::query()
+        ->where('entity', 'locations')
+        ->where('record_id', $location->id)
+        ->where('action', AuditAction::DELETE)
+        ->exists())->toBeTrue();
 });

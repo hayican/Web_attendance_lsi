@@ -7,8 +7,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Division;
 use App\Models\User;
 use App\Services\AuditLogger;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -100,5 +103,52 @@ class DivisionController extends Controller
         );
 
         return response()->json(['division' => $division->fresh()]);
+    }
+
+    public function destroyDivision(Request $request, Division $division): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        try {
+            DB::transaction(function () use ($division, $actor): void {
+                $locked = Division::query()->whereKey($division->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->is_active) {
+                    throw ValidationException::withMessages([
+                        'division' => ['Nonaktifkan data terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                if (User::query()->where('division_id', $locked->id)->lockForUpdate()->exists()) {
+                    throw ValidationException::withMessages([
+                        'division' => ['Divisi masih dipakai oleh data karyawan. Alihkan karyawan terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'divisions',
+                    recordId: $locked->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $locked->only(['name', 'is_active']),
+                    reason: 'Hapus divisi tanpa relasi',
+                );
+
+                $locked->delete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'division' => ['Divisi gagal dihapus karena masih terkait data lain. Pastikan tidak ada relasi sebelum menghapus permanen.'],
+            ]);
+        }
+
+        $message = 'Divisi berhasil dihapus.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
     }
 }
