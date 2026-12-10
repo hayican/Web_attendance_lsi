@@ -119,7 +119,7 @@
                       onclick: () => void activate(division),
                   },
             {
-                label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
+                label: 'Hapus Permanen',
                 icon: Trash2,
                 variant: 'danger',
                 disabled: busy || !isInactive,
