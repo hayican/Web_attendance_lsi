@@ -64,20 +64,13 @@
     let deleteOutletTarget = $state<LocationItem | null>(null);
 
     function buildOutletActions(loc: LocationItem): RowActionItem[] {
-        const items: RowActionItem[] = [];
-        if (loc.status === 'PENDING_VERIFICATION') {
-            items.push({
-                label: 'Verifikasi Toko Baru',
-                icon: ShieldCheck,
-                variant: 'success',
-                onclick: () => openVerifyModal(loc),
-            });
-        }
-        items.push({
-            label: 'Edit',
-            icon: Pencil,
-            onclick: () => locModal?.open('OUTLET', loc),
-        });
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => locModal?.open('OUTLET', loc),
+            },
+        ];
         if (loc.status !== 'INACTIVE') {
             items.push({
                 label: 'Nonaktifkan',
@@ -296,7 +289,21 @@
                                 </div>
                             </td>
                             <td class="px-2.5 py-2 text-right whitespace-nowrap">
-                                <RowActionMenu items={buildOutletActions(loc)} />
+                                <div class="inline-flex items-center justify-end gap-1.5">
+                                    {#if loc.status === 'PENDING_VERIFICATION'}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={busy}
+                                            class="h-7 cursor-pointer bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800"
+                                            onclick={() => openVerifyModal(loc)}
+                                        >
+                                            <ShieldCheck class="mr-1 size-3.5" />
+                                            Verifikasi
+                                        </Button>
+                                    {/if}
+                                    <RowActionMenu items={buildOutletActions(loc)} />
+                                </div>
                             </td>
                         </tr>
                     {/each}

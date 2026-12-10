@@ -24,7 +24,6 @@
     import Shield from '@lucide/svelte/icons/shield';
     import ShieldCheck from '@lucide/svelte/icons/shield-check';
     import Sun from '@lucide/svelte/icons/sun';
-    import User from '@lucide/svelte/icons/user';
     import { onMount } from 'svelte';
     import AppearanceTabs from '@/components/AppearanceTabs.svelte';
     import AppHead from '@/components/AppHead.svelte';
@@ -92,8 +91,10 @@
 
     let {
         employeeProfile = null,
+        showSettingsSection = true,
     }: {
         employeeProfile?: EmployeeProfileProp | null;
+        showSettingsSection?: boolean;
     } = $props();
 
     const user = $derived(page.props.auth.user as ProfileUser);
@@ -113,7 +114,6 @@
 
     const { appearance } = themeState();
 
-    let accountSheetOpen = $state(false);
     let appearanceSheetOpen = $state(false);
     let permissionSheetOpen = $state(false);
     let requestingPermissions = $state(false);
@@ -154,7 +154,9 @@
     }
 
     onMount(() => {
-        void refreshPermissions();
+        if (showSettingsSection) {
+            void refreshPermissions();
+        }
     });
 
     function openPermissionSheet(): void {
@@ -323,13 +325,50 @@
 
     <section class="overflow-hidden rounded-2xl border border-border bg-card">
         <div class="border-b border-border px-4 py-3">
-            <h2 class="text-base font-medium text-foreground">Data Pribadi &amp; Kepegawaian</h2>
+            <h2 class="text-base font-medium text-foreground">Data Pribadi &amp; Informasi Akun</h2>
             <p class="mt-0.5 text-xs text-muted-foreground">
                 Data berikut dikelola secara terpusat oleh HR Admin (hanya lihat).
             </p>
         </div>
 
         <dl class="grid grid-cols-1 gap-x-4 gap-y-3 px-4 py-3.5 text-xs sm:grid-cols-2">
+            <div>
+                <dt class="text-muted-foreground">Nama Lengkap</dt>
+                <dd class="mt-0.5 font-medium text-foreground">
+                    {profile?.name ?? user.name}
+                </dd>
+            </div>
+            <div>
+                <dt class="text-muted-foreground">Email</dt>
+                <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium break-all text-foreground">
+                    <span>{profile?.email ?? user.email}</span>
+                    {#if !user.email_verified_at}
+                        <span
+                            class="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                        >
+                            Belum terverifikasi
+                        </span>
+                    {/if}
+                </dd>
+            </div>
+            <div>
+                <dt class="text-muted-foreground">Peran</dt>
+                <dd class="mt-0.5 font-medium text-foreground">
+                    {roleLabel(user.role)}
+                </dd>
+            </div>
+            <div>
+                <dt class="text-muted-foreground">Cabang</dt>
+                <dd class="mt-0.5 font-medium text-foreground">
+                    {office?.name ?? '—'}
+                </dd>
+            </div>
+            <div>
+                <dt class="text-muted-foreground">Zona Waktu</dt>
+                <dd class="mt-0.5 font-medium text-foreground">
+                    {timezoneLabel(office?.timezone, '—')}
+                </dd>
+            </div>
             <div>
                 <dt class="text-muted-foreground">ID Karyawan (NIK)</dt>
                 <dd class="mt-0.5 font-mono font-medium tabular-nums text-foreground">
@@ -423,226 +462,11 @@
                 </dd>
             </div>
         </dl>
-    </section>
 
-    <section class="overflow-hidden rounded-2xl border border-border bg-card">
-        <div class="border-b border-border px-4 py-3">
-            <h2 class="text-base font-medium text-foreground">Pengaturan</h2>
-        </div>
-
-        <div class="divide-y divide-border">
-            <button
-                type="button"
-                onclick={() => {
-                    accountSheetOpen = true;
-                }}
-                class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
-            >
-                <span class="flex min-w-0 items-center gap-3">
-                    <span
-                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
-                    >
-                        <User class="size-[18px]" strokeWidth={1.5} />
-                    </span>
-                    <span class="min-w-0">
-                        <span class="block text-sm font-medium text-foreground">
-                            Informasi akun
-                        </span>
-                        <span class="block truncate text-xs text-muted-foreground">
-                            {user.email}
-                        </span>
-                    </span>
-                </span>
-                <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    {#if !user.email_verified_at}
-                        <span
-                            class="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
-                        >
-                            Verifikasi
-                        </span>
-                    {/if}
-                    <ChevronRight class="size-4" strokeWidth={1.5} />
-                </span>
-            </button>
-
-            <Link
-                href={toUrl(editSecurity())}
-                class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
-            >
-                <span class="flex min-w-0 items-center gap-3">
-                    <span
-                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
-                    >
-                        <Shield class="size-[18px]" strokeWidth={1.5} />
-                    </span>
-                    <span class="min-w-0">
-                        <span class="block text-sm font-medium text-foreground">
-                            Keamanan akun
-                        </span>
-                        <span class="block text-xs text-muted-foreground">
-                            Ganti password
-                        </span>
-                    </span>
-                </span>
-                <ChevronRight class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-            </Link>
-
-            <button
-                type="button"
-                onclick={() => {
-                    appearanceSheetOpen = true;
-                }}
-                class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
-            >
-                <span class="flex min-w-0 items-center gap-3">
-                    <span
-                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
-                    >
-                        {#if appearance.value === 'dark'}
-                            <Moon class="size-[18px]" strokeWidth={1.5} />
-                        {:else if appearance.value === 'light'}
-                            <Sun class="size-[18px]" strokeWidth={1.5} />
-                        {:else}
-                            <Monitor class="size-[18px]" strokeWidth={1.5} />
-                        {/if}
-                    </span>
-                    <span class="min-w-0">
-                        <span class="block text-sm font-medium text-foreground">
-                            Tampilan
-                        </span>
-                        <span class="block text-xs text-muted-foreground">
-                            Mode {appearanceLabel}
-                        </span>
-                    </span>
-                </span>
-                <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                    <span>{appearanceLabel}</span>
-                    <ChevronRight class="size-4" strokeWidth={1.5} />
-                </span>
-            </button>
-
-            <button
-                type="button"
-                onclick={openPermissionSheet}
-                class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
-            >
-                <span class="flex min-w-0 items-center gap-3">
-                    <span
-                        class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
-                    >
-                        <ShieldCheck class="size-[18px]" strokeWidth={1.5} />
-                    </span>
-                    <span class="min-w-0">
-                        <span class="block text-sm font-medium text-foreground">
-                            Perizinan
-                        </span>
-                        <span class="block text-xs text-muted-foreground">
-                            GPS, kamera &amp; persetujuan UU PDP
-                        </span>
-                    </span>
-                </span>
-                <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    <span
-                        class="rounded-full border px-2 py-0.5 text-[11px] font-medium {hasDeniedPermission
-                            ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300'
-                            : allPermissionsReady
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
-                    >
-                        {permissionSummary}
-                    </span>
-                    <ChevronRight class="size-4" strokeWidth={1.5} />
-                </span>
-            </button>
-        </div>
-    </section>
-
-    <Button
-        type="button"
-        variant="outline"
-        class="h-12 w-full cursor-pointer rounded-[10px] border-red-200 bg-card text-sm font-medium text-red-700 transition-colors hover:bg-red-50 hover:text-red-800 active:scale-[0.98] dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"
-        onclick={logout}
-    >
-        <LogOut class="size-4" strokeWidth={1.5} />
-        Keluar dari akun
-    </Button>
-</div>
-
-<Sheet bind:open={accountSheetOpen}>
-    <SheetContent
-        side="bottom"
-        class="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
-    >
-        <div class="mx-auto w-full max-w-lg">
-            <div class="pr-8">
-                <h2 class="text-base font-semibold text-foreground">Informasi akun</h2>
-                <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
-                    Perubahan data karyawan hanya dapat dilakukan HR melalui Master Data.
-                </p>
-            </div>
-
-            <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3.5 text-xs">
-                <div class="col-span-2">
-                    <dt class="text-muted-foreground">Nama</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">{profile?.name ?? user.name}</dd>
-                </div>
-                <div class="col-span-2">
-                    <dt class="text-muted-foreground">Email</dt>
-                    <dd class="mt-0.5 font-medium break-all text-foreground">{profile?.email ?? user.email}</dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">NIK</dt>
-                    <dd class="mt-0.5 font-medium tabular-nums text-foreground">
-                        {profile?.nik ?? user.nik ?? '—'}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Cabang</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {office?.name ?? '—'}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Role</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {roleLabel(user.role)}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Status kerja</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {employmentStatusLabel(profile?.employment_status ?? user.employment_status)}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Nama Bank</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {profile?.bank_name ?? '—'}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Nomor Rekening</dt>
-                    <dd class="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                        {profile?.bank_account_number ?? '—'}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Zona waktu</dt>
-                    <dd class="mt-0.5 font-medium text-foreground">
-                        {timezoneLabel(office?.timezone, '—')}
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-muted-foreground">Bergabung</dt>
-                    <dd class="mt-0.5 font-medium tabular-nums text-foreground">
-                        {formatDate(profile?.join_date ?? user.join_date)}
-                    </dd>
-                </div>
-            </dl>
-
-            {#if !user.email_verified_at}
+        {#if !user.email_verified_at}
+            <div class="border-t border-border px-4 py-3">
                 <p
-                    class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
+                    class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200"
                 >
                     Email belum terverifikasi.
                     <TextLink href={send()} as="button">
@@ -656,12 +480,123 @@
                         Tautan verifikasi baru telah dikirim ke email Anda.
                     </p>
                 {/if}
-            {/if}
-        </div>
-    </SheetContent>
-</Sheet>
+            </div>
+        {/if}
+    </section>
 
-<Sheet bind:open={appearanceSheetOpen}>
+    {#if showSettingsSection}
+        <section class="overflow-hidden rounded-2xl border border-border bg-card">
+            <div class="border-b border-border px-4 py-3">
+                <h2 class="text-base font-medium text-foreground">Pengaturan</h2>
+            </div>
+
+            <div class="divide-y divide-border">
+                <Link
+                    href={toUrl(editSecurity())}
+                    class="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                >
+                    <span class="flex min-w-0 items-center gap-3">
+                        <span
+                            class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                        >
+                            <Shield class="size-[18px]" strokeWidth={1.5} />
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block text-sm font-medium text-foreground">
+                                Keamanan akun
+                            </span>
+                            <span class="block text-xs text-muted-foreground">
+                                Ganti password
+                            </span>
+                        </span>
+                    </span>
+                    <ChevronRight class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+                </Link>
+
+                <button
+                    type="button"
+                    onclick={() => {
+                        appearanceSheetOpen = true;
+                    }}
+                    class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                >
+                    <span class="flex min-w-0 items-center gap-3">
+                        <span
+                            class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                        >
+                            {#if appearance.value === 'dark'}
+                                <Moon class="size-[18px]" strokeWidth={1.5} />
+                            {:else if appearance.value === 'light'}
+                                <Sun class="size-[18px]" strokeWidth={1.5} />
+                            {:else}
+                                <Monitor class="size-[18px]" strokeWidth={1.5} />
+                            {/if}
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block text-sm font-medium text-foreground">
+                                Tampilan
+                            </span>
+                            <span class="block text-xs text-muted-foreground">
+                                Mode {appearanceLabel}
+                            </span>
+                        </span>
+                    </span>
+                    <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                        <span>{appearanceLabel}</span>
+                        <ChevronRight class="size-4" strokeWidth={1.5} />
+                    </span>
+                </button>
+
+                <button
+                    type="button"
+                    onclick={openPermissionSheet}
+                    class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                >
+                    <span class="flex min-w-0 items-center gap-3">
+                        <span
+                            class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground"
+                        >
+                            <ShieldCheck class="size-[18px]" strokeWidth={1.5} />
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block text-sm font-medium text-foreground">
+                                Perizinan
+                            </span>
+                            <span class="block text-xs text-muted-foreground">
+                                GPS, kamera &amp; persetujuan UU PDP
+                            </span>
+                        </span>
+                    </span>
+                    <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        <span
+                            class="rounded-full border px-2 py-0.5 text-[11px] font-medium {hasDeniedPermission
+                                ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300'
+                                : allPermissionsReady
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
+                        >
+                            {permissionSummary}
+                        </span>
+                        <ChevronRight class="size-4" strokeWidth={1.5} />
+                    </span>
+                </button>
+            </div>
+        </section>
+    {/if}
+
+    <Button
+        type="button"
+        variant="outline"
+        class="h-12 w-full cursor-pointer rounded-[10px] border-red-200 bg-card text-sm font-medium text-red-700 transition-colors hover:bg-red-50 hover:text-red-800 active:scale-[0.98] dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"
+        onclick={logout}
+    >
+        <LogOut class="size-4" strokeWidth={1.5} />
+        Keluar dari akun
+    </Button>
+</div>
+
+{#if showSettingsSection}
+    <Sheet bind:open={appearanceSheetOpen}>
     <SheetContent
         side="bottom"
         class="max-h-[80dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
@@ -807,3 +742,4 @@
         </div>
     </SheetContent>
 </Sheet>
+{/if}

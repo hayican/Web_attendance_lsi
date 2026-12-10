@@ -1304,7 +1304,7 @@
 
                     <div>
                         <h4 class="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                            Status Kerja &amp; Rekening Bank
+                            Status Kerja
                         </h4>
                         <dl class="grid grid-cols-1 gap-x-4 gap-y-2.5 rounded-xl border border-border bg-background p-3.5 sm:grid-cols-2">
                             <div>

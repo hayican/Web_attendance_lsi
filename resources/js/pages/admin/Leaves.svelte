@@ -377,30 +377,6 @@
     }
 
     function buildLeaveActions(req: LeaveItem): RowActionItem[] {
-        if (req.status === 'PENDING') {
-            return [
-                {
-                    label: 'Setujui',
-                    icon: Check,
-                    variant: 'success',
-                    disabled: busy,
-                    onclick: () => void approve(req.id),
-                },
-                {
-                    label: 'Tolak',
-                    icon: X,
-                    variant: 'danger',
-                    disabled: busy,
-                    separatorBefore: true,
-                    onclick: () => {
-                        rejectTarget = req;
-                        rejectError = null;
-                        rejectReason = '';
-                        feedback = null;
-                    },
-                },
-            ];
-        }
         if (
             (req.status === 'APPROVED' || req.status === 'PARTIALLY_CANCELLED') &&
             req.days &&
@@ -413,36 +389,6 @@
                     variant: 'warning',
                     disabled: busy,
                     onclick: () => openCancelModal(req),
-                },
-            ];
-        }
-        return [];
-    }
-
-    function buildAttendanceRequestActions(
-        req: AdminAttendanceRequestItem,
-    ): RowActionItem[] {
-        if (req.status === 'PENDING') {
-            return [
-                {
-                    label: 'Setujui',
-                    icon: Check,
-                    variant: 'success',
-                    disabled: busy,
-                    onclick: () => void approveAttendanceRequest(req.id),
-                },
-                {
-                    label: 'Tolak',
-                    icon: X,
-                    variant: 'danger',
-                    disabled: busy,
-                    separatorBefore: true,
-                    onclick: () => {
-                        attRejectTarget = req;
-                        attRejectError = null;
-                        attRejectReason = '';
-                        feedback = null;
-                    },
                 },
             ];
         }
@@ -920,6 +866,35 @@
                                             >
                                                 Akun sendiri
                                             </span>
+                                        {:else if req.status === 'PENDING'}
+                                            <div class="inline-flex items-center justify-end gap-1.5">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    disabled={busy}
+                                                    class="h-7 cursor-pointer bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800"
+                                                    onclick={() => void approve(req.id)}
+                                                >
+                                                    <Check class="mr-1 size-3.5" />
+                                                    Setujui
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={busy}
+                                                    class="h-7 cursor-pointer border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/50"
+                                                    onclick={() => {
+                                                        rejectTarget = req;
+                                                        rejectError = null;
+                                                        rejectReason = '';
+                                                        feedback = null;
+                                                    }}
+                                                >
+                                                    <X class="mr-1 size-3.5" />
+                                                    Tolak
+                                                </Button>
+                                            </div>
                                         {:else}
                                             {@const actions = buildLeaveActions(req)}
                                             {#if actions.length > 0}
@@ -1138,13 +1113,37 @@
                                             >
                                                 Akun sendiri
                                             </span>
+                                        {:else if req.status === 'PENDING'}
+                                            <div class="inline-flex items-center justify-end gap-1.5">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    disabled={busy}
+                                                    class="h-7 cursor-pointer bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800"
+                                                    onclick={() => void approveAttendanceRequest(req.id)}
+                                                >
+                                                    <Check class="mr-1 size-3.5" />
+                                                    Setujui
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={busy}
+                                                    class="h-7 cursor-pointer border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/50"
+                                                    onclick={() => {
+                                                        attRejectTarget = req;
+                                                        attRejectError = null;
+                                                        attRejectReason = '';
+                                                        feedback = null;
+                                                    }}
+                                                >
+                                                    <X class="mr-1 size-3.5" />
+                                                    Tolak
+                                                </Button>
+                                            </div>
                                         {:else}
-                                            {@const actions = buildAttendanceRequestActions(req)}
-                                            {#if actions.length > 0}
-                                                <RowActionMenu items={actions} />
-                                            {:else}
-                                                <span class="text-xs text-muted-foreground">—</span>
-                                            {/if}
+                                            <span class="text-xs text-muted-foreground">—</span>
                                         {/if}
                                     </td>
                                 </tr>
