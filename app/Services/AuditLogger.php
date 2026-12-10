@@ -96,7 +96,25 @@ class AuditLogger
             prevHash: $log->prev_hash,
         );
 
-        return hash_equals($log->row_hash, $expected);
+        if (hash_equals($log->row_hash, $expected)) {
+            return true;
+        }
+
+        // Legacy rows were hashed before values were canonicalized; accept their
+        // original key order so valid historical records still verify.
+        $legacyExpected = $this->hashFor(
+            actorId: $log->actor_id,
+            entity: $log->entity,
+            recordId: $log->record_id,
+            action: $log->action,
+            oldValues: $log->old_values,
+            newValues: $log->new_values,
+            reason: $log->reason,
+            createdAt: $log->created_at->format('Y-m-d H:i:s'),
+            prevHash: $log->prev_hash,
+        );
+
+        return hash_equals($log->row_hash, $legacyExpected);
     }
 
     /**

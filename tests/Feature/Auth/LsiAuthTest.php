@@ -98,7 +98,18 @@ test('inactive user cannot login and is logged out on active request', function 
     $this->post('/login', [
         'email' => 'OFF300',
         'password' => 'password',
-    ])->assertSessionHasErrors('email');
+    ])->assertSessionHasErrors([
+        'nik' => 'Akun Anda sudah dinonaktifkan. Hubungi HR.',
+    ]);
+
+    $this->assertGuest();
+
+    $this->post('/login', [
+        'email' => 'OFF300',
+        'password' => 'wrong-password',
+    ])->assertSessionHasErrors([
+        'email' => __('auth.failed'),
+    ]);
 
     $this->assertGuest();
 

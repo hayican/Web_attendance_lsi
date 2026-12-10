@@ -73,9 +73,21 @@ class FortifyServiceProvider extends ServiceProvider
                 ]);
             }
 
-            if ($user === null || ! $user->is_active) {
+            if ($user === null) {
                 Hash::check($password, self::DUMMY_HASH);
-                $throttle->recordFailure($login, $ip, $user?->id);
+                $throttle->recordFailure($login, $ip, null);
+
+                return null;
+            }
+
+            if (! $user->is_active) {
+                if (Hash::check($password, $user->password)) {
+                    throw ValidationException::withMessages([
+                        'nik' => ['Akun Anda sudah dinonaktifkan. Hubungi HR.'],
+                    ]);
+                }
+
+                $throttle->recordFailure($login, $ip, $user->id);
 
                 return null;
             }
