@@ -33,9 +33,11 @@
         type AttendanceDetailItem,
     } from '@/components/admin/AttendanceDetailModal.svelte';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken, requestFreshGps, type FreshGpsResult } from '@/lib/gpsClient';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type QueueItem = {
         kind: 'attendance';
@@ -1052,25 +1054,36 @@
             <div class="space-y-2">
                 {#each filteredQueue as item (itemKey(item))}
                     {@const isSelf = item.user_id === currentUserId}
+                    {@const bulkDisabled = !item.bulk_eligible || isSelf}
                     <div
                         class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5"
                     >
                         <div class="flex items-center gap-2.5">
-                            <input
-                                type="checkbox"
-                                disabled={!item.bulk_eligible || isSelf}
-                                checked={selectedKeys.includes(itemKey(item))}
-                                aria-label="Pilih {item.name}"
-                                onchange={(e) => {
-                                    const checked = (
-                                        e.currentTarget as HTMLInputElement
-                                    ).checked;
-                                    const k = itemKey(item);
-                                    selectedKeys = checked
-                                        ? [...selectedKeys, k]
-                                        : selectedKeys.filter((x) => x !== k);
-                                }}
-                            />
+                            <div class="inline-flex items-center gap-1">
+                                <input
+                                    type="checkbox"
+                                    disabled={bulkDisabled}
+                                    checked={selectedKeys.includes(itemKey(item))}
+                                    aria-label="Pilih {item.name}"
+                                    onchange={(e) => {
+                                        const checked = (
+                                            e.currentTarget as HTMLInputElement
+                                        ).checked;
+                                        const k = itemKey(item);
+                                        selectedKeys = checked
+                                            ? [...selectedKeys, k]
+                                            : selectedKeys.filter((x) => x !== k);
+                                    }}
+                                />
+                                {#if bulkDisabled}
+                                    <InfoTooltip
+                                        text={isSelf
+                                            ? 'Tidak dapat menyetujui absensi milik sendiri.'
+                                            : 'Wajib ditinjau manual satu per satu karena memiliki anomali risiko tinggi.'}
+                                        label="Alasan kotak centang nonaktif"
+                                    />
+                                {/if}
+                            </div>
                             <div>
                                 <p class="text-[13px] font-medium text-foreground">
                                     <span class="text-xs tabular-nums text-muted-foreground">
@@ -1086,8 +1099,12 @@
                                         {item.location_name}
                                     </span>
                                     {#each item.flags as fl (fl)}
+                                        {@const hint = getStatusHint(fl)}
                                         <span class={flagBadgeClass(fl)}>
-                                            {flagLabel(fl)}
+                                            <span>{flagLabel(fl)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(fl)}" />
+                                            {/if}
                                         </span>
                                     {/each}
                                 </div>
@@ -1280,6 +1297,8 @@
                     </thead>
                     <tbody class="divide-y divide-border text-[13px] text-foreground">
                         {#each filteredRecap.slice(0, 15) as row (row.user_id)}
+                            {@const attHint = getStatusHint(row.attendance_status)}
+                            {@const verHint = getStatusHint(row.verification_status)}
                             <tr
                                 class="group cursor-pointer transition-colors hover:bg-muted"
                                 tabindex="0"
@@ -1323,13 +1342,22 @@
                                 </td>
                                 <td class="px-2.5 py-1.5">
                                     <span class={statusBadgeClass(row.attendance_status)}>
-                                        {row.attendance_status}
+                                        <span>{row.attendance_status}</span>
+                                        {#if attHint}
+                                            <InfoTooltip text={attHint} label="Info {row.attendance_status}" />
+                                        {/if}
                                     </span>
                                 </td>
                                 <td class="px-2.5 py-1.5">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class={statusBadgeClass(row.verification_status)}>
-                                            {verificationLabel(row.verification_status)}
+                                            <span>{verificationLabel(row.verification_status)}</span>
+                                            {#if verHint}
+                                                <InfoTooltip
+                                                    text={verHint}
+                                                    label="Info {verificationLabel(row.verification_status)}"
+                                                />
+                                            {/if}
                                         </span>
                                         {#if row.rejected_log_id !== null && row.user_id !== currentUserId}
                                             <Button
@@ -1394,6 +1422,12 @@
                         </thead>
                         <tbody class="divide-y divide-border text-[13px] text-foreground">
                             {#each salesVisits as v (v.id)}
+                                {@const visitStatusHint =
+                                    getStatusHint(v.visit_status) ??
+                                    getStatusHint(v.verification_status)}
+                                {@const radiusHint = !v.is_within_radius
+                                    ? getStatusHint('OUT_OF_RADIUS')
+                                    : null}
                                 <tr class="hover:bg-background/60">
                                     <td class="px-3 py-2.5 whitespace-nowrap">
                                         <span class="text-xs tabular-nums text-muted-foreground">{v.nik}</span>
@@ -1413,7 +1447,13 @@
                                     <td class="px-3 py-2.5">
                                         <div class="flex flex-wrap items-center gap-1.5">
                                             <span class={statusBadgeClass(v.verification_status)}>
-                                                {visitStatusLabel(v.visit_status)}, {verificationLabel(v.verification_status)}
+                                                <span>{visitStatusLabel(v.visit_status)}, {verificationLabel(v.verification_status)}</span>
+                                                {#if visitStatusHint}
+                                                    <InfoTooltip
+                                                        text={visitStatusHint}
+                                                        label="Info {visitStatusLabel(v.visit_status)}"
+                                                    />
+                                                {/if}
                                             </span>
                                             {#if v.radius_label}
                                                 <span
@@ -1421,11 +1461,20 @@
                                                         ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                                                         : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
                                                 >
-                                                    {v.radius_label}
+                                                    <span>{v.radius_label}</span>
+                                                    {#if radiusHint}
+                                                        <InfoTooltip text={radiusHint} label="Info {v.radius_label}" />
+                                                    {/if}
                                                 </span>
                                             {/if}
                                             {#each visitDisplayFlags(v) as fl (fl)}
-                                                <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
+                                                {@const flagHint = getStatusHint(fl)}
+                                                <span class={flagBadgeClass(fl)}>
+                                                    <span>{flagLabel(fl)}</span>
+                                                    {#if flagHint}
+                                                        <InfoTooltip text={flagHint} label="Info {flagLabel(fl)}" />
+                                                    {/if}
+                                                </span>
                                             {/each}
                                             {#if v.verification_status === 'REJECTED' && (v.user_id ?? 0) !== currentUserId}
                                                 <Button

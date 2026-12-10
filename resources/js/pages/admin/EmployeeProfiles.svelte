@@ -666,6 +666,16 @@
                     },
                 },
             );
+        } else {
+            items.push({
+                label: 'Hapus Akun',
+                icon: Trash2,
+                variant: 'danger',
+                disabled: true,
+                disabledReason: 'Tidak dapat menghapus akun sendiri',
+                separatorBefore: true,
+                onclick: () => {},
+            });
         }
 
         return items;

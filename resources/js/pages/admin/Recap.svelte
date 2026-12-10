@@ -25,8 +25,10 @@
     } from '@/components/admin/AttendanceDetailModal.svelte';
     import RowActionMenu from '@/components/admin/RowActionMenu.svelte';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type RecapRow = {
         user_id: number;
@@ -581,6 +583,8 @@
                 </thead>
                 <tbody class="divide-y divide-border text-[13px] text-foreground">
                     {#each filteredRecap as row (row.user_id)}
+                        {@const attHint = getStatusHint(row.attendance_status)}
+                        {@const verHint = getStatusHint(row.verification_status)}
                         <tr
                             class="group cursor-pointer transition-colors hover:bg-muted"
                             tabindex="0"
@@ -614,12 +618,21 @@
                             </td>
                             <td class="px-2.5 py-1.5">
                                 <span class={statusBadgeClass(row.attendance_status)}>
-                                    {row.attendance_status}
+                                    <span>{row.attendance_status}</span>
+                                    {#if attHint}
+                                        <InfoTooltip text={attHint} label="Info {row.attendance_status}" />
+                                    {/if}
                                 </span>
                             </td>
                             <td class="px-2.5 py-1.5">
                                 <span class={statusBadgeClass(row.verification_status)}>
-                                    {verificationLabel(row.verification_status)}
+                                    <span>{verificationLabel(row.verification_status)}</span>
+                                    {#if verHint}
+                                        <InfoTooltip
+                                            text={verHint}
+                                            label="Info {verificationLabel(row.verification_status)}"
+                                        />
+                                    {/if}
                                 </span>
                             </td>
                         </tr>
@@ -754,6 +767,10 @@
                     </thead>
                     <tbody class="divide-y divide-border text-[13px] text-foreground">
                         {#each filteredVisits as v (v.id)}
+                            {@const radiusHint = !v.is_within_radius
+                                ? getStatusHint('OUT_OF_RADIUS')
+                                : null}
+                            {@const visitHint = getStatusHint(v.visit_status)}
                             <tr class="transition-colors hover:bg-muted/40">
                                 <td class="px-3 py-2.5 whitespace-nowrap">
                                     <span class="font-mono text-xs tabular-nums text-muted-foreground">
@@ -783,7 +800,10 @@
                                 <td class="px-3 py-2.5 text-xs">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class={radiusBadgeClass(v.is_within_radius)}>
-                                            {v.radius_label}
+                                            <span>{v.radius_label}</span>
+                                            {#if radiusHint}
+                                                <InfoTooltip text={radiusHint} label="Info {v.radius_label}" />
+                                            {/if}
                                         </span>
                                         {#if v.distance_m !== null}
                                             <span class="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -794,7 +814,13 @@
                                 </td>
                                 <td class="px-3 py-2.5">
                                     <span class={visitStatusBadgeClass(v.visit_status)}>
-                                        {visitStatusLabel(v.visit_status)}
+                                        <span>{visitStatusLabel(v.visit_status)}</span>
+                                        {#if visitHint}
+                                            <InfoTooltip
+                                                text={visitHint}
+                                                label="Info {visitStatusLabel(v.visit_status)}"
+                                            />
+                                        {/if}
                                     </span>
                                 </td>
                                 <td class="px-3 py-2.5 text-right whitespace-nowrap">
@@ -885,15 +911,30 @@
                 {@const inMap = mapsUrl(visitDetail.visit_in_lat, visitDetail.visit_in_lng)}
                 {@const outMap = mapsUrl(visitDetail.visit_out_lat, visitDetail.visit_out_lng)}
                 {@const detailCats = visitCategoriesOf(visitDetail)}
+                {@const detailVisitHint = getStatusHint(visitDetail.visit_status)}
+                {@const detailRadiusHint = !visitDetail.is_within_radius
+                    ? getStatusHint('OUT_OF_RADIUS')
+                    : null}
                 <div class="space-y-4 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class={visitStatusBadgeClass(visitDetail.visit_status)}>
-                            {visitStatusLabel(visitDetail.visit_status)}
+                            <span>{visitStatusLabel(visitDetail.visit_status)}</span>
+                            {#if detailVisitHint}
+                                <InfoTooltip
+                                    text={detailVisitHint}
+                                    label="Info {visitStatusLabel(visitDetail.visit_status)}"
+                                />
+                            {/if}
                         </span>
                         <span class={radiusBadgeClass(visitDetail.is_within_radius)}>
-                            {visitDetail.radius_label}
-                            {#if visitDetail.distance_m !== null}
-                                · {visitDetail.distance_m} m
+                            <span>
+                                {visitDetail.radius_label}
+                                {#if visitDetail.distance_m !== null}
+                                    · {visitDetail.distance_m} m
+                                {/if}
+                            </span>
+                            {#if detailRadiusHint}
+                                <InfoTooltip text={detailRadiusHint} label="Info {visitDetail.radius_label}" />
                             {/if}
                         </span>
                     </div>

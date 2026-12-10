@@ -6,9 +6,11 @@
     import Trash2 from '@lucide/svelte/icons/trash-2';
     import Upload from '@lucide/svelte/icons/upload';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
+    import { getStatusHint } from '@/lib/statusHints';
     import { timezoneLabel } from '@/lib/timezone';
     import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import LocationModal from './LocationModal.svelte';
@@ -111,6 +113,9 @@
             icon: Trash2,
             variant: 'danger',
             disabled: busy || !isInactive,
+            disabledReason: !isInactive
+                ? 'Nonaktifkan terlebih dahulu sebelum menghapus permanen'
+                : undefined,
             separatorBefore: true,
             onclick: () => {
                 modalError = null;
@@ -266,6 +271,7 @@
                     </tr>
                 {:else}
                     {#each filteredOutlets as loc (loc.id)}
+                        {@const statusHint = getStatusHint(loc.status)}
                         <tr class="hover:bg-muted/40">
                             <td class="px-2.5 py-2 font-mono text-xs font-semibold tabular-nums">
                                 {loc.code ?? 'Toko Baru'}
@@ -282,7 +288,12 @@
                             </td>
                             <td class="px-2.5 py-2 font-mono text-xs">{timezoneLabel(loc.timezone)}</td>
                             <td class="px-2.5 py-2">
-                                <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
+                                <div class="inline-flex items-center gap-1">
+                                    <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
+                                    {#if statusHint}
+                                        <InfoTooltip text={statusHint} label="Info {locStatusLabel(loc.status)}" />
+                                    {/if}
+                                </div>
                             </td>
                             <td class="px-2.5 py-2 text-right whitespace-nowrap">
                                 <RowActionMenu items={buildOutletActions(loc)} />

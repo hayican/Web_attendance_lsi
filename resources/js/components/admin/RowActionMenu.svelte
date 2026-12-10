@@ -9,6 +9,7 @@
         onclick: () => void;
         variant?: RowActionVariant;
         disabled?: boolean;
+        disabledReason?: string;
         separatorBefore?: boolean;
     };
 
@@ -17,6 +18,7 @@
 
 <script lang="ts">
     import MoreVertical from '@lucide/svelte/icons/more-vertical';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
 
     let {
         items,
@@ -162,21 +164,29 @@
                 {#if item.separatorBefore}
                     <div class="my-1 border-t border-border/70"></div>
                 {/if}
-                <button
-                    type="button"
-                    role="menuitem"
-                    disabled={item.disabled}
-                    onclick={() => {
-                        close();
-                        item.onclick();
-                    }}
-                    class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 {variantClasses(item.variant)}"
-                >
-                    {#if item.icon}
-                        <item.icon class="size-3.5 shrink-0 {iconClasses(item.variant)}" />
+                <div class="flex items-center gap-1">
+                    <button
+                        type="button"
+                        role="menuitem"
+                        disabled={item.disabled}
+                        onclick={() => {
+                            close();
+                            item.onclick();
+                        }}
+                        class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 {variantClasses(item.variant)}"
+                    >
+                        {#if item.icon}
+                            <item.icon class="size-3.5 shrink-0 {iconClasses(item.variant)}" />
+                        {/if}
+                        <span class="truncate">{item.label}</span>
+                    </button>
+                    {#if item.disabled && item.disabledReason}
+                        <InfoTooltip
+                            text={item.disabledReason}
+                            label="Alasan {item.label} nonaktif"
+                        />
                     {/if}
-                    <span class="truncate">{item.label}</span>
-                </button>
+                </div>
             {/each}
         </div>
     {/if}

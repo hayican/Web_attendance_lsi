@@ -123,6 +123,9 @@
                 icon: Trash2,
                 variant: 'danger',
                 disabled: busy || !isInactive,
+                disabledReason: !isInactive
+                    ? 'Nonaktifkan terlebih dahulu sebelum menghapus permanen'
+                    : undefined,
                 separatorBefore: true,
                 onclick: () => {
                     deleteError = null;

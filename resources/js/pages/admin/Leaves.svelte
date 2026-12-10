@@ -19,9 +19,11 @@
     import X from '@lucide/svelte/icons/x';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type LeaveDayItem = {
         id: number;
@@ -793,6 +795,7 @@
                         >
                             {#each filteredRequests as req (req.id)}
                                 {@const isSelf = req.user_id === currentUserId}
+                                {@const leaveStatusHint = getStatusHint(req.status)}
                                 <tr class="align-top hover:bg-muted/40">
                                     <td class="px-2.5 py-2 whitespace-nowrap">
                                         <span
@@ -886,7 +889,13 @@
                                         <span
                                             class={statusBadgeClass(req.status)}
                                         >
-                                            {statusLabel(req.status)}
+                                            <span>{statusLabel(req.status)}</span>
+                                            {#if leaveStatusHint}
+                                                <InfoTooltip
+                                                    text={leaveStatusHint}
+                                                    label="Info {statusLabel(req.status)}"
+                                                />
+                                            {/if}
                                         </span>
                                         {#if req.reviewer}
                                             <p
@@ -1028,6 +1037,7 @@
                         >
                             {#each filteredAttendanceRequests as req (req.id)}
                                 {@const isSelf = req.user_id === currentUserId}
+                                {@const attReqStatusHint = getStatusHint(req.status)}
                                 <tr class="align-top hover:bg-muted/40">
                                     <td class="px-2.5 py-2 whitespace-nowrap">
                                         <span
@@ -1097,7 +1107,13 @@
                                         <span
                                             class={statusBadgeClass(req.status)}
                                         >
-                                            {statusLabel(req.status)}
+                                            <span>{statusLabel(req.status)}</span>
+                                            {#if attReqStatusHint}
+                                                <InfoTooltip
+                                                    text={attReqStatusHint}
+                                                    label="Info {statusLabel(req.status)}"
+                                                />
+                                            {/if}
                                         </span>
                                         {#if req.reviewer}
                                             <p

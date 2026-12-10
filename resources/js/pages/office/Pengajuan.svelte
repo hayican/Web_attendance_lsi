@@ -8,6 +8,7 @@
     import Paperclip from '@lucide/svelte/icons/paperclip';
     import Plus from '@lucide/svelte/icons/plus';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -15,6 +16,7 @@
     import { Input } from '@/components/ui/input';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import { getStatusHint } from '@/lib/statusHints';
     import { notify } from '@/lib/statusNotify.svelte';
 
     type LeaveType = 'CUTI' | 'IZIN' | 'SAKIT';
@@ -1136,6 +1138,7 @@
             {#if historyFilter !== 'leave' && attendanceRequests.length > 0}
                 {#each attendanceRequests as item (item.id)}
                     {@const statusInfo = statusMeta(item.status)}
+                    {@const attStatusHint = getStatusHint(item.status)}
                     <article
                         class="rounded-2xl border border-border bg-card p-4"
                     >
@@ -1159,7 +1162,10 @@
                                 </div>
                             </div>
                             <span class={statusInfo.className}>
-                                {statusInfo.label}
+                                <span>{statusInfo.label}</span>
+                                {#if attStatusHint}
+                                    <InfoTooltip text={attStatusHint} label="Info {statusInfo.label}" />
+                                {/if}
                             </span>
                         </div>
 
@@ -1248,6 +1254,7 @@
                 {#each requests as item (item.id)}
                     {@const typeInfo = typeMeta(item.type)}
                     {@const statusInfo = statusMeta(item.status)}
+                    {@const leaveStatusHint = getStatusHint(item.status)}
                     {@const cancelledDays = item.days.filter(
                         (day) => day.status === 'CANCELLED',
                     )}
@@ -1272,7 +1279,10 @@
                                 </p>
                             </div>
                             <span class={statusInfo.className}>
-                                {statusInfo.label}
+                                <span>{statusInfo.label}</span>
+                                {#if leaveStatusHint}
+                                    <InfoTooltip text={leaveStatusHint} label="Info {statusInfo.label}" />
+                                {/if}
                             </span>
                         </div>
 

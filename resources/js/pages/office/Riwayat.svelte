@@ -6,7 +6,9 @@
     import ChevronRight from '@lucide/svelte/icons/chevron-right';
     import Plus from '@lucide/svelte/icons/plus';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
     type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'neutral';
@@ -805,13 +807,21 @@
                             {#if item.clock_in_flags.length > 0 || item.clock_out_flags.length > 0}
                                 <div class="mt-2.5 flex flex-wrap gap-1.5">
                                     {#each item.clock_in_flags as flag (flag)}
+                                        {@const hint = getStatusHint(flag)}
                                         <span class={flagBadge(flag)}>
-                                            {flagLabel(flag)}
+                                            <span>{flagLabel(flag)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(flag)}" />
+                                            {/if}
                                         </span>
                                     {/each}
                                     {#each item.clock_out_flags as flag (flag)}
+                                        {@const hint = getStatusHint(flag)}
                                         <span class={flagBadge(flag)}>
-                                            {flagLabel(flag)}
+                                            <span>{flagLabel(flag)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(flag)}" />
+                                            {/if}
                                         </span>
                                     {/each}
                                 </div>
@@ -904,6 +914,10 @@
                             visit.verification_status,
                         )}
                         {@const categories = visitCategoriesOf(visit)}
+                        {@const visitStatusHint = getStatusHint(visit.visit_status)}
+                        {@const visitRadiusHint = !visit.is_within_radius
+                            ? getStatusHint('OUT_OF_RADIUS')
+                            : null}
                         <article
                             class="rounded-xl border border-border bg-background p-3.5"
                         >
@@ -935,7 +949,10 @@
                                     class="flex shrink-0 flex-col items-end gap-1"
                                 >
                                     <span class={visitMeta.className}>
-                                        {visitMeta.label}
+                                        <span>{visitMeta.label}</span>
+                                        {#if visitStatusHint}
+                                            <InfoTooltip text={visitStatusHint} label="Info {visitMeta.label}" />
+                                        {/if}
                                     </span>
                                     <span class={verification.className}>
                                         {verification.label}
@@ -945,7 +962,10 @@
                                             ? toneSuccess
                                             : toneWarning}"
                                     >
-                                        {visit.radius_label}
+                                        <span>{visit.radius_label}</span>
+                                        {#if visitRadiusHint}
+                                            <InfoTooltip text={visitRadiusHint} label="Info {visit.radius_label}" />
+                                        {/if}
                                     </span>
                                 </div>
                             </div>
