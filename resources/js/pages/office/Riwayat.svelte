@@ -128,7 +128,7 @@
             {
                 tone: 'yellow',
                 dot: 'bg-amber-500',
-                text: 'Belum lengkap / Pending',
+                text: 'Belum lengkap / Menunggu',
             },
             {
                 tone: 'red',

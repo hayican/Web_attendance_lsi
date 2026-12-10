@@ -1,6 +1,10 @@
 <script lang="ts">
+    import MoreVertical from '@lucide/svelte/icons/more-vertical';
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
     import ShieldCheck from '@lucide/svelte/icons/shield-check';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
     import Upload from '@lucide/svelte/icons/upload';
     import { Button } from '@/components/ui/button';
     import FileDropzone from '@/components/ui/FileDropzone.svelte';
@@ -47,45 +51,76 @@
         }),
     );
 
-    // NOO Verification Modal
+    // Pengajuan Toko Baru Verification Modal & Row Action Menu
     let modalError = $state<string | null>(null);
-    let nooTarget = $state<LocationItem | null>(null);
-    let nooCode = $state('');
-    let nooRadius = $state(100);
-    let nooTimezone = $state('Asia/Jakarta');
-    let nooRejectReason = $state('');
+    let newOutletTarget = $state<LocationItem | null>(null);
+    let newOutletCode = $state('');
+    let newOutletRadius = $state(100);
+    let newOutletTimezone = $state('Asia/Jakarta');
+    let newOutletRejectReason = $state('');
+    let deleteOutletTarget = $state<LocationItem | null>(null);
 
-    function openNooModal(loc: LocationItem) {
-        nooTarget = loc;
-        nooCode = loc.code ?? `OUT-${loc.id}`;
-        nooRadius = loc.radius_m;
-        nooTimezone = loc.timezone;
-        nooRejectReason = '';
+    let openMenuId = $state<number | null>(null);
+    let menuCoords = $state<{ top: number; right: number }>({ top: 0, right: 0 });
+
+    function toggleRowMenu(locId: number, event: MouseEvent): void {
+        event.stopPropagation();
+        if (openMenuId === locId) {
+            openMenuId = null;
+            return;
+        }
+        const btn = event.currentTarget as HTMLElement;
+        const rect = btn.getBoundingClientRect();
+        menuCoords = {
+            top: rect.bottom + 4,
+            right: window.innerWidth - rect.right,
+        };
+        openMenuId = locId;
+    }
+
+    function handleWindowKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Escape' && openMenuId !== null) {
+            openMenuId = null;
+        }
+    }
+
+    function handleWindowClick(): void {
+        if (openMenuId !== null) {
+            openMenuId = null;
+        }
+    }
+
+    function openVerifyModal(loc: LocationItem) {
+        newOutletTarget = loc;
+        newOutletCode = loc.code ?? `OUT-${loc.id}`;
+        newOutletRadius = loc.radius_m;
+        newOutletTimezone = loc.timezone;
+        newOutletRejectReason = '';
         modalError = null;
     }
 
-    async function submitNoo(status: 'ACTIVE' | 'INACTIVE') {
-        if (!nooTarget) return;
+    async function submitVerifyNewOutlet(status: 'ACTIVE' | 'INACTIVE') {
+        if (!newOutletTarget) return;
         modalError = null;
         const ok = await sendJson(
-            `/admin/locations/${nooTarget.id}/verify-noo`,
+            `/admin/locations/${newOutletTarget.id}/verify-noo`,
             'POST',
             {
                 status,
-                code: nooCode.trim() || null,
-                radius_m: Number(nooRadius),
-                timezone: nooTimezone,
+                code: newOutletCode.trim() || null,
+                radius_m: Number(newOutletRadius),
+                timezone: newOutletTimezone,
                 reject_reason:
-                    status === 'INACTIVE' ? nooRejectReason.trim() : null,
+                    status === 'INACTIVE' ? newOutletRejectReason.trim() : null,
             },
             status === 'ACTIVE'
-                ? `Toko baru ${nooTarget.name} disetujui dan aktif.`
-                : `Toko baru ${nooTarget.name} ditolak.`,
+                ? `Toko baru ${newOutletTarget.name} disetujui dan aktif.`
+                : `Pengajuan toko baru ${newOutletTarget.name} ditolak.`,
             (msg) => {
                 modalError = msg;
             },
         );
-        if (ok) nooTarget = null;
+        if (ok) newOutletTarget = null;
     }
 
     // Outlet CSV Import Modal
@@ -137,6 +172,8 @@
     );
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
+
 <section class="rounded-2xl border border-border bg-card">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -150,7 +187,7 @@
                 class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
             >
                 <option value="">Semua Status</option>
-                <option value="PENDING_VERIFICATION">Menunggu verifikasi (Toko baru)</option>
+                <option value="PENDING_VERIFICATION">Menunggu Verifikasi (Toko Baru)</option>
                 <option value="ACTIVE">Aktif</option>
                 <option value="INACTIVE">Nonaktif</option>
             </select>
@@ -165,14 +202,14 @@
                     csvOutletOpen = true;
                 }}
             >
-                <Upload class="mr-1 size-3.5" /> Impor CSV Outlet
+                <Upload class="mr-1 size-3.5" /> Impor CSV Toko
             </Button>
             <Button
                 size="sm"
                 class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
                 onclick={() => locModal?.open('OUTLET', null)}
             >
-                <Plus class="mr-1 size-3.5" /> Tambah Outlet
+                <Plus class="mr-1 size-3.5" /> Tambah Toko
             </Button>
         </div>
     </div>
@@ -186,21 +223,21 @@
                     <th class="px-2.5">Koordinat / Radius</th>
                     <th class="px-2.5">Timezone</th>
                     <th class="px-2.5">Status</th>
-                    <th class="px-2.5">Aksi</th>
+                    <th class="px-2.5 text-right">Aksi</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
                 {#if filteredOutlets.length === 0}
                     <tr>
                         <td colspan="6" class="p-4 text-center text-xs text-muted-foreground">
-                            Belum ada data outlet yang cocok.
+                            Belum ada data toko yang cocok.
                         </td>
                     </tr>
                 {:else}
                     {#each filteredOutlets as loc (loc.id)}
                         <tr class="hover:bg-muted/40">
                             <td class="px-2.5 py-2 font-mono text-xs font-semibold tabular-nums">
-                                {loc.code ?? 'NOO'}
+                                {loc.code ?? 'Toko Baru'}
                             </td>
                             <td class="px-2.5 py-2">
                                 <p class="font-medium">{loc.name}</p>
@@ -216,59 +253,108 @@
                             <td class="px-2.5 py-2">
                                 <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
                             </td>
-                            <td class="px-2.5 py-2">
-                                <div class="flex flex-wrap gap-1">
-                                    {#if loc.status === 'PENDING_VERIFICATION'}
-                                        <Button
-                                            size="sm"
-                                            class="h-7 cursor-pointer bg-primary px-2 text-[11px] text-primary-foreground hover:bg-[#4E2E17]"
-                                            onclick={() => openNooModal(loc)}
-                                        >
-                                            <ShieldCheck class="mr-1 size-3" /> Verifikasi NOO
-                                        </Button>
-                                    {/if}
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => locModal?.open('OUTLET', loc)}
+                            <td class="px-2.5 py-2 text-right">
+                                <button
+                                    type="button"
+                                    aria-label="Menu tindakan toko"
+                                    aria-haspopup="menu"
+                                    aria-expanded={openMenuId === loc.id}
+                                    onclick={(e) => toggleRowMenu(loc.id, e)}
+                                    class="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                >
+                                    <MoreVertical class="size-4" />
+                                </button>
+                                {#if openMenuId === loc.id}
+                                    <div
+                                        role="menu"
+                                        tabindex="-1"
+                                        style="top: {menuCoords.top}px; right: {menuCoords.right}px;"
+                                        onclick={(e) => e.stopPropagation()}
+                                        onkeydown={(e) => e.stopPropagation()}
+                                        class="fixed z-50 w-48 rounded-xl border border-border bg-popover p-1 text-left text-xs text-popover-foreground shadow-lg"
                                     >
-                                        Edit
-                                    </Button>
-                                    {#if loc.status !== 'INACTIVE'}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() =>
-                                                sendJson(
-                                                    `/admin/locations/${loc.id}/deactivate`,
-                                                    'POST',
-                                                    {},
-                                                    `Outlet ${loc.name} dinonaktifkan.`,
-                                                )}
+                                        {#if loc.status === 'PENDING_VERIFICATION'}
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onclick={() => {
+                                                    openMenuId = null;
+                                                    openVerifyModal(loc);
+                                                }}
+                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 font-medium text-primary hover:bg-primary/10"
+                                            >
+                                                <ShieldCheck class="size-3.5" />
+                                                <span>Verifikasi Toko Baru</span>
+                                            </button>
+                                        {/if}
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onclick={() => {
+                                                openMenuId = null;
+                                                locModal?.open('OUTLET', loc);
+                                            }}
+                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
                                         >
-                                            Nonaktifkan
-                                        </Button>
-                                    {:else if loc.status === 'INACTIVE'}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
+                                            <Pencil class="size-3.5 text-muted-foreground" />
+                                            <span>Edit</span>
+                                        </button>
+                                        {#if loc.status !== 'INACTIVE'}
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                disabled={busy}
+                                                onclick={() => {
+                                                    openMenuId = null;
+                                                    void sendJson(
+                                                        `/admin/locations/${loc.id}/deactivate`,
+                                                        'POST',
+                                                        {},
+                                                        `Toko ${loc.name} dinonaktifkan.`,
+                                                    );
+                                                }}
+                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50"
+                                            >
+                                                <Power class="size-3.5" />
+                                                <span>Nonaktifkan</span>
+                                            </button>
+                                        {:else}
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                disabled={busy}
+                                                onclick={() => {
+                                                    openMenuId = null;
+                                                    void sendJson(
+                                                        `/admin/locations/${loc.id}`,
+                                                        'PATCH',
+                                                        { status: 'ACTIVE' },
+                                                        `Toko ${loc.name} diaktifkan kembali.`,
+                                                    );
+                                                }}
+                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+                                            >
+                                                <Power class="size-3.5" />
+                                                <span>Aktifkan</span>
+                                            </button>
+                                        {/if}
+                                        <div class="my-1 border-t border-border/70"></div>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
                                             disabled={busy}
-                                            class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                                            onclick={() =>
-                                                sendJson(
-                                                    `/admin/locations/${loc.id}`,
-                                                    'PATCH',
-                                                    { status: 'ACTIVE' },
-                                                    `Outlet ${loc.name} diaktifkan kembali.`,
-                                                )}
+                                            onclick={() => {
+                                                openMenuId = null;
+                                                modalError = null;
+                                                deleteOutletTarget = loc;
+                                            }}
+                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
                                         >
-                                            Aktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                                            <Trash2 class="size-3.5" />
+                                            <span>Hapus</span>
+                                        </button>
+                                    </div>
+                                {/if}
                             </td>
                         </tr>
                     {/each}
@@ -280,32 +366,32 @@
 
 <LocationModal bind:this={locModal} {busy} {sendJson} />
 
-{#if nooTarget}
+{#if newOutletTarget}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
         <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <h3 class="text-sm font-semibold">Verifikasi Toko Baru (NOO): {nooTarget.name}</h3>
-            <p class="mt-1 text-xs text-muted-foreground">{nooTarget.address} ({nooTarget.latitude}, {nooTarget.longitude})</p>
+            <h3 class="text-sm font-semibold">Verifikasi Pengajuan Toko Baru: {newOutletTarget.name}</h3>
+            <p class="mt-1 text-xs text-muted-foreground">{newOutletTarget.address} ({newOutletTarget.latitude}, {newOutletTarget.longitude})</p>
             <div class="mt-3 space-y-2 text-xs">
                 <div class="grid grid-cols-2 gap-2">
                     <label class="block">
                         <span class="mb-1 block font-medium">Kode Toko</span>
-                        <Input bind:value={nooCode} class="h-8 text-xs uppercase" />
+                        <Input bind:value={newOutletCode} class="h-8 text-xs uppercase" />
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Radius (m)</span>
-                        <Input bind:value={nooRadius} type="number" class="h-8 text-xs font-mono" />
+                        <Input bind:value={newOutletRadius} type="number" class="h-8 text-xs font-mono" />
                     </label>
                 </div>
                 <label class="block">
-                    <span class="mb-1 block font-medium">Timezone</span>
-                    <select bind:value={nooTimezone} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
+                    <span class="mb-1 block font-medium">Zona Waktu</span>
+                    <select bind:value={newOutletTimezone} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
                         <option value="Asia/Jakarta">WIB</option>
                         <option value="Asia/Makassar">WITA</option>
                     </select>
                 </label>
                 <label class="block">
                     <span class="mb-1 block font-medium">Alasan Penolakan (wajib jika ditolak)</span>
-                    <Input bind:value={nooRejectReason} placeholder="Contoh: Duplikat toko eksisting" class="h-8 text-xs" />
+                    <Input bind:value={newOutletRejectReason} placeholder="Contoh: Duplikat toko eksisting" class="h-8 text-xs" />
                 </label>
             </div>
             {#if modalError}
@@ -321,17 +407,69 @@
                     size="sm"
                     variant="outline"
                     onclick={() => {
-                        nooTarget = null;
+                        newOutletTarget = null;
                         modalError = null;
                     }}
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-red-700 text-white hover:bg-red-800" onclick={() => submitNoo('INACTIVE')}>
-                    Tolak Toko Baru
+                <Button size="sm" disabled={busy} class="bg-red-700 text-white hover:bg-red-800" onclick={() => submitVerifyNewOutlet('INACTIVE')}>
+                    Tolak Pengajuan
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-green-700 text-white hover:bg-green-800" onclick={() => submitNoo('ACTIVE')}>
+                <Button size="sm" disabled={busy} class="bg-green-700 text-white hover:bg-green-800" onclick={() => submitVerifyNewOutlet('ACTIVE')}>
                     Setujui &amp; Aktifkan
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+{#if deleteOutletTarget}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-sm font-semibold">Hapus Data Toko?</h3>
+            <p class="mt-1 text-xs text-muted-foreground">
+                Toko <span class="font-semibold text-foreground">{deleteOutletTarget.name}</span> akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
+            </p>
+            {#if modalError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {modalError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => {
+                        deleteOutletTarget = null;
+                        modalError = null;
+                    }}
+                >
+                    Batal
+                </Button>
+                <Button
+                    size="sm"
+                    disabled={busy}
+                    class="bg-red-700 text-white hover:bg-red-800"
+                    onclick={async () => {
+                        if (!deleteOutletTarget) return;
+                        modalError = null;
+                        const ok = await sendJson(
+                            `/admin/locations/${deleteOutletTarget.id}`,
+                            'DELETE',
+                            {},
+                            `Toko ${deleteOutletTarget.name} berhasil dihapus.`,
+                            (msg) => {
+                                modalError = msg;
+                            },
+                        );
+                        if (ok) deleteOutletTarget = null;
+                    }}
+                >
+                    Hapus
                 </Button>
             </div>
         </div>
@@ -341,7 +479,7 @@
 {#if csvOutletOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
         <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <h3 class="text-sm font-semibold">Impor CSV Daftar Outlet</h3>
+            <h3 class="text-sm font-semibold">Impor CSV Daftar Toko</h3>
             <p class="mt-1 text-xs text-muted-foreground">
                 Format: `code,name,address,latitude,longitude,radius_m,timezone` per baris. Jika ada satu baris salah, impor batal semua.
             </p>
@@ -415,7 +553,7 @@
                             '/admin/locations/outlets/import',
                             'POST',
                             { rows: csvOutletRows },
-                            'Daftar outlet CSV berhasil diimpor.',
+                            'Daftar toko CSV berhasil diimpor.',
                             (msg) => {
                                 modalError = msg;
                             },

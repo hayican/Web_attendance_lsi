@@ -13,9 +13,17 @@
     import { page, router } from '@inertiajs/svelte';
     import { onDestroy, untrack } from 'svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+    import Check from '@lucide/svelte/icons/check';
+    import Copy from '@lucide/svelte/icons/copy';
+    import Eye from '@lucide/svelte/icons/eye';
+    import KeyRound from '@lucide/svelte/icons/key-round';
+    import MoreVertical from '@lucide/svelte/icons/more-vertical';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
     import X from '@lucide/svelte/icons/x';
     import AppHead from '@/components/AppHead.svelte';
     import EmployeeEditModal from '@/components/admin/EmployeeEditModal.svelte';
@@ -38,6 +46,7 @@
     } from '@/components/admin/employeeProfileHelpers';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import { readXsrfToken } from '@/lib/gpsClient';
 
     type DirectoryUser = {
         id: number;
@@ -124,6 +133,20 @@
     let wizardOpen = $state(false);
     let editUserId = $state<number | null>(null);
 
+    let actionBusy = $state(false);
+    let actionError = $state<string | null>(null);
+    let actionSuccess = $state<string | null>(null);
+
+    let openMenuId = $state<number | null>(null);
+    let menuCoords = $state<{ top: number; right: number }>({ top: 0, right: 0 });
+
+    let resetConfirmTarget = $state<DirectoryUser | null>(null);
+    let tempPasswordModal = $state<{ user: DirectoryUser; password: string } | null>(null);
+    let tempPasswordCopied = $state(false);
+    let toggleActiveTarget = $state<DirectoryUser | null>(null);
+    let deleteTarget = $state<DirectoryUser | null>(null);
+    let modalError = $state<string | null>(null);
+
     let detailOpen = $state(false);
     let detailLoading = $state(false);
     let detailError = $state<string | null>(null);
@@ -138,8 +161,156 @@
         alerts: users.filter((u) => u.contract_alert !== null).length,
     });
 
+    const activeFilterCount = $derived(
+        [
+            searchQuery.trim() !== '',
+            filterOffice !== '',
+            filterEmployment !== '',
+            filterDivision !== '',
+            filterActive !== '',
+        ].filter(Boolean).length,
+    );
+
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap';
+
+    function generateTempPassword(): string {
+        const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        const lower = 'abcdefghjkmnpqrstuvwxyz';
+        const digits = '23456789';
+        const symbols = '!@#$%';
+        const all = upper + lower + digits + symbols;
+        const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
+        const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+        for (let i = 0; i < 8; i++) {
+            chars.push(pick(all));
+        }
+        return chars.sort(() => Math.random() - 0.5).join('');
+    }
+
+    function toggleRowMenu(userId: number, event: MouseEvent): void {
+        event.stopPropagation();
+        if (openMenuId === userId) {
+            openMenuId = null;
+            return;
+        }
+        const btn = event.currentTarget as HTMLElement;
+        const rect = btn.getBoundingClientRect();
+        menuCoords = {
+            top: rect.bottom + 4,
+            right: window.innerWidth - rect.right,
+        };
+        openMenuId = userId;
+    }
+
+    function handleWindowKeydown(event: KeyboardEvent): void {
+        if (event.key === 'Escape' && openMenuId !== null) {
+            openMenuId = null;
+        }
+    }
+
+    function handleWindowClick(): void {
+        if (openMenuId !== null) {
+            openMenuId = null;
+        }
+    }
+
+    async function sendUserAction(
+        url: string,
+        method: 'POST' | 'PATCH' | 'DELETE',
+        payload: Record<string, unknown>,
+    ): Promise<{ ok: boolean; data: Record<string, unknown>; message?: string }> {
+        actionBusy = true;
+        modalError = null;
+        actionError = null;
+        actionSuccess = null;
+        try {
+            const res = await fetch(url, {
+                method,
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            } & Record<string, unknown>;
+            if (!res.ok) {
+                const firstErr = data.errors
+                    ? Object.values(data.errors).flat()[0]
+                    : undefined;
+                const msg = firstErr || data.message || 'Operasi gagal diproses.';
+                modalError = msg;
+                return { ok: false, data, message: msg };
+            }
+            return { ok: true, data };
+        } catch {
+            const msg = 'Koneksi bermasalah. Silakan coba lagi.';
+            modalError = msg;
+            return { ok: false, data: {}, message: msg };
+        } finally {
+            actionBusy = false;
+        }
+    }
+
+    async function confirmResetPassword(): Promise<void> {
+        if (!resetConfirmTarget) return;
+        const target = resetConfirmTarget;
+        const tempPassword = generateTempPassword();
+        const res = await sendUserAction(
+            `/admin/users/${target.id}/reset-password`,
+            'POST',
+            { new_password: tempPassword },
+        );
+        if (!res.ok) return;
+        const returnedPassword =
+            typeof res.data.temporary_password === 'string' && res.data.temporary_password
+                ? res.data.temporary_password
+                : tempPassword;
+        resetConfirmTarget = null;
+        tempPasswordCopied = false;
+        tempPasswordModal = { user: target, password: returnedPassword };
+        actionSuccess = `Kata sandi ${target.name} berhasil direset.`;
+    }
+
+    async function confirmToggleActive(): Promise<void> {
+        if (!toggleActiveTarget) return;
+        const target = toggleActiveTarget;
+        const nextActive = !target.is_active;
+        const res = await sendUserAction(`/admin/users/${target.id}`, 'PATCH', {
+            is_active: nextActive,
+        });
+        if (!res.ok) return;
+        toggleActiveTarget = null;
+        actionSuccess = nextActive
+            ? `Akun ${target.name} berhasil diaktifkan kembali.`
+            : `Akun ${target.name} dinonaktifkan (Resign).`;
+        router.reload({ only: ['users'] });
+    }
+
+    async function confirmDeleteUser(): Promise<void> {
+        if (!deleteTarget) return;
+        const target = deleteTarget;
+        const res = await sendUserAction(`/admin/users/${target.id}`, 'DELETE', {});
+        if (!res.ok) return;
+        deleteTarget = null;
+        actionSuccess = `Akun ${target.name} berhasil dihapus.`;
+        router.reload({ only: ['users'] });
+    }
+
+    async function copyTempPassword(): Promise<void> {
+        if (!tempPasswordModal) return;
+        try {
+            await navigator.clipboard.writeText(tempPasswordModal.password);
+            tempPasswordCopied = true;
+        } catch {
+            tempPasswordCopied = false;
+        }
+    }
 
     function applyFilters() {
         const params: Record<string, string> = {};
@@ -217,6 +388,8 @@
 
 <AppHead title="Profil Karyawan" />
 
+<svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
+
 <div class="space-y-5 p-6 text-foreground">
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -261,7 +434,7 @@
             </p>
         </div>
         <div class="rounded-2xl border border-border bg-card p-4">
-            <p class="text-xs text-muted-foreground">Alert Kontrak (&le;30 hr)</p>
+            <p class="text-xs text-muted-foreground">Peringatan Kontrak (&le;30 hr)</p>
             <p
                 class="mt-1.5 text-2xl font-medium tabular-nums {summary.alerts >
                 0
@@ -273,100 +446,114 @@
         </div>
     </div>
 
-    <!-- Filter Bar -->
+    {#if actionError}
+        <div class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
+            {actionError}
+        </div>
+    {/if}
+    {#if actionSuccess}
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+            {actionSuccess}
+        </div>
+    {/if}
+
+    <!-- Filter Toolbar -->
     <form
-        class="flex flex-wrap items-end gap-2.5 rounded-2xl border border-border bg-card p-4"
+        class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3"
         onsubmit={(e) => {
             e.preventDefault();
             applyFilters();
         }}
     >
-        <label class="flex min-w-52 flex-1 flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-            <span>Cari Karyawan</span>
-            <div class="relative">
-                <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                    bind:value={searchQuery}
-                    placeholder="NIK, nama, atau email…"
-                    class="h-9 rounded-[10px] bg-background pl-8 text-xs text-foreground"
-                />
-            </div>
-        </label>
+        <div class="relative min-w-52 flex-1">
+            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+                bind:value={searchQuery}
+                placeholder="Cari NIK, nama, atau email…"
+                class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
+            />
+        </div>
 
-        <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-            <span>Cabang</span>
-            <select
-                bind:value={filterOffice}
-                onchange={applyFilters}
-                class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-                <option value="">Semua cabang</option>
-                {#each offices as o (o.id)}
-                    <option value={String(o.id)}>{o.name}</option>
-                {/each}
-            </select>
-        </label>
+        <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+            {#each [
+                { val: '', label: 'Semua' },
+                { val: '1', label: 'Aktif' },
+                { val: '0', label: 'Nonaktif' },
+            ] as pill (pill.val)}
+                <button
+                    type="button"
+                    onclick={() => {
+                        filterActive = pill.val;
+                        applyFilters();
+                    }}
+                    class="cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors {filterActive === pill.val
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'}"
+                >
+                    {pill.label}
+                </button>
+            {/each}
+        </div>
 
-        <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-            <span>Status Kerja</span>
-            <select
-                bind:value={filterEmployment}
-                onchange={applyFilters}
-                class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-                <option value="">Semua status kerja</option>
-                {#each options.employment_status ?? [] as opt (opt)}
-                    <option value={opt}>{employmentStatusLabel(opt)}</option>
-                {/each}
-            </select>
-        </label>
+        <select
+            bind:value={filterOffice}
+            onchange={applyFilters}
+            aria-label="Filter cabang"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+        >
+            <option value="">Semua Cabang</option>
+            {#each offices as o (o.id)}
+                <option value={String(o.id)}>{o.name}</option>
+            {/each}
+        </select>
 
-        <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-            <span>Divisi</span>
-            <select
-                bind:value={filterDivision}
-                onchange={applyFilters}
-                class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-                <option value="">Semua divisi</option>
-                {#each divisions as div (div.id)}
-                    <option value={String(div.id)}>{div.name}</option>
-                {/each}
-            </select>
-        </label>
+        <select
+            bind:value={filterEmployment}
+            onchange={applyFilters}
+            aria-label="Filter status kerja"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+        >
+            <option value="">Semua Status Kerja</option>
+            {#each options.employment_status ?? [] as opt (opt)}
+                <option value={opt}>{employmentStatusLabel(opt)}</option>
+            {/each}
+        </select>
 
-        <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-            <span>Status Akun</span>
-            <select
-                bind:value={filterActive}
-                onchange={applyFilters}
-                class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-                <option value="">Semua status</option>
-                <option value="1">Aktif</option>
-                <option value="0">Nonaktif</option>
-            </select>
-        </label>
+        <select
+            bind:value={filterDivision}
+            onchange={applyFilters}
+            aria-label="Filter divisi"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+        >
+            <option value="">Semua Divisi</option>
+            {#each divisions as div (div.id)}
+                <option value={String(div.id)}>{div.name}</option>
+            {/each}
+        </select>
 
-        <div class="flex items-center gap-2">
-            <Button
-                type="submit"
-                size="sm"
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs text-primary-foreground hover:bg-[#4E2E17]"
-            >
-                Terapkan
-            </Button>
-            {#if filterOffice || filterEmployment || filterDivision || filterActive !== '' || searchQuery}
+        <div class="ml-auto flex items-center gap-2">
+            {#if activeFilterCount > 0}
+                <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                    {activeFilterCount} filter aktif
+                </span>
                 <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    class="h-9 cursor-pointer rounded-[10px] px-3 text-xs"
+                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
                     onclick={resetFilters}
                 >
-                    Reset
+                    <RotateCcw class="mr-1 size-3" />
+                    Reset Filter
                 </Button>
             {/if}
+            <Button
+                type="submit"
+                size="sm"
+                class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+            >
+                Terapkan
+            </Button>
         </div>
     </form>
 
@@ -461,20 +648,96 @@
                                     {u.is_active ? 'Aktif' : 'Nonaktif'}
                                 </span>
                             </td>
-                            <td class="px-3 py-2.5 text-right">
-                                <Button
+                            <td class="px-3 py-2.5 text-right" onclick={(e: MouseEvent) => e.stopPropagation()}>
+                                <button
                                     type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-7 cursor-pointer px-2.5 text-[11px]"
-                                    onclick={(e: MouseEvent) => {
-                                        e.stopPropagation();
-                                        editUserId = u.id;
-                                    }}
+                                    aria-label="Menu tindakan karyawan"
+                                    aria-haspopup="menu"
+                                    aria-expanded={openMenuId === u.id}
+                                    onclick={(e) => toggleRowMenu(u.id, e)}
+                                    class="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                 >
-                                    <Pencil class="mr-1 size-3" />
-                                    Edit
-                                </Button>
+                                    <MoreVertical class="size-4" />
+                                </button>
+                                {#if openMenuId === u.id}
+                                    <div
+                                        role="menu"
+                                        tabindex="-1"
+                                        style="top: {menuCoords.top}px; right: {menuCoords.right}px;"
+                                        onclick={(e) => e.stopPropagation()}
+                                        onkeydown={(e) => e.stopPropagation()}
+                                        class="fixed z-50 w-52 rounded-xl border border-border bg-popover p-1 text-left text-xs text-popover-foreground shadow-lg"
+                                    >
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onclick={() => {
+                                                openMenuId = null;
+                                                void openDetail(u);
+                                            }}
+                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
+                                        >
+                                            <Eye class="size-3.5 text-muted-foreground" />
+                                            <span>Lihat Detail</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onclick={() => {
+                                                openMenuId = null;
+                                                editUserId = u.id;
+                                            }}
+                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
+                                        >
+                                            <Pencil class="size-3.5 text-muted-foreground" />
+                                            <span>Edit</span>
+                                        </button>
+                                        {#if u.id !== currentUserId}
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onclick={() => {
+                                                    openMenuId = null;
+                                                    modalError = null;
+                                                    resetConfirmTarget = u;
+                                                }}
+                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
+                                            >
+                                                <KeyRound class="size-3.5 text-muted-foreground" />
+                                                <span>Reset Kata Sandi</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onclick={() => {
+                                                    openMenuId = null;
+                                                    modalError = null;
+                                                    toggleActiveTarget = u;
+                                                }}
+                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 {u.is_active
+                                                    ? 'text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50'
+                                                    : 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50'}"
+                                            >
+                                                <Power class="size-3.5" />
+                                                <span>{u.is_active ? 'Nonaktifkan (Resign)' : 'Aktifkan'}</span>
+                                            </button>
+                                            <div class="my-1 border-t border-border/70"></div>
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onclick={() => {
+                                                    openMenuId = null;
+                                                    modalError = null;
+                                                    deleteTarget = u;
+                                                }}
+                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
+                                            >
+                                                <Trash2 class="size-3.5" />
+                                                <span>Hapus Akun</span>
+                                            </button>
+                                        {/if}
+                                    </div>
+                                {/if}
                             </td>
                         </tr>
                     {/each}
@@ -690,3 +953,114 @@
     {divisions}
     {options}
 />
+
+{#if resetConfirmTarget}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-sm font-semibold">Reset Kata Sandi Karyawan?</h3>
+            <p class="mt-1 text-xs text-muted-foreground">
+                Kata sandi sementara baru akan dibuat untuk <span class="font-semibold text-foreground">{resetConfirmTarget.name}</span> ({resetConfirmTarget.nik}). Karyawan wajib mengganti kata sandi saat masuk berikutnya.
+            </p>
+            {#if modalError}
+                <div role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
+                    {modalError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button size="sm" variant="outline" onclick={() => { resetConfirmTarget = null; modalError = null; }}>
+                    Batal
+                </Button>
+                <Button size="sm" disabled={actionBusy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={confirmResetPassword}>
+                    {actionBusy ? 'Memproses…' : 'Reset Kata Sandi'}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+{#if tempPasswordModal}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-sm font-semibold">Kata Sandi Sementara</h3>
+            <p class="mt-1 text-xs text-muted-foreground">
+                Berikan kata sandi sementara ini kepada <span class="font-semibold text-foreground">{tempPasswordModal.user.name}</span> ({tempPasswordModal.user.nik}).
+            </p>
+            <div class="mt-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2.5">
+                <code class="font-mono text-sm font-semibold tracking-wide text-foreground select-all">
+                    {tempPasswordModal.password}
+                </code>
+                <Button size="sm" variant="outline" class="h-7 px-2 text-xs" onclick={copyTempPassword}>
+                    {#if tempPasswordCopied}
+                        <Check class="mr-1 size-3 text-emerald-600" /> Disalin
+                    {:else}
+                        <Copy class="mr-1 size-3" /> Salin
+                    {/if}
+                </Button>
+            </div>
+            <div class="mt-4 flex justify-end">
+                <Button size="sm" class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={() => { tempPasswordModal = null; }}>
+                    Selesai
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+{#if toggleActiveTarget}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-sm font-semibold">
+                {toggleActiveTarget.is_active ? 'Nonaktifkan Karyawan (Resign)?' : 'Aktifkan Kembali Karyawan?'}
+            </h3>
+            <p class="mt-1 text-xs text-muted-foreground">
+                {#if toggleActiveTarget.is_active}
+                    Akun <span class="font-semibold text-foreground">{toggleActiveTarget.name}</span> ({toggleActiveTarget.nik}) akan dinonaktifkan dan tidak dapat masuk ke sistem.
+                {:else}
+                    Akun <span class="font-semibold text-foreground">{toggleActiveTarget.name}</span> ({toggleActiveTarget.nik}) akan diaktifkan kembali.
+                {/if}
+            </p>
+            {#if modalError}
+                <div role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
+                    {modalError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button size="sm" variant="outline" onclick={() => { toggleActiveTarget = null; modalError = null; }}>
+                    Batal
+                </Button>
+                <Button
+                    size="sm"
+                    disabled={actionBusy}
+                    class={toggleActiveTarget.is_active ? 'bg-amber-700 text-white hover:bg-amber-800' : 'bg-emerald-700 text-white hover:bg-emerald-800'}
+                    onclick={confirmToggleActive}
+                >
+                    {actionBusy ? 'Memproses…' : toggleActiveTarget.is_active ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan'}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+{#if deleteTarget}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-sm font-semibold">Hapus Akun Karyawan?</h3>
+            <p class="mt-1 text-xs text-muted-foreground">
+                Akun <span class="font-semibold text-foreground">{deleteTarget.name}</span> ({deleteTarget.nik}) akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
+            </p>
+            {#if modalError}
+                <div role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
+                    {modalError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button size="sm" variant="outline" onclick={() => { deleteTarget = null; modalError = null; }}>
+                    Batal
+                </Button>
+                <Button size="sm" disabled={actionBusy} class="bg-red-700 text-white hover:bg-red-800" onclick={confirmDeleteUser}>
+                    {actionBusy ? 'Menghapus…' : 'Hapus Akun'}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}

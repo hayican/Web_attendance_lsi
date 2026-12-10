@@ -3,13 +3,19 @@
     import Bell from '@lucide/svelte/icons/bell';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
+    import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import Clock from '@lucide/svelte/icons/clock';
     import Compass from '@lucide/svelte/icons/compass';
     import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
+    import FileCheck from '@lucide/svelte/icons/file-check';
     import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+    import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
+    import Palette from '@lucide/svelte/icons/palette';
     import Search from '@lucide/svelte/icons/search';
+    import ShieldCheck from '@lucide/svelte/icons/shield-check';
     import Tag from '@lucide/svelte/icons/tag';
+    import User from '@lucide/svelte/icons/user';
     import Users from '@lucide/svelte/icons/users';
     import X from '@lucide/svelte/icons/x';
     import Breadcrumbs from '@/components/Breadcrumbs.svelte';
@@ -59,12 +65,25 @@
     let notifContainerEl = $state<HTMLDivElement | null>(null);
     let notifBusy = $state(false);
     let notifError = $state<string | null>(null);
+    let profileMenuOpen = $state(false);
+    let profileMenuContainerEl = $state<HTMLDivElement | null>(null);
 
     function toggleNotifications(): void {
+        profileMenuOpen = false;
         notifOpen = !notifOpen;
         if (notifOpen) {
             notifError = null;
         }
+    }
+
+    function toggleProfileMenu(): void {
+        notifOpen = false;
+        profileMenuOpen = !profileMenuOpen;
+    }
+
+    function handleLogout(): void {
+        profileMenuOpen = false;
+        router.post('/logout');
     }
 
     async function handleNotificationClick(
@@ -219,10 +238,10 @@
         // Master Data
         {
             id: 'menu-master-users',
-            title: 'Data Karyawan',
+            title: 'Profil Karyawan',
             section: 'Master Data',
-            href: '/admin/master-data?tab=users',
-            keywords: 'master data karyawan user pegawai nik akun saldo cuti staff',
+            href: '/admin/employees',
+            keywords: 'profil data karyawan user pegawai nik akun saldo cuti staff',
         },
         {
             id: 'menu-master-shifts',
@@ -240,10 +259,10 @@
         },
         {
             id: 'menu-master-outlets',
-            title: 'Daftar Toko & NOO',
+            title: 'Daftar Toko & Toko Baru',
             section: 'Master Data',
             href: '/admin/master-data?tab=outlets',
-            keywords: 'daftar toko outlet noo sales kunjungan verifikasi',
+            keywords: 'daftar toko outlet toko baru sales kunjungan verifikasi',
         },
         {
             id: 'menu-master-categories',
@@ -374,7 +393,7 @@
                 return {
                     label:
                         status.toUpperCase() === 'PENDING_VERIFICATION'
-                            ? 'Menunggu NOO'
+                            ? 'Menunggu Verifikasi'
                             : 'Menunggu',
                     tone: 'warning',
                 };
@@ -823,12 +842,18 @@
     }
 
     function handleWindowKeydown(event: KeyboardEvent): void {
-        if (event.key === 'Escape' && notifOpen) {
-            notifOpen = false;
+        if (event.key === 'Escape') {
+            if (notifOpen) {
+                notifOpen = false;
+            }
+            if (profileMenuOpen) {
+                profileMenuOpen = false;
+            }
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             notifOpen = false;
+            profileMenuOpen = false;
             inputEl?.focus();
             inputEl?.select();
             isOpen = true;
@@ -843,6 +868,14 @@
             !notifContainerEl.contains(event.target)
         ) {
             notifOpen = false;
+        }
+        if (
+            profileMenuOpen &&
+            profileMenuContainerEl &&
+            event.target instanceof Node &&
+            !profileMenuContainerEl.contains(event.target)
+        ) {
+            profileMenuOpen = false;
         }
         if (!isOpen || !containerEl) {
             return;
@@ -1233,24 +1266,102 @@
             {/if}
         </div>
 
-        <Link
-            href={profileHref}
-            aria-label="Profil Saya"
-            aria-current={onProfilePage ? 'page' : undefined}
-            title={`Profil Saya — ${userName}`}
-            class="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border p-1 pr-1 text-xs font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pr-3 {onProfilePage
-                ? 'border-primary/50 bg-muted/60'
-                : 'border-border bg-card hover:border-primary/40 hover:bg-muted/60'}"
-        >
-            <Avatar class="size-7 shrink-0 border border-border/60">
-                {#if profilePhotoUrl}
-                    <AvatarImage src={profilePhotoUrl} alt={userName} />
-                {/if}
-                <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary">
-                    {userInitials}
-                </AvatarFallback>
-            </Avatar>
-            <span class="hidden max-w-36 truncate md:inline">{userName}</span>
-        </Link>
+        <div bind:this={profileMenuContainerEl} class="relative shrink-0">
+            <button
+                type="button"
+                aria-label="Menu profil"
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                title={userName}
+                onclick={toggleProfileMenu}
+                class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full border p-1 pr-1.5 text-xs font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:pr-2.5 {onProfilePage || profileMenuOpen
+                    ? 'border-primary/50 bg-muted/60'
+                    : 'border-border bg-card hover:border-primary/40 hover:bg-muted/60'}"
+            >
+                <Avatar class="size-7 shrink-0 border border-border/60">
+                    {#if profilePhotoUrl}
+                        <AvatarImage src={profilePhotoUrl} alt={userName} />
+                    {/if}
+                    <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary">
+                        {userInitials}
+                    </AvatarFallback>
+                </Avatar>
+                <span class="hidden max-w-36 truncate md:inline">{userName}</span>
+                <ChevronDown
+                    class="hidden size-3.5 text-muted-foreground transition-transform md:inline {profileMenuOpen ? 'rotate-180' : ''}"
+                    strokeWidth={1.75}
+                />
+            </button>
+
+            {#if profileMenuOpen}
+                <div
+                    role="menu"
+                    aria-label="Menu akun pengguna"
+                    class="absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+                >
+                    <div class="border-b border-border/70 px-2.5 py-2">
+                        <p class="truncate text-xs font-semibold text-foreground">
+                            {userName}
+                        </p>
+                        {#if authUser?.email}
+                            <p class="truncate text-[11px] text-muted-foreground">
+                                {authUser.email}
+                            </p>
+                        {/if}
+                    </div>
+
+                    <div class="mt-1 space-y-0.5">
+                        <Link
+                            href={profileHref}
+                            role="menuitem"
+                            onclick={() => (profileMenuOpen = false)}
+                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                            <User class="size-4 text-muted-foreground" strokeWidth={1.75} />
+                            <span>Profil</span>
+                        </Link>
+                        <Link
+                            href="/settings/security"
+                            role="menuitem"
+                            onclick={() => (profileMenuOpen = false)}
+                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                            <ShieldCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
+                            <span>Keamanan</span>
+                        </Link>
+                        <Link
+                            href="/consent"
+                            role="menuitem"
+                            onclick={() => (profileMenuOpen = false)}
+                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                            <FileCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
+                            <span>Perizinan</span>
+                        </Link>
+                        <Link
+                            href="/settings/appearance"
+                            role="menuitem"
+                            onclick={() => (profileMenuOpen = false)}
+                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                            <Palette class="size-4 text-muted-foreground" strokeWidth={1.75} />
+                            <span>Tampilan</span>
+                        </Link>
+                    </div>
+
+                    <div class="mt-1 border-t border-border/70 pt-1">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onclick={handleLogout}
+                            class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
+                        >
+                            <LogOut class="size-4" strokeWidth={1.75} />
+                            <span>Keluar</span>
+                        </button>
+                    </div>
+                </div>
+            {/if}
+        </div>
     </div>
 </header>

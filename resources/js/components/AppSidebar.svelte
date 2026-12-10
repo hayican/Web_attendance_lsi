@@ -9,7 +9,6 @@
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import Table2 from '@lucide/svelte/icons/table-2';
-    import User from '@lucide/svelte/icons/user';
     import Users from '@lucide/svelte/icons/users';
     import X from '@lucide/svelte/icons/x';
     import type { Snippet } from 'svelte';
@@ -18,20 +17,15 @@
     import { currentUrlState } from '@/lib/currentUrl.svelte';
     import { toUrl } from '@/lib/utils';
     import { dashboard } from '@/routes';
-    import { edit as editProfile } from '@/routes/profile';
 
     let { children }: { children?: Snippet } = $props();
 
     const url = currentUrlState();
     const { state: sidebarState, isMobile, setOpenMobile } = useSidebar();
     const isCollapsed = $derived($sidebarState === 'collapsed' && !$isMobile);
-    const profileHref = toUrl(editProfile());
 
     function isItemActive(href: string): boolean {
-        return (
-            url.isCurrentUrl(href, url.currentUrl) ||
-            (href === profileHref && url.currentUrl.startsWith('/settings/'))
-        );
+        return url.isCurrentUrl(href, url.currentUrl);
     }
 
     const sections = [
@@ -40,7 +34,7 @@
             items: [
                 { title: 'Dashboard Rekap', href: '/admin/dashboard', icon: LayoutDashboard },
                 { title: 'Rekap Harian', href: '/admin/rekap-harian', icon: Table2 },
-                { title: 'Persetujuan Cuti', href: '/admin/leaves', icon: CalendarCheck },
+                { title: 'Pengajuan', href: '/admin/leaves', icon: CalendarCheck },
             ],
         },
         {
@@ -57,7 +51,6 @@
                 { title: 'Absen Saya', href: '/admin/absen-saya', icon: MapPin },
                 { title: 'Riwayat Absensi', href: '/attendance/history', icon: Clock },
                 { title: 'Pengajuan Saya', href: '/admin/pengajuan-saya', icon: ClipboardList },
-                { title: 'Profil Saya', href: profileHref, icon: User },
             ],
         },
     ];
@@ -149,7 +142,7 @@
                                 Ladang Lima
                             </p>
                             <p class="truncate text-[11px] text-white/70">
-                                HR Attendance
+                                Kehadiran HR
                             </p>
                         </div>
                     </Link>

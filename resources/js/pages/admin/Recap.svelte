@@ -14,6 +14,7 @@
     import { onDestroy, untrack } from 'svelte';
     import { SvelteURL } from 'svelte/reactivity';
     import ExternalLink from '@lucide/svelte/icons/external-link';
+    import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
     import AttendanceDetailModal, {
@@ -96,11 +97,10 @@
 
     // Clock filters
     let filterDate = $derived(selectedDate);
+    let clockSearch = $state('');
     let filterBranch = $state('');
     let filterRole = $state('');
     let filterStatus = $state('');
-    let filterFlag = $state('');
-    let filterSource = $state('');
 
     // Visit filters
     let visitSearch = $state('');
@@ -165,15 +165,37 @@
 
     const filteredRecap = $derived(
         dailyRecap.filter((r) => {
+            if (clockSearch.trim()) {
+                const q = clockSearch.trim().toLowerCase();
+                if (!r.name.toLowerCase().includes(q) && !r.nik.toLowerCase().includes(q)) {
+                    return false;
+                }
+            }
             if (filterBranch && r.branch !== filterBranch) return false;
             if (filterRole && r.role !== filterRole) return false;
             if (filterStatus && !r.attendance_status.includes(filterStatus))
                 return false;
-            if (filterFlag && !(r.flags ?? []).includes(filterFlag))
-                return false;
-            if (filterSource && r.source !== filterSource) return false;
             return true;
         }),
+    );
+
+    const activeClockFilterCount = $derived(
+        [
+            clockSearch.trim() !== '',
+            filterBranch !== '',
+            filterRole !== '',
+            filterStatus !== '',
+        ].filter(Boolean).length,
+    );
+
+    const activeVisitFilterCount = $derived(
+        [
+            visitSearch.trim() !== '',
+            visitBranchFilter !== '',
+            visitCategoryFilter !== '',
+            visitRadiusFilter !== '',
+            visitStatusFilter !== '',
+        ].filter(Boolean).length,
     );
 
     const filteredVisits = $derived(
@@ -437,7 +459,7 @@
             }`}
             onclick={() => switchTab('clock')}
         >
-            Kehadiran (Clock) · {dailyRecap.length}
+            Kehadiran · {dailyRecap.length}
         </button>
         <button
             type="button"
@@ -448,119 +470,106 @@
             }`}
             onclick={() => switchTab('visit')}
         >
-            Kunjungan (Visit) · {dailyVisits.length}
+            Kunjungan · {dailyVisits.length}
         </button>
     </div>
 
     {#if activeTab === 'clock'}
         <section class="rounded-2xl border border-border bg-card">
-        <div class="space-y-3 border-b border-border p-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="text-xs font-medium text-foreground">Filter rekap</p>
-                {#if filterBranch || filterRole || filterStatus || filterFlag || filterSource}
+        <div class="flex flex-wrap items-center gap-2 border-b border-border p-3">
+            <div class="relative min-w-44 flex-1">
+                <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                    bind:value={clockSearch}
+                    placeholder="Cari NIK atau nama…"
+                    class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
+                />
+            </div>
+
+            <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                {#each [
+                    { val: '', label: 'Semua' },
+                    { val: 'Hadir', label: 'Hadir' },
+                    { val: 'Terlambat', label: 'Terlambat' },
+                    { val: 'Alpa', label: 'Alpa' },
+                ] as pill (pill.val)}
                     <button
                         type="button"
-                        class="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
+                        onclick={() => (filterStatus = pill.val)}
+                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterStatus === pill.val
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground'}"
+                    >
+                        {pill.label}
+                    </button>
+                {/each}
+            </div>
+
+            <Input
+                type="date"
+                bind:value={filterDate}
+                max={todayDate}
+                onchange={applyDateFilter}
+                aria-label="Tanggal rekap"
+                class="h-8 w-36 rounded-lg bg-background text-xs tabular-nums"
+            />
+            <select
+                bind:value={filterBranch}
+                aria-label="Filter cabang"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Cabang</option>
+                {#each branches as b (b)}
+                    <option value={b}>{b}</option>
+                {/each}
+            </select>
+            <select
+                bind:value={filterRole}
+                aria-label="Filter peran"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Peran</option>
+                <option value="EMPLOYEE">Karyawan</option>
+                <option value="HR_ADMIN">HR Admin</option>
+            </select>
+            <select
+                bind:value={filterStatus}
+                aria-label="Filter status"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Status</option>
+                <option value="Hadir">Hadir</option>
+                <option value="Terlambat">Terlambat</option>
+                <option value="Belum Absen">Belum Absen</option>
+                <option value="Alpa">Alpa</option>
+                <option value="Cuti">Cuti</option>
+                <option value="Izin">Izin</option>
+                <option value="Sakit">Sakit</option>
+                <option value="Libur">Libur</option>
+            </select>
+
+            {#if activeClockFilterCount > 0}
+                <div class="ml-auto flex items-center gap-2">
+                    <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                        {activeClockFilterCount} filter aktif
+                    </span>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
                         onclick={() => {
+                            clockSearch = '';
                             filterBranch = '';
                             filterRole = '';
                             filterStatus = '';
-                            filterFlag = '';
-                            filterSource = '';
                         }}
                     >
-                        Reset filter
-                    </button>
-                {/if}
-            </div>
-
-            <div class="flex flex-wrap items-end gap-2.5">
-                <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                    <span>Tanggal rekap</span>
-                    <Input
-                        type="date"
-                        bind:value={filterDate}
-                        max={todayDate}
-                        onchange={applyDateFilter}
-                        class="h-9 w-40 rounded-[10px] bg-background text-xs tabular-nums"
-                    />
-                </label>
-                <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                    <span>Cabang</span>
-                    <select
-                        bind:value={filterBranch}
-                        class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                    >
-                        <option value="">Semua cabang</option>
-                        {#each branches as b (b)}
-                            <option value={b}>{b}</option>
-                        {/each}
-                    </select>
-                </label>
-                <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                    <span>Peran</span>
-                    <select
-                        bind:value={filterRole}
-                        class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                    >
-                        <option value="">Semua peran</option>
-                        <option value="EMPLOYEE">Karyawan</option>
-                        <option value="HR_ADMIN">HR Admin</option>
-                    </select>
-                </label>
-                <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                    <span>Status</span>
-                    <select
-                        bind:value={filterStatus}
-                        class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                    >
-                        <option value="">Semua status</option>
-                        <option value="Hadir">Hadir</option>
-                        <option value="Terlambat">Terlambat</option>
-                        <option value="Belum Absen">Belum Absen</option>
-                        <option value="Alpa">Alpa</option>
-                        <option value="Cuti">Cuti</option>
-                        <option value="Izin">Izin</option>
-                        <option value="Sakit">Sakit</option>
-                        <option value="Libur">Libur</option>
-                    </select>
-                </label>
-                <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                    <span>Anomali</span>
-                    <select
-                        bind:value={filterFlag}
-                        class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                    >
-                        <option value="">Semua catatan anomali</option>
-                        <option value="OUT_OF_RADIUS">Di luar radius</option>
-                        <option value="UNCERTAIN_ACCURACY">Akurasi GPS meragukan</option>
-                        <option value="LOW_ACCURACY">Sinyal GPS lemah</option>
-                        <option value="SHARED_DEVICE">Perangkat dipakai bersama</option>
-                        <option value="IMPOSSIBLE_TRAVEL">Perpindahan lokasi terlalu cepat</option>
-                        <option value="REPEATED_COORDS">Titik GPS berulang</option>
-                        <option value="CONSTANT_ACCURACY">Akurasi GPS selalu sama</option>
-                        <option value="STALE_TIMESTAMP">Data GPS kedaluwarsa</option>
-                        <option value="EARLY_LEAVE">Pulang lebih awal</option>
-                        <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
-                        <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
-                        <option value="UNVERIFIED_OUTLET">Toko baru belum diverifikasi</option>
-                        <option value="SHORT_DURATION">Kunjungan terlalu singkat</option>
-                        <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
-                    </select>
-                </label>
-                <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                    <span>Sumber</span>
-                    <select
-                        bind:value={filterSource}
-                        aria-label="Filter sumber kehadiran"
-                        class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                    >
-                        <option value="">Semua sumber</option>
-                        <option value="APP">Aplikasi</option>
-                        <option value="MANUAL_HR">Manual HR</option>
-                    </select>
-                </label>
-            </div>
+                        <RotateCcw class="mr-1 size-3" />
+                        Reset Filter
+                    </Button>
+                </div>
+            {/if}
         </div>
 
         <div class="overflow-x-auto">
@@ -646,13 +655,84 @@
     </section>
     {:else}
         <section class="rounded-2xl border border-border bg-card">
-            <div class="space-y-3 border-b border-border p-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="text-xs font-medium text-foreground">Filter kunjungan</p>
-                    {#if visitSearch || visitBranchFilter || visitCategoryFilter || visitRadiusFilter || visitStatusFilter}
+            <div class="flex flex-wrap items-center gap-2 border-b border-border p-3">
+                <div class="relative min-w-44 flex-1">
+                    <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                        bind:value={visitSearch}
+                        placeholder="Cari nama, NIK, atau toko…"
+                        class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
+                    />
+                </div>
+
+                <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                    {#each [
+                        { val: '', label: 'Semua Radius' },
+                        { val: 'in', label: 'Dalam Radius' },
+                        { val: 'out', label: 'Luar Radius' },
+                    ] as pill (pill.val)}
                         <button
                             type="button"
-                            class="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
+                            onclick={() => (visitRadiusFilter = pill.val as '' | 'in' | 'out')}
+                            class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {visitRadiusFilter === pill.val
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:text-foreground'}"
+                        >
+                            {pill.label}
+                        </button>
+                    {/each}
+                </div>
+
+                <Input
+                    type="date"
+                    bind:value={filterDate}
+                    max={todayDate}
+                    onchange={applyDateFilter}
+                    aria-label="Tanggal rekap"
+                    class="h-8 w-36 rounded-lg bg-background text-xs tabular-nums"
+                />
+                <select
+                    bind:value={visitBranchFilter}
+                    aria-label="Filter cabang"
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                    <option value="">Semua Cabang</option>
+                    {#each visitBranches as branch (branch)}
+                        <option value={branch}>{branch}</option>
+                    {/each}
+                </select>
+                <select
+                    bind:value={visitCategoryFilter}
+                    aria-label="Filter kategori"
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                    <option value="">Semua Kategori</option>
+                    {#each visitCategories as category (category)}
+                        <option value={category}>{category}</option>
+                    {/each}
+                </select>
+                <select
+                    bind:value={visitStatusFilter}
+                    aria-label="Filter status kunjungan"
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                    <option value="">Semua Status</option>
+                    <option value="IN_PROGRESS">Berlangsung</option>
+                    <option value="COMPLETED">Selesai</option>
+                    <option value="AUTO_CLOSED">Ditutup Otomatis</option>
+                    <option value="CANCELLED">Dibatalkan</option>
+                </select>
+
+                {#if activeVisitFilterCount > 0}
+                    <div class="ml-auto flex items-center gap-2">
+                        <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                            {activeVisitFilterCount} filter aktif
+                        </span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
                             onclick={() => {
                                 visitSearch = '';
                                 visitBranchFilter = '';
@@ -661,82 +741,11 @@
                                 visitStatusFilter = '';
                             }}
                         >
-                            Reset filter
-                        </button>
-                    {/if}
-                </div>
-
-                <div class="flex flex-wrap items-end gap-2.5">
-                    <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                        <span>Tanggal rekap</span>
-                        <Input
-                            type="date"
-                            bind:value={filterDate}
-                            max={todayDate}
-                            onchange={applyDateFilter}
-                            class="h-9 w-40 rounded-[10px] bg-background text-xs tabular-nums"
-                        />
-                    </label>
-                    <label class="flex min-w-52 flex-1 flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                        <span>Cari nama / NIK / outlet</span>
-                        <div class="relative">
-                            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                            <Input
-                                bind:value={visitSearch}
-                                placeholder="Nama, NIK, atau nama/kode outlet…"
-                                class="h-9 rounded-[10px] bg-background pl-8 text-xs text-foreground"
-                            />
-                        </div>
-                    </label>
-                    <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                        <span>Cabang</span>
-                        <select
-                            bind:value={visitBranchFilter}
-                            class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                        >
-                            <option value="">Semua cabang</option>
-                            {#each visitBranches as branch (branch)}
-                                <option value={branch}>{branch}</option>
-                            {/each}
-                        </select>
-                    </label>
-                    <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                        <span>Kategori</span>
-                        <select
-                            bind:value={visitCategoryFilter}
-                            class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                        >
-                            <option value="">Semua kategori</option>
-                            {#each visitCategories as category (category)}
-                                <option value={category}>{category}</option>
-                            {/each}
-                        </select>
-                    </label>
-                    <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                        <span>Radius</span>
-                        <select
-                            bind:value={visitRadiusFilter}
-                            class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                        >
-                            <option value="">Semua radius</option>
-                            <option value="in">Di dalam radius</option>
-                            <option value="out">Di luar radius</option>
-                        </select>
-                    </label>
-                    <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                        <span>Status visit</span>
-                        <select
-                            bind:value={visitStatusFilter}
-                            class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                        >
-                            <option value="">Semua status</option>
-                            <option value="IN_PROGRESS">IN_PROGRESS (Berlangsung)</option>
-                            <option value="COMPLETED">COMPLETED (Selesai)</option>
-                            <option value="AUTO_CLOSED">AUTO_CLOSED (Ditutup otomatis)</option>
-                            <option value="CANCELLED">CANCELLED (Dibatalkan)</option>
-                        </select>
-                    </label>
-                </div>
+                            <RotateCcw class="mr-1 size-3" />
+                            Reset Filter
+                        </Button>
+                    </div>
+                {/if}
             </div>
 
             <div class="overflow-x-auto">

@@ -21,6 +21,8 @@
     import History from '@lucide/svelte/icons/history';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+    import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+    import Search from '@lucide/svelte/icons/search';
     import Store from '@lucide/svelte/icons/store';
     import AttendanceDetailModal, {
         fetchRecapDetail,
@@ -156,6 +158,7 @@
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
     let filterDate = $state('');
+    let recapSearch = $state('');
     let filterBranch = $state('');
     let filterRole = $state('');
     let filterStatus = $state('');
@@ -277,6 +280,12 @@
 
     const filteredRecap = $derived(
         dailyRecap.filter((r) => {
+            if (recapSearch.trim()) {
+                const q = recapSearch.trim().toLowerCase();
+                if (!r.name.toLowerCase().includes(q) && !r.nik.toLowerCase().includes(q)) {
+                    return false;
+                }
+            }
             if (filterBranch && r.branch !== filterBranch) return false;
             if (filterRole && r.role !== filterRole) return false;
             if (filterStatus && !r.attendance_status.includes(filterStatus))
@@ -285,6 +294,17 @@
             if (filterSource && r.source !== filterSource) return false;
             return true;
         }),
+    );
+
+    const activeFilterCount = $derived(
+        [
+            recapSearch.trim() !== '',
+            filterBranch !== '',
+            filterRole !== '',
+            filterStatus !== '',
+            filterFlag !== '',
+            filterSource !== '',
+        ].filter(Boolean).length,
     );
 
     const filteredQueue = $derived(pendingQueue);
@@ -536,9 +556,9 @@
     }
 
     const exportLabels: Record<'office' | 'sales' | 'audit', string> = {
-        office: 'Absensi Kantor',
-        sales: 'Sales',
-        audit: 'Audit',
+        office: 'Ekspor Kehadiran',
+        sales: 'Rekap Kunjungan',
+        audit: 'Audit Internal',
     };
 
     function exportKind(path: string): 'office' | 'sales' | 'audit' {
@@ -792,7 +812,7 @@
             </select>
             <label class="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
                 <input type="checkbox" bind:checked={includeUnverifiedSales} class="rounded border-input" />
-                <span>Sertakan sales perlu cek / ditolak</span>
+                <span>Sertakan kunjungan perlu cek / ditolak</span>
             </label>
         </div>
 
@@ -809,7 +829,7 @@
                 {:else}
                     <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
                 {/if}
-                Kantor
+                Ekspor Kehadiran
             </Button>
             <Button
                 size="sm"
@@ -824,7 +844,7 @@
                 {:else}
                     <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
                 {/if}
-                Sales
+                Rekap Kunjungan
             </Button>
             <Button
                 size="sm"
@@ -839,7 +859,7 @@
                 {:else}
                     <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
                 {/if}
-                Audit
+                Audit Internal
             </Button>
         </div>
 
@@ -1109,119 +1129,135 @@
 
     <!-- Filter + rekap (satu kartu) -->
     <section class="rounded-2xl border border-border bg-card">
-        <div class="space-y-3 border-b border-border p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-                <p class="text-xs font-medium text-foreground">Filter rekap harian</p>
-                <p class="text-[11px] text-muted-foreground">
-                    Mengubah tanggal otomatis memuat ulang rekap kehadiran dan kunjungan hari tersebut.
-                </p>
-            </div>
-            {#if filterBranch || filterRole || filterStatus || filterFlag || filterSource}
-                <button
-                    type="button"
-                    class="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
-                    onclick={() => {
-                        filterBranch = '';
-                        filterRole = '';
-                        filterStatus = '';
-                        filterFlag = '';
-                        filterSource = '';
-                    }}
-                >
-                    Reset filter
-                </button>
-            {/if}
-        </div>
-
-        <div class="flex flex-wrap items-end gap-2.5">
-            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                <span>Tanggal rekap</span>
+        <div class="space-y-2 border-b border-border p-3">
+        <div class="flex flex-wrap items-center gap-2">
+            <div class="relative min-w-44 flex-1">
+                <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                    type="date"
-                    bind:value={filterDate}
-                    onchange={applyDateFilter}
-                    class="h-9 w-40 rounded-[10px] bg-background text-xs tabular-nums {!filterDate
-                        ? 'border-red-300'
-                        : ''}"
+                    bind:value={recapSearch}
+                    placeholder="Cari NIK atau nama…"
+                    class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
                 />
-            </label>
-            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                <span>Cabang</span>
-                <select
-                    bind:value={filterBranch}
-                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua cabang</option>
-                    {#each branches as b (b)}
-                        <option value={b}>{b}</option>
-                    {/each}
-                </select>
-            </label>
-            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                <span>Peran</span>
-                <select
-                    bind:value={filterRole}
-                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua peran</option>
-                    <option value="EMPLOYEE">Karyawan</option>
-                    <option value="HR_ADMIN">HR Admin</option>
-                </select>
-            </label>
-            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                <span>Status</span>
-                <select
-                    bind:value={filterStatus}
-                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua status</option>
-                    <option value="Hadir">Hadir</option>
-                    <option value="Terlambat">Terlambat</option>
-                    <option value="Belum Absen">Belum Absen</option>
-                    <option value="Alpa">Alpa</option>
-                    <option value="Cuti">Cuti</option>
-                    <option value="Izin">Izin</option>
-                    <option value="Sakit">Sakit</option>
-                    <option value="Libur">Libur</option>
-                </select>
-            </label>
-            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                <span>Anomali</span>
-                <select
-                    bind:value={filterFlag}
-                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua catatan anomali</option>
-                    <option value="OUT_OF_RADIUS">Di luar radius</option>
-                    <option value="UNCERTAIN_ACCURACY">Akurasi GPS meragukan</option>
-                    <option value="LOW_ACCURACY">Sinyal GPS lemah</option>
-                    <option value="SHARED_DEVICE">Perangkat dipakai bersama</option>
-                    <option value="IMPOSSIBLE_TRAVEL">Perpindahan lokasi terlalu cepat</option>
-                    <option value="REPEATED_COORDS">Titik GPS berulang</option>
-                    <option value="CONSTANT_ACCURACY">Akurasi GPS selalu sama</option>
-                    <option value="STALE_TIMESTAMP">Data GPS kedaluwarsa</option>
-                    <option value="EARLY_LEAVE">Pulang lebih awal</option>
-                    <option value="LATE_PERMISSION">Izin masuk siang</option>
-                    <option value="MISSED_CLOCK_OUT">Belum Clock-Out</option>
-                    <option value="MISSED_VISIT_OUT">Belum Visit Out</option>
-                    <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
-                    <option value="UNVERIFIED_OUTLET">Toko baru belum diverifikasi</option>
-                    <option value="SHORT_DURATION">Kunjungan terlalu singkat</option>
-                </select>
-            </label>
-            <label class="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
-                <span>Sumber</span>
-                <select
-                    bind:value={filterSource}
-                    aria-label="Filter sumber kehadiran"
-                    class="h-9 rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua sumber</option>
-                    <option value="APP">Aplikasi</option>
-                    <option value="MANUAL_HR">Manual HR</option>
-                </select>
-            </label>
+            </div>
+
+            <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                {#each [
+                    { val: '', label: 'Semua' },
+                    { val: 'Hadir', label: 'Hadir' },
+                    { val: 'Terlambat', label: 'Terlambat' },
+                    { val: 'Alpa', label: 'Alpa' },
+                ] as pill (pill.val)}
+                    <button
+                        type="button"
+                        onclick={() => (filterStatus = pill.val)}
+                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterStatus === pill.val
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground'}"
+                    >
+                        {pill.label}
+                    </button>
+                {/each}
+            </div>
+
+            <Input
+                type="date"
+                bind:value={filterDate}
+                onchange={applyDateFilter}
+                aria-label="Tanggal rekap"
+                class="h-8 w-36 rounded-lg bg-background text-xs tabular-nums {!filterDate
+                    ? 'border-red-300'
+                    : ''}"
+            />
+            <select
+                bind:value={filterBranch}
+                aria-label="Filter cabang"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Cabang</option>
+                {#each branches as b (b)}
+                    <option value={b}>{b}</option>
+                {/each}
+            </select>
+            <select
+                bind:value={filterRole}
+                aria-label="Filter peran"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Peran</option>
+                <option value="EMPLOYEE">Karyawan</option>
+                <option value="HR_ADMIN">HR Admin</option>
+            </select>
+            <select
+                bind:value={filterStatus}
+                aria-label="Filter status"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Status</option>
+                <option value="Hadir">Hadir</option>
+                <option value="Terlambat">Terlambat</option>
+                <option value="Belum Absen">Belum Absen</option>
+                <option value="Alpa">Alpa</option>
+                <option value="Cuti">Cuti</option>
+                <option value="Izin">Izin</option>
+                <option value="Sakit">Sakit</option>
+                <option value="Libur">Libur</option>
+            </select>
+            <select
+                bind:value={filterFlag}
+                aria-label="Filter anomali"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Anomali</option>
+                <option value="OUT_OF_RADIUS">Di luar radius</option>
+                <option value="UNCERTAIN_ACCURACY">Akurasi GPS meragukan</option>
+                <option value="LOW_ACCURACY">Sinyal GPS lemah</option>
+                <option value="SHARED_DEVICE">Perangkat dipakai bersama</option>
+                <option value="IMPOSSIBLE_TRAVEL">Perpindahan lokasi terlalu cepat</option>
+                <option value="REPEATED_COORDS">Titik GPS berulang</option>
+                <option value="CONSTANT_ACCURACY">Akurasi GPS selalu sama</option>
+                <option value="STALE_TIMESTAMP">Data GPS kedaluwarsa</option>
+                <option value="EARLY_LEAVE">Pulang lebih awal</option>
+                <option value="LATE_PERMISSION">Izin masuk siang</option>
+                <option value="MISSED_CLOCK_OUT">Belum Pulang</option>
+                <option value="MISSED_VISIT_OUT">Belum Keluar Kunjungan</option>
+                <option value="OFF_DAY_ATTENDANCE">Hadir di hari libur</option>
+                <option value="UNVERIFIED_OUTLET">Toko baru belum diverifikasi</option>
+                <option value="SHORT_DURATION">Kunjungan terlalu singkat</option>
+            </select>
+            <select
+                bind:value={filterSource}
+                aria-label="Filter sumber kehadiran"
+                class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+                <option value="">Semua Sumber</option>
+                <option value="APP">Aplikasi</option>
+                <option value="MANUAL_HR">Manual HR</option>
+            </select>
+
+            {#if activeFilterCount > 0}
+                <div class="ml-auto flex items-center gap-2">
+                    <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                        {activeFilterCount} filter aktif
+                    </span>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
+                        onclick={() => {
+                            recapSearch = '';
+                            filterBranch = '';
+                            filterRole = '';
+                            filterStatus = '';
+                            filterFlag = '';
+                            filterSource = '';
+                        }}
+                    >
+                        <RotateCcw class="mr-1 size-3" />
+                        Reset Filter
+                    </Button>
+                </div>
+            {/if}
         </div>
 
         {#if !filterDate}

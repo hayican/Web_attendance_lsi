@@ -12,6 +12,8 @@
 <script lang="ts">
     import { page, router } from '@inertiajs/svelte';
     import FileText from '@lucide/svelte/icons/file-text';
+    import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+    import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
@@ -148,6 +150,21 @@
             }
             return true;
         }),
+    );
+
+    const activeLeaveFilterCount = $derived(
+        [
+            search.trim() !== '',
+            filterStatus !== '',
+            filterType !== '',
+        ].filter(Boolean).length,
+    );
+
+    const activeAttFilterCount = $derived(
+        [
+            attSearch.trim() !== '',
+            attFilterStatus !== '',
+        ].filter(Boolean).length,
     );
 
     const summary = $derived({
@@ -615,16 +632,39 @@
             </div>
 
             <div
-                class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-xs"
+                class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3"
             >
-                <Input
-                    bind:value={search}
-                    placeholder="Cari NIK atau nama..."
-                    class="h-8 w-52 border-input bg-background text-xs text-foreground"
-                />
+                <div class="relative min-w-48 flex-1">
+                    <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                        bind:value={search}
+                        placeholder="Cari NIK atau nama…"
+                        class="h-8 rounded-lg border-input bg-background pl-8 text-xs text-foreground"
+                    />
+                </div>
+
+                <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                    {#each [
+                        { val: '', label: 'Semua' },
+                        { val: 'PENDING', label: 'Menunggu' },
+                        { val: 'APPROVED', label: 'Disetujui' },
+                    ] as pill (pill.val)}
+                        <button
+                            type="button"
+                            onclick={() => (filterStatus = pill.val)}
+                            class="cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors {filterStatus === pill.val
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:text-foreground'}"
+                        >
+                            {pill.label}
+                        </button>
+                    {/each}
+                </div>
+
                 <select
                     bind:value={filterStatus}
-                    class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    aria-label="Filter status pengajuan"
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
                 >
                     <option value="">Semua Status</option>
                     <option value="PENDING">Menunggu</option>
@@ -635,13 +675,36 @@
                 </select>
                 <select
                     bind:value={filterType}
-                    class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    aria-label="Filter jenis pengajuan"
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
                 >
                     <option value="">Semua Jenis</option>
                     <option value="CUTI">Cuti</option>
                     <option value="IZIN">Izin</option>
                     <option value="SAKIT">Sakit</option>
                 </select>
+
+                {#if activeLeaveFilterCount > 0}
+                    <div class="ml-auto flex items-center gap-2">
+                        <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                            {activeLeaveFilterCount} filter aktif
+                        </span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
+                            onclick={() => {
+                                search = '';
+                                filterStatus = '';
+                                filterType = '';
+                            }}
+                        >
+                            <RotateCcw class="mr-1 size-3" />
+                            Reset Filter
+                        </Button>
+                    </div>
+                {/if}
             </div>
 
             <section
@@ -869,16 +932,40 @@
             </div>
 
             <div
-                class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-xs"
+                class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3"
             >
-                <Input
-                    bind:value={attSearch}
-                    placeholder="Cari NIK atau nama..."
-                    class="h-8 w-52 border-input bg-background text-xs text-foreground"
-                />
+                <div class="relative min-w-48 flex-1">
+                    <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                        bind:value={attSearch}
+                        placeholder="Cari NIK atau nama…"
+                        class="h-8 rounded-lg border-input bg-background pl-8 text-xs text-foreground"
+                    />
+                </div>
+
+                <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+                    {#each [
+                        { val: '', label: 'Semua' },
+                        { val: 'PENDING', label: 'Menunggu' },
+                        { val: 'APPROVED', label: 'Disetujui' },
+                        { val: 'REJECTED', label: 'Ditolak' },
+                    ] as pill (pill.val)}
+                        <button
+                            type="button"
+                            onclick={() => (attFilterStatus = pill.val)}
+                            class="cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors {attFilterStatus === pill.val
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:text-foreground'}"
+                        >
+                            {pill.label}
+                        </button>
+                    {/each}
+                </div>
+
                 <select
                     bind:value={attFilterStatus}
-                    class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    aria-label="Filter status pengajuan absensi"
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
                 >
                     <option value="">Semua Status</option>
                     <option value="PENDING">Menunggu</option>
@@ -886,6 +973,27 @@
                     <option value="REJECTED">Ditolak</option>
                     <option value="CANCELLED">Dibatalkan</option>
                 </select>
+
+                {#if activeAttFilterCount > 0}
+                    <div class="ml-auto flex items-center gap-2">
+                        <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                            {activeAttFilterCount} filter aktif
+                        </span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
+                            onclick={() => {
+                                attSearch = '';
+                                attFilterStatus = '';
+                            }}
+                        >
+                            <RotateCcw class="mr-1 size-3" />
+                            Reset Filter
+                        </Button>
+                    </div>
+                {/if}
             </div>
 
             <section
