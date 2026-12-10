@@ -1000,3 +1000,150 @@ test('HR can delete a location without relations and is blocked when visits exis
 
     expect(Location::query()->whereKey($used->id)->exists())->toBeTrue();
 });
+
+test('destroyUser blocks users referenced by restrict-on-delete foreign keys', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $other = User::factory()->create(['office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+
+    $references = [
+        'audit_logs.actor_id' => function (User $target): void {
+            DB::table('audit_logs')->insert([
+                'actor_id' => $target->id,
+                'entity' => 'users',
+                'record_id' => $target->id,
+                'action' => 'CREATE',
+                'created_at' => now('UTC'),
+            ]);
+        },
+        'user_shift_schedules.created_by' => function (User $target) use ($other): void {
+            DB::table('user_shift_schedules')->insert([
+                'user_id' => $other->id,
+                'work_date' => '2026-02-02',
+                'is_day_off' => true,
+                'source' => 'PATTERN',
+                'created_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'leave_requests.reviewed_by' => function (User $target) use ($other): void {
+            DB::table('leave_requests')->insert([
+                'user_id' => $other->id,
+                'type' => 'ANNUAL',
+                'start_date' => '2026-02-02',
+                'end_date' => '2026-02-02',
+                'total_days' => 1,
+                'reason' => 'Regression',
+                'status' => 'APPROVED',
+                'reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'leave_request_days.cancelled_by' => function (User $target) use ($other): void {
+            $leaveRequestId = DB::table('leave_requests')->insertGetId([
+                'user_id' => $other->id,
+                'type' => 'ANNUAL',
+                'start_date' => '2026-02-03',
+                'end_date' => '2026-02-03',
+                'total_days' => 1,
+                'reason' => 'Regression',
+                'status' => 'CANCELLED',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+
+            DB::table('leave_request_days')->insert([
+                'leave_request_id' => $leaveRequestId,
+                'user_id' => $other->id,
+                'leave_date' => '2026-02-03',
+                'day_value' => 1,
+                'status' => 'CANCELLED',
+                'cancelled_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'attendance_logs.clock_in_reviewed_by' => function (User $target) use ($other, $office): void {
+            DB::table('attendance_logs')->insert([
+                'user_id' => $other->id,
+                'location_id' => $office->id,
+                'work_date' => '2026-02-04',
+                'clock_in_status' => 'APPROVED',
+                'clock_in_reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'attendance_logs.clock_out_reviewed_by' => function (User $target) use ($other, $office): void {
+            DB::table('attendance_logs')->insert([
+                'user_id' => $other->id,
+                'location_id' => $office->id,
+                'work_date' => '2026-02-05',
+                'clock_in_status' => 'APPROVED',
+                'clock_out_reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'sales_visits.reviewed_by' => function (User $target) use ($other, $outlet): void {
+            DB::table('sales_visits')->insert([
+                'user_id' => $other->id,
+                'outlet_location_id' => $outlet->id,
+                'visit_date' => '2026-02-06',
+                'reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'export_mappings.updated_by' => function (User $target): void {
+            DB::table('export_mappings')->insert([
+                'mapping_key' => 'regression-'.$target->id,
+                'mapping_value' => 'x',
+                'updated_by' => $target->id,
+            ]);
+        },
+    ];
+
+    foreach ($references as $label => $seed) {
+        $target = User::factory()->create(['office_location_id' => $office->id]);
+        $seed($target);
+
+        $this->actingAs($hr)
+            ->deleteJson("/admin/users/{$target->id}")
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'errors.user.0',
+                'Karyawan masih menjadi referensi data audit, jadwal, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.',
+            );
+
+        expect(User::query()->whereKey($target->id)->exists())
+            ->toBeTrue("Failed asserting reference guard for {$label}.");
+    }
+});
+
+test('destroyUser keeps at least two active HR admins', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr1 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $hr2 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr1)
+        ->deleteJson("/admin/users/{$hr2->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Gagal menghapus akun. Sistem mewajibkan minimal 2 HR Admin aktif agar proses saling verifikasi (peer review) tetap berjalan. Silakan tunjuk atau aktifkan HR Admin pengganti terlebih dahulu.',
+        );
+
+    expect(User::query()->whereKey($hr2->id)->exists())->toBeTrue();
+
+    User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr1)
+        ->deleteJson("/admin/users/{$hr2->id}")
+        ->assertOk();
+
+    expect(User::query()->whereKey($hr2->id)->exists())->toBeFalse();
+});

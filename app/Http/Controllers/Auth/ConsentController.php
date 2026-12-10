@@ -23,7 +23,10 @@ class ConsentController extends Controller
         }
 
         if ($user->consent_accepted_at !== null) {
-            return redirect()->to(LoginResponse::landingPath($request, $user));
+            return Inertia::render('auth/Consent', [
+                'readOnly' => true,
+                'consentedAt' => $user->consent_accepted_at->toIso8601String(),
+            ]);
         }
 
         return Inertia::render('auth/Consent');

@@ -83,7 +83,7 @@ class FortifyServiceProvider extends ServiceProvider
             if (! $user->is_active) {
                 if (Hash::check($password, $user->password)) {
                     throw ValidationException::withMessages([
-                        'nik' => ['Akun Anda sudah dinonaktifkan. Hubungi HR.'],
+                        'email' => ['Akun Anda sudah dinonaktifkan. Hubungi HR.'],
                     ]);
                 }
 
