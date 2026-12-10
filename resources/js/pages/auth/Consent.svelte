@@ -7,13 +7,33 @@
 </script>
 
 <script lang="ts">
-    import { router } from '@inertiajs/svelte';
+    import { Link, router } from '@inertiajs/svelte';
+    import ArrowLeft from '@lucide/svelte/icons/arrow-left';
     import Camera from '@lucide/svelte/icons/camera';
+    import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
     import FileText from '@lucide/svelte/icons/file-text';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
     import { Spinner } from '@/components/ui/spinner';
+
+    let {
+        readOnly = false,
+        consentedAt = null,
+    }: {
+        readOnly?: boolean;
+        consentedAt?: string | null;
+    } = $props();
+
+    const formattedConsentedAt = $derived.by(() => {
+        if (!consentedAt) return null;
+        const parsed = new Date(consentedAt);
+        if (Number.isNaN(parsed.getTime())) return consentedAt;
+        return new Intl.DateTimeFormat('id-ID', {
+            dateStyle: 'long',
+            timeStyle: 'short',
+        }).format(parsed);
+    });
 
     let processingAction = $state<'accept' | 'decline' | null>(null);
     const processing = $derived(processingAction !== null);
@@ -66,6 +86,24 @@
 <AppHead title="Persetujuan UU PDP" />
 
 <div class="flex flex-col gap-6">
+    {#if readOnly}
+        <div
+            class="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-200"
+        >
+            <CheckCircle2 class="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
+            <div class="min-w-0">
+                <p class="text-sm font-semibold">Persetujuan Data Pribadi Aktif</p>
+                <p class="mt-0.5 text-xs leading-5 text-emerald-800/90 dark:text-emerald-300/90">
+                    {#if formattedConsentedAt}
+                        Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran pada <span class="font-medium">{formattedConsentedAt}</span>.
+                    {:else}
+                        Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran.
+                    {/if}
+                </p>
+            </div>
+        </div>
+    {/if}
+
     <ul
         class="divide-y divide-border rounded-2xl border border-border bg-card"
     >
@@ -93,26 +131,36 @@
         serta administrasi HR PT. LSI.
     </p>
 
-    <div class="flex flex-col gap-3">
-        <Button
-            type="button"
-            class="h-14 w-full rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
-            disabled={processing}
-            onclick={acceptConsent}
+    {#if readOnly}
+        <Link
+            href="/dashboard"
+            class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-[#4E2E17]"
         >
-            {#if processingAction === 'accept'}<Spinner />{/if}
-            Setuju &amp; Lanjutkan
-        </Button>
+            <ArrowLeft class="size-4" strokeWidth={1.75} />
+            <span>Kembali ke Dashboard</span>
+        </Link>
+    {:else}
+        <div class="flex flex-col gap-3">
+            <Button
+                type="button"
+                class="h-14 w-full rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                disabled={processing}
+                onclick={acceptConsent}
+            >
+                {#if processingAction === 'accept'}<Spinner />{/if}
+                Setuju &amp; Lanjutkan
+            </Button>
 
-        <Button
-            type="button"
-            variant="outline"
-            class="h-12 w-full rounded-[10px] border-border bg-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            disabled={processing}
-            onclick={declineConsent}
-        >
-            {#if processingAction === 'decline'}<Spinner />{/if}
-            Tolak &amp; Keluar
-        </Button>
-    </div>
+            <Button
+                type="button"
+                variant="outline"
+                class="h-12 w-full rounded-[10px] border-border bg-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                disabled={processing}
+                onclick={declineConsent}
+            >
+                {#if processingAction === 'decline'}<Spinner />{/if}
+                Tolak &amp; Keluar
+            </Button>
+        </div>
+    {/if}
 </div>
