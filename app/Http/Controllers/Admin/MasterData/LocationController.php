@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -391,8 +392,9 @@ class LocationController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        DB::transaction(function () use ($location, $actor): void {
-            $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
+        try {
+            DB::transaction(function () use ($location, $actor): void {
+                $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
 
             $inUse = SalesVisit::query()
                 ->where('outlet_location_id', $locked->id)
@@ -427,7 +429,14 @@ class LocationController extends Controller
             );
 
             $locked->delete();
-        });
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'location' => ['Lokasi/toko gagal dihapus karena masih terkait data lain. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+            ]);
+        }
 
         $message = 'Lokasi berhasil dihapus.';
 

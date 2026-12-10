@@ -22,6 +22,7 @@ use App\Services\LeaveBalanceService;
 use App\Services\LoginThrottleService;
 use App\Services\ShiftScheduleGeneratorService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -420,8 +421,9 @@ class UserAdminController extends Controller
             abort(403, 'Dilarang menghapus akun sendiri.');
         }
 
-        DB::transaction(function () use ($user, $actor): void {
-            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        try {
+            DB::transaction(function () use ($user, $actor): void {
+                $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedUser->role === UserRole::HR_ADMIN && $lockedUser->is_active) {
                 $remainingHrIds = User::query()
@@ -521,7 +523,14 @@ class UserAdminController extends Controller
             );
 
             $lockedUser->delete();
-        });
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'user' => ['Akun karyawan gagal dihapus karena masih terkait data lain. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
+            ]);
+        }
 
         $message = 'Akun karyawan berhasil dihapus.';
 
