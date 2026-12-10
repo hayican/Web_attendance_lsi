@@ -92,7 +92,10 @@
 
     function openVerifyModal(loc: LocationItem) {
         newOutletTarget = loc;
-        newOutletCode = loc.code ?? `OUT-${loc.id}`;
+        newOutletCode =
+            loc.code && !loc.code.toUpperCase().startsWith('NOO-')
+                ? loc.code
+                : '';
         newOutletRadius = loc.radius_m;
         newOutletTimezone = loc.timezone;
         newOutletRejectReason = '';
@@ -375,7 +378,11 @@
                 <div class="grid grid-cols-2 gap-2">
                     <label class="block">
                         <span class="mb-1 block font-medium">Kode Toko</span>
-                        <Input bind:value={newOutletCode} class="h-8 text-xs uppercase" />
+                        <Input
+                            bind:value={newOutletCode}
+                            placeholder="Otomatis OUT-XXXXX"
+                            class="h-8 text-xs uppercase"
+                        />
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Radius (m)</span>
