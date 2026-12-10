@@ -425,104 +425,111 @@ class UserAdminController extends Controller
             DB::transaction(function () use ($user, $actor): void {
                 $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-            if ($lockedUser->role === UserRole::HR_ADMIN && $lockedUser->is_active) {
-                $remainingHrIds = User::query()
-                    ->where('role', UserRole::HR_ADMIN)
-                    ->where('is_active', true)
-                    ->where('id', '!=', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->pluck('id')
-                    ->all();
+                if ($lockedUser->role === UserRole::HR_ADMIN && $lockedUser->is_active) {
+                    $remainingHrIds = User::query()
+                        ->where('role', UserRole::HR_ADMIN)
+                        ->where('is_active', true)
+                        ->where('id', '!=', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->pluck('id')
+                        ->all();
 
-                if (count($remainingHrIds) < 2) {
+                    if (count($remainingHrIds) < 2) {
+                        throw ValidationException::withMessages([
+                            'user' => ['Gagal menghapus akun. Sistem mewajibkan minimal 2 HR Admin aktif agar proses saling verifikasi (peer review) tetap berjalan. Silakan tunjuk atau aktifkan HR Admin pengganti terlebih dahulu.'],
+                        ]);
+                    }
+                }
+
+                $hasHistory = AttendanceLog::query()
+                    ->where('user_id', $lockedUser->id)
+                    ->lockForUpdate()
+                    ->exists()
+                    || SalesVisit::query()
+                        ->where('user_id', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || LeaveRequest::query()
+                        ->where('user_id', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || DB::table('attendance_requests')
+                        ->where('user_id', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists();
+
+                if ($hasHistory) {
                     throw ValidationException::withMessages([
-                        'user' => ['Gagal menghapus akun. Sistem mewajibkan minimal 2 HR Admin aktif agar proses saling verifikasi (peer review) tetap berjalan. Silakan tunjuk atau aktifkan HR Admin pengganti terlebih dahulu.'],
+                        'user' => ['Karyawan sudah memiliki riwayat absensi, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
                     ]);
                 }
-            }
 
-            $hasHistory = AttendanceLog::query()
-                ->where('user_id', $lockedUser->id)
-                ->lockForUpdate()
-                ->exists()
-                || SalesVisit::query()
+                $isReferenced = DB::table('audit_logs')
+                    ->where('actor_id', $lockedUser->id)
+                    ->lockForUpdate()
+                    ->exists()
+                    || DB::table('user_shift_schedules')
+                        ->where('created_by', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || DB::table('leave_requests')
+                        ->where('reviewed_by', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || DB::table('leave_request_days')
+                        ->where('cancelled_by', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || DB::table('attendance_logs')
+                        ->where(fn ($query) => $query
+                            ->where('clock_in_reviewed_by', $lockedUser->id)
+                            ->orWhere('clock_out_reviewed_by', $lockedUser->id))
+                        ->lockForUpdate()
+                        ->exists()
+                    || DB::table('sales_visits')
+                        ->where('reviewed_by', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || DB::table('export_mappings')
+                        ->where('updated_by', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists();
+
+                if ($isReferenced) {
+                    throw ValidationException::withMessages([
+                        'user' => ['Karyawan masih menjadi referensi data audit, jadwal, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
+                    ]);
+                }
+
+                DB::table('leave_balances')->where('user_id', $lockedUser->id)->delete();
+                DB::table('user_shift_schedules')->where('user_id', $lockedUser->id)->delete();
+                DB::table('notifications')
+                    ->where('notifiable_type', $lockedUser->getMorphClass())
+                    ->where('notifiable_id', $lockedUser->id)
+                    ->delete();
+
+                DB::table((string) config('session.table', 'sessions'))
                     ->where('user_id', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || LeaveRequest::query()
-                    ->where('user_id', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('attendance_requests')
-                    ->where('user_id', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists();
+                    ->delete();
+                DB::table('password_reset_tokens')
+                    ->where('email', $lockedUser->email)
+                    ->delete();
 
-            if ($hasHistory) {
-                throw ValidationException::withMessages([
-                    'user' => ['Karyawan sudah memiliki riwayat absensi, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
-                ]);
-            }
+                $photoPath = $lockedUser->reference_photo_url;
+                if ($photoPath !== null) {
+                    DB::afterCommit(fn () => $this->imageEvidence->delete($photoPath));
+                }
 
-            $isReferenced = DB::table('audit_logs')
-                ->where('actor_id', $lockedUser->id)
-                ->lockForUpdate()
-                ->exists()
-                || DB::table('user_shift_schedules')
-                    ->where('created_by', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('leave_requests')
-                    ->where('reviewed_by', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('leave_request_days')
-                    ->where('cancelled_by', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('attendance_logs')
-                    ->where(fn ($query) => $query
-                        ->where('clock_in_reviewed_by', $lockedUser->id)
-                        ->orWhere('clock_out_reviewed_by', $lockedUser->id))
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('sales_visits')
-                    ->where('reviewed_by', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('export_mappings')
-                    ->where('updated_by', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists();
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'users',
+                    recordId: $lockedUser->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $lockedUser->only(['nik', 'email', 'name', 'role', 'office_location_id', 'is_active']),
+                    reason: 'Hapus akun karyawan tanpa riwayat',
+                );
 
-            if ($isReferenced) {
-                throw ValidationException::withMessages([
-                    'user' => ['Karyawan masih menjadi referensi data audit, jadwal, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
-                ]);
-            }
-
-            DB::table('leave_balances')->where('user_id', $lockedUser->id)->delete();
-            DB::table('user_shift_schedules')->where('user_id', $lockedUser->id)->delete();
-            DB::table('notifications')
-                ->where('notifiable_type', $lockedUser->getMorphClass())
-                ->where('notifiable_id', $lockedUser->id)
-                ->delete();
-
-            $photoPath = $lockedUser->reference_photo_url;
-            if ($photoPath !== null) {
-                DB::afterCommit(fn () => $this->imageEvidence->delete($photoPath));
-            }
-
-            $this->audit->log(
-                actorId: $actor->id,
-                entity: 'users',
-                recordId: $lockedUser->id,
-                action: AuditAction::DELETE,
-                oldValues: $lockedUser->only(['nik', 'email', 'name', 'role', 'office_location_id', 'is_active']),
-                reason: 'Hapus akun karyawan tanpa riwayat',
-            );
-
-            $lockedUser->delete();
+                $lockedUser->delete();
             });
         } catch (QueryException $exception) {
             report($exception);
