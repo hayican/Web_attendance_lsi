@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\ImageEvidenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -51,6 +52,9 @@ class HandleInertiaRequests extends Middleware
             ],
             'office' => $office !== null
                 ? ['name' => $office->name, 'timezone' => $office->timezone]
+                : null,
+            'profilePhotoUrl' => $user?->reference_photo_url !== null
+                ? app(ImageEvidenceService::class)->signedUrl($user->reference_photo_url)
                 : null,
             'serverTimeIso' => CarbonImmutable::now('UTC')->toIso8601String(),
             'notifications' => $user !== null
