@@ -11,7 +11,7 @@
     import { getStatusHint } from '@/lib/statusHints';
 
     type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
-    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'neutral';
+    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'holiday' | 'neutral';
 
     type CalendarDayItem = {
         date: string;
@@ -143,9 +143,14 @@
                 text: 'Cuti / Izin / Sakit',
             },
             {
+                tone: 'holiday',
+                dot: 'bg-stone-400 dark:bg-stone-500',
+                text: 'Libur',
+            },
+            {
                 tone: 'neutral',
-                dot: 'bg-muted-foreground/40',
-                text: 'Libur / Mendatang',
+                dot: 'bg-muted-foreground/25',
+                text: 'Mendatang',
             },
         ];
 
@@ -159,8 +164,10 @@
                 return 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-800/70 dark:bg-red-950/60 dark:text-red-200 dark:hover:bg-red-950';
             case 'leave':
                 return 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-200 dark:hover:bg-blue-950';
+            case 'holiday':
+                return 'border-stone-300 bg-stone-200/90 text-stone-700 hover:bg-stone-300/80 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300 dark:hover:bg-stone-700';
             default:
-                return 'border-border bg-muted/50 text-muted-foreground hover:bg-muted';
+                return 'border-border bg-background text-muted-foreground hover:bg-muted/50';
         }
     }
 
@@ -174,6 +181,8 @@
                 return `${badgeBase} ${toneError}`;
             case 'leave':
                 return `${badgeBase} ${toneLeave}`;
+            case 'holiday':
+                return `${badgeBase} border-stone-300 bg-stone-200/90 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300`;
             default:
                 return `${badgeBase} ${toneNeutral}`;
         }

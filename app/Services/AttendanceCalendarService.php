@@ -203,7 +203,7 @@ class AttendanceCalendarService
         ?AttendanceLog $log,
         ?AttendanceRequest $pendingRequest,
     ): array {
-        if ($date->gt($today) || $date->toDateString() < $user->join_date->toDateString()) {
+        if ($date->toDateString() < $user->join_date->toDateString()) {
             return ['neutral', 'Akan Datang'];
         }
 
@@ -212,7 +212,11 @@ class AttendanceCalendarService
         }
 
         if (! $isEffective) {
-            return ['neutral', 'Libur'];
+            return ['holiday', 'Libur'];
+        }
+
+        if ($date->gt($today)) {
+            return ['neutral', 'Akan Datang'];
         }
 
         if ($log !== null) {

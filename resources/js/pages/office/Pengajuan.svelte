@@ -58,7 +58,7 @@
     };
 
     type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
-    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'neutral';
+    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'holiday' | 'neutral';
 
     type CalendarDayItem = {
         date: string;
@@ -783,8 +783,10 @@
                     return 'border-emerald-200 bg-emerald-50/60 text-emerald-700/70 opacity-60 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-400/70';
                 case 'leave':
                     return 'border-blue-200 bg-blue-50/60 text-blue-700/70 opacity-60 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-400/70';
+                case 'holiday':
+                    return 'border-stone-300 bg-stone-200/90 text-stone-700 opacity-80 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300';
                 default:
-                    return 'border-border bg-muted/50 text-muted-foreground opacity-55';
+                    return 'border-border bg-background text-muted-foreground opacity-55';
             }
         }
 

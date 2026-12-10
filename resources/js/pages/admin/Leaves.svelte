@@ -819,9 +819,15 @@
                                             {typeLabel(req.type)}
                                         </span>
                                         {#if req.hr_conflict_warning}
-                                            <p class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                                HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
-                                            </p>
+                                            <div class="mt-1 flex max-w-60 items-start gap-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                                                <span>
+                                                    HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
+                                                </span>
+                                                <InfoTooltip
+                                                    text="Peringatan operasional: sistem mendeteksi HR Admin yang bertugas pada tanggal ini kurang dari 2 orang. Pengajuan tetap dapat disetujui, namun pastikan ada HR lain untuk memantau persetujuan."
+                                                    label="Info peringatan jumlah HR Admin"
+                                                />
+                                            </div>
                                         {/if}
                                     </td>
                                     <td
