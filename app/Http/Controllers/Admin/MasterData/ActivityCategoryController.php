@@ -5,11 +5,16 @@ namespace App\Http\Controllers\Admin\MasterData;
 use App\Enums\AuditAction;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityCategory;
+use App\Models\SalesVisit;
 use App\Models\User;
 use App\Services\AuditLogger;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ActivityCategoryController extends Controller
 {
@@ -91,5 +96,61 @@ class ActivityCategoryController extends Controller
         );
 
         return response()->json(['category' => $activityCategory->fresh()]);
+    }
+
+    public function destroyActivityCategory(Request $request, ActivityCategory $activityCategory): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        try {
+            DB::transaction(function () use ($activityCategory, $actor): void {
+                $locked = ActivityCategory::query()->whereKey($activityCategory->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->is_active) {
+                    throw ValidationException::withMessages([
+                        'category' => ['Nonaktifkan data terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $isReferenced = SalesVisit::query()
+                    ->where('activity_category_id', $locked->id)
+                    ->lockForUpdate()
+                    ->exists()
+                    || SalesVisit::query()
+                        ->whereJsonContains('activity_category_ids', $locked->id)
+                        ->lockForUpdate()
+                        ->exists();
+
+                if ($isReferenced) {
+                    throw ValidationException::withMessages([
+                        'category' => ['Kategori aktivitas masih dipakai pada data kunjungan sales. Alihkan atau hapus data kunjungan terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'activity_categories',
+                    recordId: $locked->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $locked->only(['name', 'is_active']),
+                    reason: 'Hapus kategori aktivitas tanpa relasi',
+                );
+
+                $locked->delete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'category' => ['Kategori aktivitas gagal dihapus karena masih terkait data lain. Pastikan tidak ada relasi sebelum menghapus permanen.'],
+            ]);
+        }
+
+        $message = 'Kategori aktivitas berhasil dihapus.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
     }
 }

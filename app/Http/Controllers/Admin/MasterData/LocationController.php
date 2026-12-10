@@ -396,6 +396,12 @@ class LocationController extends Controller
             DB::transaction(function () use ($location, $actor): void {
                 $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
 
+                if ($locked->status === LocationStatus::ACTIVE) {
+                    throw ValidationException::withMessages([
+                        'location' => ['Nonaktifkan data terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
                 $inUse = SalesVisit::query()
                     ->where('outlet_location_id', $locked->id)
                     ->lockForUpdate()

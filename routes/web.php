@@ -121,6 +121,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('employees/{user}', [EmployeeProfileController::class, 'show'])->name('employees.show');
         Route::post('divisions', [DivisionController::class, 'storeDivision'])->name('divisions.store');
         Route::patch('divisions/{division}', [DivisionController::class, 'updateDivision'])->name('divisions.update');
+        Route::delete('divisions/{division}', [DivisionController::class, 'destroyDivision'])->name('divisions.destroy');
         Route::post('divisions/{division}/deactivate', [DivisionController::class, 'deactivateDivision'])->name('divisions.deactivate');
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
@@ -146,14 +147,17 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
         Route::post('shifts', [ShiftController::class, 'storeShift'])->name('shifts.store');
         Route::patch('shifts/{shift}', [ShiftController::class, 'updateShift'])->name('shifts.update');
+        Route::delete('shifts/{shift}', [ShiftController::class, 'destroyShift'])->name('shifts.destroy');
         Route::post('shifts/{shift}/deactivate', [ShiftController::class, 'deactivateShift'])->name('shifts.deactivate');
 
         Route::post('shift-patterns', [ShiftPatternController::class, 'storeShiftPattern'])->name('shift-patterns.store');
         Route::patch('shift-patterns/{shiftPattern}', [ShiftPatternController::class, 'updateShiftPattern'])->name('shift-patterns.update');
+        Route::delete('shift-patterns/{shiftPattern}', [ShiftPatternController::class, 'destroyShiftPattern'])->name('shift-patterns.destroy');
         Route::post('shift-patterns/{shiftPattern}/deactivate', [ShiftPatternController::class, 'deactivateShiftPattern'])->name('shift-patterns.deactivate');
 
         Route::post('activity-categories', [ActivityCategoryController::class, 'storeActivityCategory'])->name('activity-categories.store');
         Route::patch('activity-categories/{activityCategory}', [ActivityCategoryController::class, 'updateActivityCategory'])->name('activity-categories.update');
+        Route::delete('activity-categories/{activityCategory}', [ActivityCategoryController::class, 'destroyActivityCategory'])->name('activity-categories.destroy');
         Route::post('activity-categories/{activityCategory}/deactivate', [ActivityCategoryController::class, 'deactivateActivityCategory'])->name('activity-categories.deactivate');
 
         Route::get('export-mapping', [ExportMappingController::class, 'exportMappingIndex'])->name('export-mapping.index');
