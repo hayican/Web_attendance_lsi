@@ -528,7 +528,7 @@
             {#if curBal}
                 <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-border bg-muted/40 p-2 font-mono text-[11px] tabular-nums text-foreground">
                     <span>Jatah: {curBal.base_quota}</span>
-                    <span>Prorata: -{curBal.prorated_deduction}</span>
+                    <span>Prorata: {Number(curBal.prorated_deduction) > 0 ? `-${curBal.prorated_deduction}` : '0'}</span>
                     <span>Cutber: -{curBal.collective_leave_deduction}</span>
                     <span>Terpakai: {curBal.used_days}</span>
                     <span>Pending: {curBal.pending_days}</span>

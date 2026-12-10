@@ -454,6 +454,9 @@
         }
 
         refreshingGps = true;
+        if (gps !== null) {
+            gps = { ...gps, gpsSessionToken: null };
+        }
         const startedAt = Date.now();
 
         try {
@@ -551,11 +554,10 @@
 
     const isEarlyLeave = $derived(earlyLeaveMinutes > 0);
 
+    const isRetry = $derived(!isClockOutMode && rejectedLog !== null);
+
     const isRetryAfterEnd = $derived(
-        !isClockOutMode &&
-            rejectedLog !== null &&
-            effectiveEndMs !== null &&
-            nowMs >= effectiveEndMs,
+        isRetry && effectiveEndMs !== null && nowMs >= effectiveEndMs,
     );
 
     const clockOutRetryAfterEnd = $derived.by(() => {
@@ -665,8 +667,12 @@
             reasons.push(`Pulang ${earlyLeaveMinutes} menit lebih awal`);
         }
 
-        if (isRetryAfterEnd) {
-            reasons.push('Absen ulang setelah jam shift selesai');
+        if (isRetry) {
+            reasons.push(
+                isRetryAfterEnd
+                    ? 'Absen ulang setelah ditolak HR dan jam shift selesai'
+                    : 'Absen ulang setelah absensi sebelumnya ditolak HR',
+            );
         }
 
         if (clockOutRetryAfterEnd) {
@@ -904,11 +910,7 @@
                 !isDayOff &&
                 effectiveEndMs !== null &&
                 now < effectiveEndMs;
-            const freshRetryAfterEnd =
-                !isClockOutMode &&
-                rejectedLog !== null &&
-                effectiveEndMs !== null &&
-                now >= effectiveEndMs;
+            const freshRetry = !isClockOutMode && rejectedLog !== null;
             const clockInMs = activeLog !== null ? toMs(activeLog.clock_in_at) : null;
             const freshClockOutRetry =
                 isClockOutMode &&
@@ -923,7 +925,7 @@
                 freshGeoNotes ||
                 isDayOff ||
                 freshEarlyLeave ||
-                freshRetryAfterEnd ||
+                freshRetry ||
                 freshClockOutRetry ||
                 latePermission;
 
@@ -979,12 +981,24 @@
                 const firstErr = data.errors
                     ? Object.values(data.errors).flat()[0]
                     : null;
+                const errMsg =
+                    firstErr ?? data.message ?? 'Gagal menyimpan absensi.';
+
+                if (
+                    res.status === 403 ||
+                    (res.status === 422 &&
+                        (Boolean(data.errors?.gps_session_token) ||
+                            /gps|sesi|token/i.test(errMsg)))
+                ) {
+                    if (gps !== null) {
+                        gps = { ...gps, gpsSessionToken: null };
+                    }
+                    void refreshGps(false);
+                }
+
                 feedback = {
                     type: 'error',
-                    message:
-                        firstErr ??
-                        data.message ??
-                        'Gagal menyimpan absensi.',
+                    message: errMsg,
                 };
                 return;
             }
@@ -996,6 +1010,10 @@
             cameraKey += 1;
             sheetOpen = false;
             feedback = null;
+            if (gps !== null) {
+                gps = { ...gps, gpsSessionToken: null };
+            }
+            void refreshGps(false);
             notify.success(
                 isClockOutMode ? 'Clock-Out Berhasil' : 'Clock-In Berhasil',
                 isClockOutMode

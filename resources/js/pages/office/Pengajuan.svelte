@@ -108,6 +108,9 @@
         cutiDaysByMonth: Record<string, number>;
         attendanceRequests?: AttendanceRequestItem[];
         attendanceCalendarDays?: CalendarDayItem[];
+        initialTab?: string | null;
+        initialDate?: string | null;
+        initialType?: string | null;
     };
 
     type LeavePageProps = LeaveProps & {
@@ -123,6 +126,9 @@
         cutiDaysByMonth,
         attendanceRequests = [],
         attendanceCalendarDays = [],
+        initialTab = null,
+        initialDate = null,
+        initialType = null,
         desktop = false,
     }: LeavePageProps = $props();
 
@@ -524,24 +530,28 @@
         { value: 'CLOCK_OUT', label: 'Clock-Out' },
     ];
 
+    function normalizeRequestType(
+        raw: string | null | undefined,
+    ): AttendanceRequestType | null {
+        return raw === 'BOTH' || raw === 'CLOCK_IN' || raw === 'CLOCK_OUT'
+            ? raw
+            : null;
+    }
+
     function parseInitialQuery(url: string): {
         tab: ActiveTab;
         date: string | null;
         type: AttendanceRequestType | null;
     } {
         const params = new URL(url, 'http://localhost').searchParams;
-        const dateParam = params.get('date');
-        const rawType = params.get('type');
-        const validType: AttendanceRequestType | null =
-            rawType === 'BOTH' ||
-            rawType === 'CLOCK_IN' ||
-            rawType === 'CLOCK_OUT'
-                ? rawType
-                : null;
+        const rawDate = initialDate ?? params.get('date');
+        const dateParam = rawDate ? rawDate.slice(0, 10) : null;
+        const validType = normalizeRequestType(
+            initialType ?? params.get('type'),
+        );
+        const rawTab = initialTab ?? params.get('tab');
         const tab: ActiveTab =
-            params.get('tab') === 'absensi' || dateParam !== null
-                ? 'absensi'
-                : 'cuti';
+            rawTab === 'absensi' || dateParam !== null ? 'absensi' : 'cuti';
 
         return { tab, date: dateParam, type: validType };
     }
@@ -714,10 +724,13 @@
         const currentUrl = page.url;
         const days = attendanceCalendarDays;
         const isDesktop = desktop;
+        const propTab = initialTab;
+        const propDate = initialDate;
+        const propType = initialType;
 
         untrack(() => {
             const parsed = parseInitialQuery(currentUrl);
-            const queryKey = `${parsed.tab}|${parsed.date ?? ''}|${parsed.type ?? ''}`;
+            const queryKey = `${propTab ?? ''}|${propDate ?? ''}|${propType ?? ''}|${parsed.tab}|${parsed.date ?? ''}|${parsed.type ?? ''}`;
 
             if (queryKey !== lastAppliedQueryKey) {
                 lastAppliedQueryKey = queryKey;
@@ -741,6 +754,7 @@
             }
 
             if (
+                !parsed.date &&
                 attWorkDate === '' &&
                 days.some((d) => d.can_request_attendance)
             ) {
@@ -1043,7 +1057,9 @@
         </div>
 
         <p class="mt-3 text-xs leading-5 text-white/80">
-            Prorata -{formatDays(balance.prorated_deduction)}, Cuti bersama
+            Prorata {Number(balance.prorated_deduction) > 0
+                ? `-${formatDays(balance.prorated_deduction)}`
+                : '0'}, Cuti bersama
             -{formatDays(balance.collective_leave_deduction)}{#if balance.adjustment_days !== 0},
                 Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
                     balance.adjustment_days,
@@ -1183,6 +1199,8 @@
                             <span class="text-xs text-muted-foreground">
                                 {#if item.reviewer}
                                     Ditinjau oleh {item.reviewer.name}
+                                {:else if item.status === 'CANCELLED'}
+                                    Dibatalkan oleh karyawan
                                 {:else}
                                     Menunggu cek HR
                                 {/if}
@@ -1312,6 +1330,8 @@
                             <span class="text-xs text-muted-foreground">
                                 {#if item.reviewer}
                                     Ditinjau oleh {item.reviewer.name}
+                                {:else if item.status === 'CANCELLED'}
+                                    Dibatalkan oleh karyawan
                                 {:else}
                                     Menunggu cek HR
                                 {/if}
