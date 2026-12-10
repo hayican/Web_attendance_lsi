@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Attendance;
 
+use App\Concerns\AttachmentValidationMessages;
 use App\Enums\AttendanceSource;
 use App\Enums\AuditAction;
 use App\Enums\HolidayType;
@@ -33,6 +34,8 @@ use Throwable;
 
 class AttendanceRequestController extends Controller
 {
+    use AttachmentValidationMessages;
+
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly ImageEvidenceService $imageEvidence,
@@ -58,7 +61,7 @@ class AttendanceRequestController extends Controller
             'attachments' => ['nullable', 'array', 'max:10'],
             'attachments.*' => ['file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
-        ]);
+        ], $this->attachmentValidationMessages());
 
         $files = array_values(array_filter([
             ...($request->file('attachments') ?? []),

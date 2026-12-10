@@ -10,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 class TokenGuardService
 {
-    public const int TTL_SECONDS = 300;
+    public const int TTL_SECONDS = 600;
 
     public const int STALE_AFTER_SECONDS = 120;
 

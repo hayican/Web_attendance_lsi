@@ -407,7 +407,7 @@ class OfficeAttendanceController extends Controller
         }
 
         $requiresDayOffNotes = $isDayOff;
-        $requiresClockInNotes = $geoEval['requires_notes'] || $requiresDayOffNotes || $isRetryAfterEnd;
+        $requiresClockInNotes = $geoEval['requires_notes'] || $requiresDayOffNotes || $isRetry;
         if ($requiresClockInNotes && mb_strlen($notes) < 10) {
             throw ValidationException::withMessages([
                 'notes' => ['Alasan wajib diisi minimal 10 karakter saat di luar radius kantor, akurasi GPS rendah, hari libur, atau absen ulang.'],
@@ -526,9 +526,9 @@ class OfficeAttendanceController extends Controller
                     }
                     $lockedAttemptNo = $lockedLastRejected->attempt_no + 1;
                     $lockedIsRetryAfterEnd = $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
-                    if ($lockedIsRetryAfterEnd && mb_strlen($notes) < 10) {
+                    if (mb_strlen($notes) < 10) {
                         throw ValidationException::withMessages([
-                            'notes' => ['Alasan wajib diisi minimal 10 karakter saat absen ulang setelah jam kerja berakhir.'],
+                            'notes' => ['Alasan wajib diisi minimal 10 karakter saat absen ulang.'],
                         ]);
                     }
                 }
