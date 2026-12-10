@@ -85,6 +85,33 @@ test('employee wizard creates full profile, masks personal data, and exposes det
         ->assertJsonPath('birth_date', '2000-01-01');
 });
 
+test('employee directory defaults to active and supports inactive and all filters', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $active = User::factory()->create(['name' => 'Karyawan Aktif', 'office_location_id' => $office->id, 'is_active' => true]);
+    $inactive = User::factory()->create(['name' => 'Karyawan Resign', 'office_location_id' => $office->id, 'is_active' => false]);
+
+    $default = $this->actingAs($hr)->get('/admin/employees')->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/EmployeeProfiles')
+            ->where('filters.is_active', '1'));
+    $defaultNames = collect($default->original->getData()['page']['props']['users'])->pluck('name');
+
+    expect($defaultNames)->toContain($active->name)->not->toContain($inactive->name);
+
+    $inactiveResponse = $this->actingAs($hr)->get('/admin/employees?is_active=0')->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('filters.is_active', '0'));
+    $inactiveNames = collect($inactiveResponse->original->getData()['page']['props']['users'])->pluck('name');
+
+    expect($inactiveNames)->toContain($inactive->name)->not->toContain($active->name);
+
+    $allResponse = $this->actingAs($hr)->get('/admin/employees?is_active=all')->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('filters.is_active', 'all'));
+    $allNames = collect($allResponse->original->getData()['page']['props']['users'])->pluck('name');
+
+    expect($allNames)->toContain($active->name)->toContain($inactive->name);
+});
+
 test('audit trail redacts nik ktp and bank account number', function () {
     $user = User::factory()->create();
     app(AuditLogger::class)->log(
