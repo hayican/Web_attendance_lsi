@@ -11,10 +11,13 @@
 
 <script lang="ts">
     import { page, router } from '@inertiajs/svelte';
+    import CalendarX from '@lucide/svelte/icons/calendar-x';
+    import Check from '@lucide/svelte/icons/check';
     import FileText from '@lucide/svelte/icons/file-text';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
@@ -369,6 +372,79 @@
         } finally {
             busy = false;
         }
+    }
+
+    function buildLeaveActions(req: LeaveItem): RowActionItem[] {
+        if (req.status === 'PENDING') {
+            return [
+                {
+                    label: 'Setujui',
+                    icon: Check,
+                    variant: 'success',
+                    disabled: busy,
+                    onclick: () => void approve(req.id),
+                },
+                {
+                    label: 'Tolak',
+                    icon: X,
+                    variant: 'danger',
+                    disabled: busy,
+                    separatorBefore: true,
+                    onclick: () => {
+                        rejectTarget = req;
+                        rejectError = null;
+                        rejectReason = '';
+                        feedback = null;
+                    },
+                },
+            ];
+        }
+        if (
+            (req.status === 'APPROVED' || req.status === 'PARTIALLY_CANCELLED') &&
+            req.days &&
+            req.days.some((d) => d.status === 'APPROVED')
+        ) {
+            return [
+                {
+                    label: 'Batalkan Tanggal',
+                    icon: CalendarX,
+                    variant: 'warning',
+                    disabled: busy,
+                    onclick: () => openCancelModal(req),
+                },
+            ];
+        }
+        return [];
+    }
+
+    function buildAttendanceRequestActions(
+        req: AdminAttendanceRequestItem,
+    ): RowActionItem[] {
+        if (req.status === 'PENDING') {
+            return [
+                {
+                    label: 'Setujui',
+                    icon: Check,
+                    variant: 'success',
+                    disabled: busy,
+                    onclick: () => void approveAttendanceRequest(req.id),
+                },
+                {
+                    label: 'Tolak',
+                    icon: X,
+                    variant: 'danger',
+                    disabled: busy,
+                    separatorBefore: true,
+                    onclick: () => {
+                        attRejectTarget = req;
+                        attRejectError = null;
+                        attRejectReason = '';
+                        feedback = null;
+                    },
+                },
+            ];
+        }
+        return [];
     }
 
     function openCancelModal(item: LeaveItem) {
@@ -851,44 +927,13 @@
                                             >
                                                 Akun sendiri
                                             </span>
-                                        {:else if req.status === 'PENDING'}
-                                            <div
-                                                class="inline-flex items-center gap-1.5"
-                                            >
-                                                <Button
-                                                    size="sm"
-                                                    disabled={busy}
-                                                    class="h-8 cursor-pointer bg-green-700 px-2.5 text-xs text-white hover:bg-green-800"
-                                                    onclick={() =>
-                                                        approve(req.id)}
-                                                >
-                                                    Setujui
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    disabled={busy}
-                                                    class="h-8 cursor-pointer bg-red-700 px-2.5 text-xs text-white hover:bg-red-800"
-                                                    onclick={() => {
-                                                        rejectTarget = req;
-                                                        rejectError = null;
-                                                        rejectReason = '';
-                                                        feedback = null;
-                                                    }}
-                                                >
-                                                    Tolak
-                                                </Button>
-                                            </div>
-                                        {:else if (req.status === 'APPROVED' || req.status === 'PARTIALLY_CANCELLED') && req.days && req.days.some((d) => d.status === 'APPROVED')}
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                disabled={busy}
-                                                class="h-8 cursor-pointer px-2.5 text-xs"
-                                                onclick={() =>
-                                                    openCancelModal(req)}
-                                            >
-                                                Batalkan Tanggal
-                                            </Button>
+                                        {:else}
+                                            {@const actions = buildLeaveActions(req)}
+                                            {#if actions.length > 0}
+                                                <RowActionMenu items={actions} />
+                                            {:else}
+                                                <span class="text-xs text-muted-foreground">—</span>
+                                            {/if}
                                         {/if}
                                     </td>
                                 </tr>
@@ -1116,35 +1161,13 @@
                                             >
                                                 Akun sendiri
                                             </span>
-                                        {:else if req.status === 'PENDING'}
-                                            <div
-                                                class="inline-flex items-center gap-1.5"
-                                            >
-                                                <Button
-                                                    size="sm"
-                                                    disabled={busy}
-                                                    class="h-8 cursor-pointer bg-green-700 px-2.5 text-xs text-white hover:bg-green-800"
-                                                    onclick={() =>
-                                                        approveAttendanceRequest(
-                                                            req.id,
-                                                        )}
-                                                >
-                                                    Setujui
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    disabled={busy}
-                                                    class="h-8 cursor-pointer bg-red-700 px-2.5 text-xs text-white hover:bg-red-800"
-                                                    onclick={() => {
-                                                        attRejectTarget = req;
-                                                        attRejectError = null;
-                                                        attRejectReason = '';
-                                                        feedback = null;
-                                                    }}
-                                                >
-                                                    Tolak
-                                                </Button>
-                                            </div>
+                                        {:else}
+                                            {@const actions = buildAttendanceRequestActions(req)}
+                                            {#if actions.length > 0}
+                                                <RowActionMenu items={actions} />
+                                            {:else}
+                                                <span class="text-xs text-muted-foreground">—</span>
+                                            {/if}
                                         {/if}
                                     </td>
                                 </tr>

@@ -20,7 +20,6 @@
     import Copy from '@lucide/svelte/icons/copy';
     import Eye from '@lucide/svelte/icons/eye';
     import KeyRound from '@lucide/svelte/icons/key-round';
-    import MoreVertical from '@lucide/svelte/icons/more-vertical';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Power from '@lucide/svelte/icons/power';
@@ -33,6 +32,7 @@
     import AppHead from '@/components/AppHead.svelte';
     import EmployeeEditModal from '@/components/admin/EmployeeEditModal.svelte';
     import EmployeeWizardModal from '@/components/admin/EmployeeWizardModal.svelte';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import {
         contractAlertMeta,
@@ -163,12 +163,6 @@
     let actionBusy = $state(false);
     let actionError = $state<string | null>(null);
     let actionSuccess = $state<string | null>(null);
-
-    let openMenuId = $state<number | null>(null);
-    let menuCoords = $state<{ top?: number; bottom?: number; right: number }>({
-        top: 0,
-        right: 0,
-    });
 
     let resetConfirmTarget = $state<DirectoryUser | null>(null);
     let tempPasswordModal = $state<{ user: DirectoryUser; password: string } | null>(null);
@@ -568,61 +562,73 @@
         await ensureMasterDataSupport(true);
     }
 
-    function toggleRowMenu(userId: number, event: MouseEvent): void {
-        event.stopPropagation();
-        if (openMenuId === userId) {
-            openMenuId = null;
-            return;
+    function buildUserActions(u: DirectoryUser): RowActionItem[] {
+        const items: RowActionItem[] = [
+            {
+                label: 'Lihat Detail',
+                icon: Eye,
+                onclick: () => void openDetail(u),
+            },
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => {
+                    editUserId = u.id;
+                },
+            },
+        ];
+
+        if (u.id !== currentUserId) {
+            items.push(
+                {
+                    label: 'Buka Kunci Akun',
+                    icon: Unlock,
+                    disabled: actionBusy,
+                    onclick: () => void handleUnlockUser(u),
+                },
+                {
+                    label: 'Sesuaikan Saldo Cuti',
+                    icon: CalendarCheck,
+                    onclick: () => void openBalanceModal(u),
+                },
+                {
+                    label: 'Atur Jadwal / Ganti Hari',
+                    icon: CalendarDays,
+                    onclick: () => void openOverrideModal(u),
+                },
+                {
+                    label: 'Reset Kata Sandi',
+                    icon: KeyRound,
+                    onclick: () => {
+                        modalError = null;
+                        resetConfirmTarget = u;
+                    },
+                },
+                {
+                    label: u.is_active ? 'Nonaktifkan (Resign)' : 'Aktifkan',
+                    icon: Power,
+                    variant: u.is_active ? 'warning' : 'success',
+                    onclick: () => {
+                        modalError = null;
+                        toggleActiveTarget = u;
+                    },
+                },
+                {
+                    label: 'Hapus Akun',
+                    icon: Trash2,
+                    variant: 'danger',
+                    separatorBefore: true,
+                    onclick: () => {
+                        modalError = null;
+                        deleteConfirmText = '';
+                        deleteTarget = u;
+                    },
+                },
+            );
         }
-        const btn = event.currentTarget as HTMLElement;
-        const rect = btn.getBoundingClientRect();
-        const estimatedMenuHeight = 300;
-        const spaceBelow = window.innerHeight - rect.bottom;
-        const spaceAbove = rect.top;
-        const right = Math.max(8, window.innerWidth - rect.right);
 
-        if (spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow) {
-            menuCoords = {
-                bottom: Math.max(8, window.innerHeight - rect.top + 4),
-                right,
-            };
-        } else {
-            menuCoords = {
-                top: rect.bottom + 4,
-                right,
-            };
-        }
-        openMenuId = userId;
+        return items;
     }
-
-    function closeRowMenu(): void {
-        if (openMenuId !== null) {
-            openMenuId = null;
-        }
-    }
-
-    function handleWindowKeydown(event: KeyboardEvent): void {
-        if (event.key === 'Escape') {
-            closeRowMenu();
-        }
-    }
-
-    function handleWindowClick(): void {
-        closeRowMenu();
-    }
-
-    $effect(() => {
-        if (openMenuId === null) return;
-        const onScrollOrResize = () => {
-            openMenuId = null;
-        };
-        window.addEventListener('scroll', onScrollOrResize, true);
-        window.addEventListener('resize', onScrollOrResize);
-        return () => {
-            window.removeEventListener('scroll', onScrollOrResize, true);
-            window.removeEventListener('resize', onScrollOrResize);
-        };
-    });
 
     async function sendUserAction(
         url: string,
@@ -814,8 +820,6 @@
 </script>
 
 <AppHead title="Profil Karyawan" />
-
-<svelte:window onkeydown={handleWindowKeydown} onclick={handleWindowClick} />
 
 <div class="space-y-5 p-6 text-foreground">
     <div class="flex flex-wrap items-end justify-between gap-4">
@@ -1086,134 +1090,8 @@
                                     {u.is_active ? 'Aktif' : 'Nonaktif'}
                                 </span>
                             </td>
-                            <td class="px-3 py-2.5 text-right" onclick={(e: MouseEvent) => e.stopPropagation()}>
-                                <button
-                                    type="button"
-                                    aria-label="Menu tindakan karyawan"
-                                    aria-haspopup="menu"
-                                    aria-expanded={openMenuId === u.id}
-                                    onclick={(e) => toggleRowMenu(u.id, e)}
-                                    class="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                >
-                                    <MoreVertical class="size-4" />
-                                </button>
-                                {#if openMenuId === u.id}
-                                    <div
-                                        role="menu"
-                                        tabindex="-1"
-                                        style="{menuCoords.top !== undefined ? `top: ${menuCoords.top}px;` : `bottom: ${menuCoords.bottom}px;`} right: {menuCoords.right}px;"
-                                        onclick={(e) => e.stopPropagation()}
-                                        onkeydown={(e) => e.stopPropagation()}
-                                        class="fixed z-50 max-h-[calc(100vh-16px)] w-52 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-left text-xs text-popover-foreground shadow-lg"
-                                    >
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            onclick={() => {
-                                                openMenuId = null;
-                                                void openDetail(u);
-                                            }}
-                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                        >
-                                            <Eye class="size-3.5 text-muted-foreground" />
-                                            <span>Lihat Detail</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            onclick={() => {
-                                                openMenuId = null;
-                                                editUserId = u.id;
-                                            }}
-                                            class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                        >
-                                            <Pencil class="size-3.5 text-muted-foreground" />
-                                            <span>Edit</span>
-                                        </button>
-                                        {#if u.id !== currentUserId}
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                disabled={actionBusy}
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    void handleUnlockUser(u);
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                            >
-                                                <Unlock class="size-3.5 text-muted-foreground" />
-                                                <span>Buka Kunci Akun</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    void openBalanceModal(u);
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                            >
-                                                <CalendarCheck class="size-3.5 text-muted-foreground" />
-                                                <span>Sesuaikan Saldo Cuti</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    void openOverrideModal(u);
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                            >
-                                                <CalendarDays class="size-3.5 text-muted-foreground" />
-                                                <span>Atur Jadwal / Ganti Hari</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    modalError = null;
-                                                    resetConfirmTarget = u;
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-muted"
-                                            >
-                                                <KeyRound class="size-3.5 text-muted-foreground" />
-                                                <span>Reset Kata Sandi</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    modalError = null;
-                                                    toggleActiveTarget = u;
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 {u.is_active
-                                                    ? 'text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50'
-                                                    : 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50'}"
-                                            >
-                                                <Power class="size-3.5" />
-                                                <span>{u.is_active ? 'Nonaktifkan (Resign)' : 'Aktifkan'}</span>
-                                            </button>
-                                            <div class="my-1 border-t border-border/70"></div>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onclick={() => {
-                                                    openMenuId = null;
-                                                    modalError = null;
-                                                    deleteConfirmText = '';
-                                                    deleteTarget = u;
-                                                }}
-                                                class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-destructive hover:bg-destructive/10"
-                                            >
-                                                <Trash2 class="size-3.5" />
-                                                <span>Hapus Akun</span>
-                                            </button>
-                                        {/if}
-                                    </div>
-                                {/if}
+                            <td class="px-3 py-2.5 text-right whitespace-nowrap" onclick={(e: MouseEvent) => e.stopPropagation()}>
+                                <RowActionMenu items={buildUserActions(u)} />
                             </td>
                         </tr>
                     {/each}

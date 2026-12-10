@@ -1,5 +1,8 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { timezoneLabel } from '@/lib/timezone';
     import LocationModal from './LocationModal.svelte';
@@ -24,6 +27,46 @@
     } = $props();
 
     let locModal = $state<ReturnType<typeof LocationModal>>();
+
+    function buildOfficeActions(loc: LocationItem): RowActionItem[] {
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => locModal?.open('OFFICE', loc),
+            },
+        ];
+        if (loc.status === 'ACTIVE') {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/locations/${loc.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Kantor ${loc.name} dinonaktifkan.`,
+                    ),
+            });
+        } else if (loc.status === 'INACTIVE') {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/locations/${loc.id}`,
+                        'PATCH',
+                        { status: 'ACTIVE' },
+                        `Kantor ${loc.name} diaktifkan kembali.`,
+                    ),
+            });
+        }
+        return items;
+    }
 </script>
 
 <section class="rounded-2xl border border-border bg-card">
@@ -48,7 +91,7 @@
                     <th class="px-2.5">Pola Shift Default</th>
                     <th class="px-2.5">Hari Kerja</th>
                     <th class="px-2.5">Status</th>
-                    <th class="px-2.5">Aksi</th>
+                    <th class="px-2.5 text-right">Aksi</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
@@ -70,50 +113,8 @@
                         <td class="px-2.5 py-2">
                             <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
                         </td>
-                        <td class="px-2.5 py-2">
-                            <div class="flex gap-1.5">
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-7 cursor-pointer px-2 text-[11px]"
-                                    onclick={() => locModal?.open('OFFICE', loc)}
-                                >
-                                    Edit
-                                </Button>
-                                {#if loc.status === 'ACTIVE'}
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busy}
-                                        class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                        onclick={() =>
-                                            sendJson(
-                                                `/admin/locations/${loc.id}/deactivate`,
-                                                'POST',
-                                                {},
-                                                `Kantor ${loc.name} dinonaktifkan.`,
-                                            )}
-                                    >
-                                        Nonaktifkan
-                                    </Button>
-                                {:else if loc.status === 'INACTIVE'}
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busy}
-                                        class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                                        onclick={() =>
-                                            sendJson(
-                                                `/admin/locations/${loc.id}`,
-                                                'PATCH',
-                                                { status: 'ACTIVE' },
-                                                `Kantor ${loc.name} diaktifkan kembali.`,
-                                            )}
-                                    >
-                                        Aktifkan
-                                    </Button>
-                                {/if}
-                            </div>
+                        <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                            <RowActionMenu items={buildOfficeActions(loc)} />
                         </td>
                     </tr>
                 {/each}
