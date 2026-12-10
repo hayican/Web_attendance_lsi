@@ -14,16 +14,12 @@
     import { onDestroy } from 'svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import Calendar from '@lucide/svelte/icons/calendar';
-    import CalendarCheck from '@lucide/svelte/icons/calendar-check';
-    import Database from '@lucide/svelte/icons/database';
     import Download from '@lucide/svelte/icons/download';
     import FileCheck from '@lucide/svelte/icons/file-check';
-    import History from '@lucide/svelte/icons/history';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
-    import Store from '@lucide/svelte/icons/store';
     import AttendanceDetailModal, {
         fetchRecapDetail,
         flagBadgeClass,
@@ -127,8 +123,6 @@
         selectedDate: string;
         todayDate: string;
         showSingleHrBanner: boolean;
-        pendingLeaveCount: number;
-        pendingNooCount: number;
         activeHolidays: ActiveHoliday[];
         dailyRecap: RecapRow[];
         salesVisits: SalesVisitRow[];
@@ -144,8 +138,6 @@
         selectedDate,
         todayDate,
         showSingleHrBanner,
-        pendingLeaveCount,
-        pendingNooCount,
         activeHolidays,
         dailyRecap,
         salesVisits,
@@ -972,62 +964,6 @@
                 {exportStatus}
             </p>
         {/if}
-    </div>
-
-    <!-- Quick Links & Operational Queue Strip -->
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Link
-            href="/admin/leaves"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <CalendarCheck class="size-4 text-primary" strokeWidth={1.5} />
-                Persetujuan cuti/izin
-            </span>
-            <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {pendingLeaveCount > 0
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                    : 'bg-muted text-muted-foreground'}"
-            >
-                {pendingLeaveCount}
-            </span>
-        </Link>
-        <Link
-            href="/admin/master-data"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <Store class="size-4 text-primary" strokeWidth={1.5} />
-                Data master &amp; toko
-            </span>
-            <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {pendingNooCount > 0
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                    : 'bg-muted text-muted-foreground'}"
-            >
-                {pendingNooCount} baru
-            </span>
-        </Link>
-        <Link
-            href="/admin/export-mapping"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <FileCheck class="size-4 text-primary" strokeWidth={1.5} />
-                Mapping Kode Ekspor
-            </span>
-            <Database class="size-4 text-muted-foreground" strokeWidth={1.5} />
-        </Link>
-        <Link
-            href="/admin/audit-logs"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <History class="size-4 text-primary" strokeWidth={1.5} />
-                Riwayat audit
-            </span>
-            <span class="text-xs text-muted-foreground">Terverifikasi</span>
-        </Link>
     </div>
 
     {#if feedback}

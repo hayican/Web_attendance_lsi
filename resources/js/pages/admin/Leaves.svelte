@@ -85,6 +85,10 @@
         };
     };
 
+    type UnifiedRow =
+        | { kind: 'leave'; sortDate: string; item: LeaveItem }
+        | { kind: 'attendance'; sortDate: string; item: AdminAttendanceRequestItem };
+
     let {
         requests,
         attendanceRequests = [],
@@ -101,17 +105,15 @@
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
-    let activeTab = $state<'cuti' | 'absensi'>(
+    const initialKind: '' | 'leave' | 'attendance' =
         new URL(page.url, 'http://localhost').searchParams.get('tab') ===
-            'absensi'
-            ? 'absensi'
-            : 'cuti',
-    );
+        'absensi'
+            ? 'attendance'
+            : '';
+
     let search = $state('');
+    let filterKind = $state<'' | 'leave' | 'attendance'>(initialKind);
     let filterStatus = $state('');
-    let filterType = $state('');
-    let attSearch = $state('');
-    let attFilterStatus = $state('');
     let busy = $state(false);
     let feedback = $state<string | null>(null);
 
@@ -142,64 +144,60 @@
         return item.attachment_url ? [item.attachment_url] : [];
     }
 
-    const filteredRequests = $derived(
-        requests.filter((r) => {
-            if (filterStatus && r.status !== filterStatus) return false;
-            if (filterType && r.type !== filterType) return false;
+    const unifiedRows = $derived.by<UnifiedRow[]>(() => {
+        const rows: UnifiedRow[] = [
+            ...requests.map((item) => ({
+                kind: 'leave' as const,
+                sortDate: item.start_date.slice(0, 10),
+                item,
+            })),
+            ...attendanceRequests.map((item) => ({
+                kind: 'attendance' as const,
+                sortDate: item.work_date.slice(0, 10),
+                item,
+            })),
+        ];
+
+        return rows.sort((a, b) => {
+            const aPending = a.item.status === 'PENDING' ? 0 : 1;
+            const bPending = b.item.status === 'PENDING' ? 0 : 1;
+            if (aPending !== bPending) return aPending - bPending;
+            const dateCmp = b.sortDate.localeCompare(a.sortDate);
+            if (dateCmp !== 0) return dateCmp;
+            return b.item.id - a.item.id;
+        });
+    });
+
+    const filteredRows = $derived(
+        unifiedRows.filter((row) => {
+            if (filterKind && row.kind !== filterKind) return false;
+            if (filterStatus && row.item.status !== filterStatus) return false;
             if (search.trim()) {
                 const q = search.trim().toLowerCase();
                 const hit =
-                    r.user.nik.toLowerCase().includes(q) ||
-                    r.user.name.toLowerCase().includes(q);
+                    row.item.user.nik.toLowerCase().includes(q) ||
+                    row.item.user.name.toLowerCase().includes(q);
                 if (!hit) return false;
             }
             return true;
         }),
     );
 
-    const activeLeaveFilterCount = $derived(
+    const activeFilterCount = $derived(
         [
             search.trim() !== '',
+            filterKind !== '',
             filterStatus !== '',
-            filterType !== '',
-        ].filter(Boolean).length,
-    );
-
-    const activeAttFilterCount = $derived(
-        [
-            attSearch.trim() !== '',
-            attFilterStatus !== '',
         ].filter(Boolean).length,
     );
 
     const summary = $derived({
-        pending: requests.filter((r) => r.status === 'PENDING').length,
-        approved: requests.filter((r) => r.status === 'APPROVED').length,
-        partial: requests.filter((r) => r.status === 'PARTIALLY_CANCELLED')
-            .length,
-    });
-
-    const filteredAttendanceRequests = $derived(
-        attendanceRequests.filter((r) => {
-            if (attFilterStatus && r.status !== attFilterStatus) return false;
-            if (attSearch.trim()) {
-                const q = attSearch.trim().toLowerCase();
-                const hit =
-                    r.user.nik.toLowerCase().includes(q) ||
-                    r.user.name.toLowerCase().includes(q);
-                if (!hit) return false;
-            }
-            return true;
-        }),
-    );
-
-    const attSummary = $derived({
-        pending: attendanceRequests.filter((r) => r.status === 'PENDING')
-            .length,
-        approved: attendanceRequests.filter((r) => r.status === 'APPROVED')
-            .length,
-        rejected: attendanceRequests.filter((r) => r.status === 'REJECTED')
-            .length,
+        pending: unifiedRows.filter((r) => r.item.status === 'PENDING').length,
+        approved: unifiedRows.filter((r) => r.item.status === 'APPROVED').length,
+        rejected: unifiedRows.filter((r) => r.item.status === 'REJECTED').length,
+        partial: unifiedRows.filter(
+            (r) => r.item.status === 'PARTIALLY_CANCELLED',
+        ).length,
     });
 
     function attendanceTypeLabel(type: AttendanceRequestType): string {
@@ -556,604 +554,363 @@
                 Persetujuan Cuti, Izin &amp; Absensi
             </h1>
             <p class="text-xs text-white/80">
-                Verifikasi pengajuan cuti/izin, pembatalan parsial HR, dan pengajuan absensi
+                Verifikasi pengajuan cuti/izin, pembatalan parsial HR, dan pengajuan absensi dalam satu daftar
+            </p>
+        </div>
+    </div>
+
+    {#if feedback}
+        <div
+            class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+        >
+            {feedback}
+        </div>
+    {/if}
+
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div
+            class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+        >
+            <p class="text-xs text-muted-foreground">Menunggu Persetujuan</p>
+            <p
+                class="mt-1 font-mono text-xl font-semibold text-amber-800 tabular-nums dark:text-amber-300"
+            >
+                {summary.pending}
+            </p>
+        </div>
+        <div
+            class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+        >
+            <p class="text-xs text-muted-foreground">Disetujui</p>
+            <p
+                class="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
+            >
+                {summary.approved}
+            </p>
+        </div>
+        <div
+            class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+        >
+            <p class="text-xs text-muted-foreground">Ditolak</p>
+            <p
+                class="mt-1 font-mono text-xl font-semibold text-red-700 tabular-nums dark:text-red-400"
+            >
+                {summary.rejected}
+            </p>
+        </div>
+        <div
+            class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
+        >
+            <p class="text-xs text-muted-foreground">Sebagian Dibatalkan</p>
+            <p
+                class="mt-1 font-mono text-xl font-semibold text-blue-700 tabular-nums dark:text-blue-400"
+            >
+                {summary.partial}
             </p>
         </div>
     </div>
 
     <div
-        class="inline-flex rounded-lg border border-border bg-muted p-1"
-        role="tablist"
-        aria-label="Jenis persetujuan"
+        class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3"
     >
-        <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'cuti'}
-            class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors {activeTab ===
-            'cuti'
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => {
-                activeTab = 'cuti';
-                feedback = null;
-            }}
+        <div class="relative min-w-48 flex-1">
+            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+                bind:value={search}
+                placeholder="Cari NIK atau nama…"
+                class="h-8 rounded-lg border-input bg-background pl-8 text-xs text-foreground"
+            />
+        </div>
+
+        <select
+            bind:value={filterKind}
+            aria-label="Filter jenis pengajuan"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
         >
-            Cuti / Izin / Sakit
-            {#if summary.pending > 0}
-                <span
-                    class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                >
-                    {summary.pending}
-                </span>
-            {/if}
-        </button>
-        <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'absensi'}
-            class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors {activeTab ===
-            'absensi'
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => {
-                activeTab = 'absensi';
-                feedback = null;
-            }}
+            <option value="">Semua Jenis</option>
+            <option value="leave">Cuti / Izin / Sakit</option>
+            <option value="attendance">Pengajuan Absensi</option>
+        </select>
+
+        <select
+            bind:value={filterStatus}
+            aria-label="Filter status pengajuan"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
         >
-            Pengajuan Absensi
-            {#if attSummary.pending > 0}
-                <span
-                    class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                >
-                    {attSummary.pending}
-                </span>
-            {/if}
-        </button>
+            <option value="">Semua Status</option>
+            <option value="PENDING">Menunggu</option>
+            <option value="APPROVED">Disetujui</option>
+            <option value="REJECTED">Ditolak</option>
+            <option value="PARTIALLY_CANCELLED">Sebagian dibatalkan</option>
+            <option value="CANCELLED">Dibatalkan</option>
+        </select>
+
+        <div class="ml-auto flex items-center">
+            <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={activeFilterCount === 0}
+                class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                onclick={() => {
+                    search = '';
+                    filterKind = '';
+                    filterStatus = '';
+                }}
+            >
+                <RotateCcw class="mr-1 size-3" />
+                Reset Filter
+            </Button>
+        </div>
     </div>
 
-            {#if feedback}
-                <div
-                    class="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                >
-                    {feedback}
-                </div>
-            {/if}
-
-            {#if activeTab === 'cuti'}
-
-            <div class="grid grid-cols-3 gap-3">
-                <div
-                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
-                >
-                    <p class="text-xs text-muted-foreground">Menunggu Persetujuan</p>
-                    <p
-                        class="mt-1 font-mono text-xl font-semibold text-amber-800 tabular-nums dark:text-amber-300"
-                    >
-                        {summary.pending}
-                    </p>
-                </div>
-                <div
-                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
-                >
-                    <p class="text-xs text-muted-foreground">Disetujui</p>
-                    <p
-                        class="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
-                    >
-                        {summary.approved}
-                    </p>
-                </div>
-                <div
-                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
-                >
-                    <p class="text-xs text-muted-foreground">Sebagian Dibatalkan</p>
-                    <p
-                        class="mt-1 font-mono text-xl font-semibold text-blue-700 tabular-nums dark:text-blue-400"
-                    >
-                        {summary.partial}
-                    </p>
-                </div>
-            </div>
-
-            <div
-                class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3"
-            >
-                <div class="relative min-w-48 flex-1">
-                    <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                        bind:value={search}
-                        placeholder="Cari NIK atau nama…"
-                        class="h-8 rounded-lg border-input bg-background pl-8 text-xs text-foreground"
-                    />
-                </div>
-
-                <select
-                    bind:value={filterStatus}
-                    aria-label="Filter status pengajuan"
-                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua Status</option>
-                    <option value="PENDING">Menunggu</option>
-                    <option value="APPROVED">Disetujui</option>
-                    <option value="PARTIALLY_CANCELLED">
-                        Sebagian dibatalkan
-                    </option>
-                </select>
-                <select
-                    bind:value={filterType}
-                    aria-label="Filter jenis pengajuan"
-                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua Jenis</option>
-                    <option value="CUTI">Cuti</option>
-                    <option value="IZIN">Izin</option>
-                    <option value="SAKIT">Sakit</option>
-                </select>
-
-                <div class="ml-auto flex items-center">
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={activeLeaveFilterCount === 0}
-                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
-                        onclick={() => {
-                            search = '';
-                            filterStatus = '';
-                            filterType = '';
-                        }}
-                    >
-                        <RotateCcw class="mr-1 size-3" />
-                        Reset Filter
-                    </Button>
-                </div>
-            </div>
-
-            <section
-                class="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
-            >
-                <div class="border-b border-border px-3 py-2.5">
-                    <h2 class="text-sm font-semibold text-foreground">
-                        Daftar Pengajuan ({filteredRequests.length})
-                    </h2>
-                </div>
-
-                {#if filteredRequests.length === 0}
-                    <p class="p-4 text-xs text-muted-foreground">
-                        Tidak ada pengajuan yang sesuai filter.
-                    </p>
-                {:else}
-                    <table class="w-full text-left">
-                        <thead>
-                            <tr
-                                class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
-                            >
-                                <th class="px-2.5">Karyawan</th>
-                                <th class="px-2.5">Jenis</th>
-                                <th class="px-2.5">Tanggal &amp; Durasi</th>
-                                <th class="px-2.5">Alasan &amp; Bukti</th>
-                                <th class="px-2.5">Status</th>
-                                <th class="px-2.5 text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody
-                            class="divide-y divide-border text-[13px] text-foreground"
-                        >
-                            {#each filteredRequests as req (req.id)}
-                                {@const isSelf = req.user_id === currentUserId}
-                                {@const leaveStatusHint = getStatusHint(req.status)}
-                                <tr class="align-top hover:bg-muted/40">
-                                    <td class="px-2.5 py-2 whitespace-nowrap">
-                                        <span
-                                            class="font-mono text-xs tabular-nums text-muted-foreground"
-                                        >
-                                            {req.user.nik}
-                                        </span>
-                                        <span
-                                            class="ml-1 font-medium text-foreground"
-                                        >
-                                            {req.user.name}
-                                        </span>
-                                        {#if req.user.office_location}
-                                            <p class="text-[11px] text-muted-foreground">
-                                                {req.user.office_location.name}
-                                            </p>
-                                        {/if}
-                                    </td>
-                                    <td class="px-2.5 py-2">
-                                        <span class={typeBadgeClass(req.type)}>
-                                            {typeLabel(req.type)}
-                                        </span>
-                                        {#if req.hr_conflict_warning}
-                                            <div class="mt-1 flex max-w-60 items-start gap-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                                <span>
-                                                    HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
-                                                </span>
-                                                <InfoTooltip
-                                                    text="Peringatan operasional: sistem mendeteksi HR Admin yang bertugas pada tanggal ini kurang dari 2 orang. Pengajuan tetap dapat disetujui, namun pastikan ada HR lain untuk memantau persetujuan."
-                                                    label="Info peringatan jumlah HR Admin"
-                                                />
-                                            </div>
-                                        {/if}
-                                    </td>
-                                    <td
-                                        class="px-2.5 py-2 font-mono text-xs whitespace-nowrap tabular-nums"
-                                    >
-                                        <div>
-                                            {formatDate(req.start_date)} s/d
-                                            {formatDate(req.end_date)}
-                                        </div>
-                                        <div class="text-[11px] text-muted-foreground">
-                                            {req.total_days} hari kerja
-                                        </div>
-                                        {#if req.backdate_label}
-                                            <div class="mt-1 flex flex-wrap items-center gap-1">
-                                                <span
-                                                    class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
-                                                >
-                                                    {req.backdate_label}
-                                                </span>
-                                                {#if req.backdate_day_status}
-                                                    <span
-                                                        class="{badgeBase} border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300"
-                                                    >
-                                                        Hari itu: {req.backdate_day_status}
-                                                    </span>
-                                                {/if}
-                                            </div>
-                                        {/if}
-                                        {#if req.rejected_attendance_warning}
-                                            <p
-                                                class="mt-1 max-w-56 rounded bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
-                                            >
-                                                Ada absen/kunjungan REJECTED pada tanggal ini
-                                            </p>
-                                        {/if}
-                                        {#if req.monthly_limit_warning}
-                                            <p
-                                                class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
-                                            >
-                                                CUTI &gt; 2 hari/bulan
-                                            </p>
-                                        {/if}
-                                    </td>
-                                    <td class="max-w-xs px-2.5 py-2 text-xs">
-                                        <p class="text-foreground">{req.reason}</p>
-                                        {#if attachmentLinksOf(req).length > 0}
-                                            <div class="mt-1 flex flex-wrap gap-2">
-                                                {#each attachmentLinksOf(req) as url, idx (url)}
-                                                    <a
-                                                        href={url}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                                                    >
-                                                        <FileText class="size-3" />
-                                                        {attachmentLinksOf(req).length > 1
-                                                            ? `Lampiran ${idx + 1}`
-                                                            : 'Lihat Lampiran'}
-                                                    </a>
-                                                {/each}
-                                            </div>
-                                        {/if}
-                                    </td>
-                                    <td class="px-2.5 py-2">
-                                        <span
-                                            class={statusBadgeClass(req.status)}
-                                        >
-                                            <span>{statusLabel(req.status)}</span>
-                                            {#if leaveStatusHint}
-                                                <InfoTooltip
-                                                    text={leaveStatusHint}
-                                                    label="Info {statusLabel(req.status)}"
-                                                />
-                                            {/if}
-                                        </span>
-                                        {#if req.reviewer}
-                                            <p
-                                                class="mt-1 text-[11px] text-muted-foreground"
-                                            >
-                                                Oleh: {req.reviewer.name}
-                                            </p>
-                                        {/if}
-                                    </td>
-                                    <td
-                                        class="px-2.5 py-2 text-right whitespace-nowrap"
-                                    >
-                                        {#if isSelf}
-                                            <span
-                                                class="text-[11px] text-muted-foreground"
-                                            >
-                                                Akun sendiri
-                                            </span>
-                                        {:else if req.status === 'PENDING'}
-                                            <div class="inline-flex items-center justify-end gap-1.5">
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    disabled={busy}
-                                                    class="h-7 cursor-pointer bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800"
-                                                    onclick={() => void approve(req.id)}
-                                                >
-                                                    <Check class="mr-1 size-3.5" />
-                                                    Setujui
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    disabled={busy}
-                                                    class="h-7 cursor-pointer border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/50"
-                                                    onclick={() => {
-                                                        rejectTarget = req;
-                                                        rejectError = null;
-                                                        rejectReason = '';
-                                                        feedback = null;
-                                                    }}
-                                                >
-                                                    <X class="mr-1 size-3.5" />
-                                                    Tolak
-                                                </Button>
-                                            </div>
-                                        {:else}
-                                            {@const actions = buildLeaveActions(req)}
-                                            {#if actions.length > 0}
-                                                <RowActionMenu items={actions} />
-                                            {:else}
-                                                <span class="text-xs text-muted-foreground">—</span>
-                                            {/if}
-                                        {/if}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-                {/if}
-            </section>
-            {:else}
-            <div class="grid grid-cols-3 gap-3">
-                <div
-                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
-                >
-                    <p class="text-xs text-muted-foreground">Menunggu Persetujuan</p>
-                    <p
-                        class="mt-1 font-mono text-xl font-semibold text-amber-800 tabular-nums dark:text-amber-300"
-                    >
-                        {attSummary.pending}
-                    </p>
-                </div>
-                <div
-                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
-                >
-                    <p class="text-xs text-muted-foreground">Disetujui</p>
-                    <p
-                        class="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-400"
-                    >
-                        {attSummary.approved}
-                    </p>
-                </div>
-                <div
-                    class="rounded-lg border border-border border-t-2 border-t-primary bg-card p-3 shadow-xs"
-                >
-                    <p class="text-xs text-muted-foreground">Ditolak</p>
-                    <p
-                        class="mt-1 font-mono text-xl font-semibold text-red-700 tabular-nums dark:text-red-400"
-                    >
-                        {attSummary.rejected}
-                    </p>
-                </div>
-            </div>
-
-            <div
-                class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3"
-            >
-                <div class="relative min-w-48 flex-1">
-                    <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                        bind:value={attSearch}
-                        placeholder="Cari NIK atau nama…"
-                        class="h-8 rounded-lg border-input bg-background pl-8 text-xs text-foreground"
-                    />
-                </div>
-
-                <select
-                    bind:value={attFilterStatus}
-                    aria-label="Filter status pengajuan absensi"
-                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
-                >
-                    <option value="">Semua Status</option>
-                    <option value="PENDING">Menunggu</option>
-                    <option value="APPROVED">Disetujui</option>
-                    <option value="REJECTED">Ditolak</option>
-                    <option value="CANCELLED">Dibatalkan</option>
-                </select>
-
-                <div class="ml-auto flex items-center">
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={activeAttFilterCount === 0}
-                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
-                        onclick={() => {
-                            attSearch = '';
-                            attFilterStatus = '';
-                        }}
-                    >
-                        <RotateCcw class="mr-1 size-3" />
-                        Reset Filter
-                    </Button>
-                </div>
-            </div>
-
-            <section
-                class="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
-            >
-                <div class="border-b border-border px-3 py-2.5">
-                    <h2 class="text-sm font-semibold text-foreground">
-                        Daftar Pengajuan Absensi ({filteredAttendanceRequests.length})
-                    </h2>
-                </div>
-
-                {#if filteredAttendanceRequests.length === 0}
-                    <p class="p-4 text-xs text-muted-foreground">
-                        Tidak ada pengajuan absensi yang sesuai filter.
-                    </p>
-                {:else}
-                    <table class="w-full text-left">
-                        <thead>
-                            <tr
-                                class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
-                            >
-                                <th class="px-2.5">Karyawan</th>
-                                <th class="px-2.5">Tanggal &amp; Tipe</th>
-                                <th class="px-2.5">Jam</th>
-                                <th class="px-2.5">Alasan &amp; Bukti</th>
-                                <th class="px-2.5">Status</th>
-                                <th class="px-2.5 text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody
-                            class="divide-y divide-border text-[13px] text-foreground"
-                        >
-                            {#each filteredAttendanceRequests as req (req.id)}
-                                {@const isSelf = req.user_id === currentUserId}
-                                {@const attReqStatusHint = getStatusHint(req.status)}
-                                <tr class="align-top hover:bg-muted/40">
-                                    <td class="px-2.5 py-2 whitespace-nowrap">
-                                        <span
-                                            class="font-mono text-xs tabular-nums text-muted-foreground"
-                                        >
-                                            {req.user.nik}
-                                        </span>
-                                        <span
-                                            class="ml-1 font-medium text-foreground"
-                                        >
-                                            {req.user.name}
-                                        </span>
-                                        {#if req.user.office_location}
-                                            <p class="text-[11px] text-muted-foreground">
-                                                {req.user.office_location.name}
-                                            </p>
-                                        {/if}
-                                    </td>
-                                    <td class="px-2.5 py-2 whitespace-nowrap">
-                                        <div class="font-mono text-xs tabular-nums">
-                                            {formatDate(req.work_date)}
-                                        </div>
-                                        <span
-                                            class="mt-1 {badgeBase} border-border bg-muted text-muted-foreground"
-                                        >
-                                            {attendanceTypeLabel(req.request_type)}
-                                        </span>
-                                    </td>
-                                    <td
-                                        class="px-2.5 py-2 font-mono text-xs whitespace-nowrap tabular-nums"
-                                    >
-                                        {#if req.clock_in_time}
-                                            <div>Masuk: {req.clock_in_time}</div>
-                                        {/if}
-                                        {#if req.clock_out_time}
-                                            <div>Pulang: {req.clock_out_time}</div>
-                                        {/if}
-                                    </td>
-                                    <td class="max-w-xs px-2.5 py-2 text-xs">
-                                        <p class="text-foreground">{req.reason}</p>
-                                        {#if req.reject_reason}
-                                            <p
-                                                class="mt-1 rounded bg-red-50 px-1.5 py-1 text-[11px] text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                                            >
-                                                Ditolak: {req.reject_reason}
-                                            </p>
-                                        {/if}
-                                        {#if attachmentLinksOf(req).length > 0}
-                                            <div class="mt-1 flex flex-wrap gap-2">
-                                                {#each attachmentLinksOf(req) as url, idx (url)}
-                                                    <a
-                                                        href={url}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                                                    >
-                                                        <FileText class="size-3" />
-                                                        {attachmentLinksOf(req).length > 1
-                                                            ? `Lampiran ${idx + 1}`
-                                                            : 'Lihat Lampiran'}
-                                                    </a>
-                                                {/each}
-                                            </div>
-                                        {/if}
-                                    </td>
-                                    <td class="px-2.5 py-2">
-                                        <span
-                                            class={statusBadgeClass(req.status)}
-                                        >
-                                            <span>{statusLabel(req.status)}</span>
-                                            {#if attReqStatusHint}
-                                                <InfoTooltip
-                                                    text={attReqStatusHint}
-                                                    label="Info {statusLabel(req.status)}"
-                                                />
-                                            {/if}
-                                        </span>
-                                        {#if req.reviewer}
-                                            <p
-                                                class="mt-1 text-[11px] text-muted-foreground"
-                                            >
-                                                Oleh: {req.reviewer.name}
-                                            </p>
-                                        {/if}
-                                    </td>
-                                    <td
-                                        class="px-2.5 py-2 text-right whitespace-nowrap"
-                                    >
-                                        {#if isSelf}
-                                            <span
-                                                class="text-[11px] text-muted-foreground"
-                                            >
-                                                Akun sendiri
-                                            </span>
-                                        {:else if req.status === 'PENDING'}
-                                            <div class="inline-flex items-center justify-end gap-1.5">
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    disabled={busy}
-                                                    class="h-7 cursor-pointer bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800"
-                                                    onclick={() => void approveAttendanceRequest(req.id)}
-                                                >
-                                                    <Check class="mr-1 size-3.5" />
-                                                    Setujui
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    disabled={busy}
-                                                    class="h-7 cursor-pointer border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/50"
-                                                    onclick={() => {
-                                                        attRejectTarget = req;
-                                                        attRejectError = null;
-                                                        attRejectReason = '';
-                                                        feedback = null;
-                                                    }}
-                                                >
-                                                    <X class="mr-1 size-3.5" />
-                                                    Tolak
-                                                </Button>
-                                            </div>
-                                        {:else}
-                                            <span class="text-xs text-muted-foreground">—</span>
-                                        {/if}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-                {/if}
-            </section>
-            {/if}
+    <section
+        class="overflow-x-auto rounded-lg border border-border bg-card shadow-xs"
+    >
+        <div class="border-b border-border px-3 py-2.5">
+            <h2 class="text-sm font-semibold text-foreground">
+                Daftar Pengajuan ({filteredRows.length})
+            </h2>
         </div>
+
+        {#if filteredRows.length === 0}
+            <p class="p-4 text-xs text-muted-foreground">
+                Tidak ada pengajuan yang sesuai filter.
+            </p>
+        {:else}
+            <table class="w-full text-left">
+                <thead>
+                    <tr
+                        class="h-8 bg-muted text-[11px] tracking-wide text-muted-foreground uppercase"
+                    >
+                        <th class="px-2.5">Karyawan</th>
+                        <th class="px-2.5">Jenis</th>
+                        <th class="px-2.5">Tanggal &amp; Waktu</th>
+                        <th class="px-2.5">Alasan &amp; Bukti</th>
+                        <th class="px-2.5">Status</th>
+                        <th class="px-2.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody
+                    class="divide-y divide-border text-[13px] text-foreground"
+                >
+                    {#each filteredRows as row (`${row.kind}-${row.item.id}`)}
+                        {@const isSelf = row.item.user_id === currentUserId}
+                        {@const statusHint = getStatusHint(row.item.status)}
+                        <tr class="align-top hover:bg-muted/40">
+                            <td class="px-2.5 py-2 whitespace-nowrap">
+                                <span
+                                    class="font-mono text-xs tabular-nums text-muted-foreground"
+                                >
+                                    {row.item.user.nik}
+                                </span>
+                                <span
+                                    class="ml-1 font-medium text-foreground"
+                                >
+                                    {row.item.user.name}
+                                </span>
+                                {#if row.item.user.office_location}
+                                    <p class="text-[11px] text-muted-foreground">
+                                        {row.item.user.office_location.name}
+                                    </p>
+                                {/if}
+                            </td>
+                            <td class="px-2.5 py-2">
+                                {#if row.kind === 'leave'}
+                                    <span class={typeBadgeClass(row.item.type)}>
+                                        {typeLabel(row.item.type)}
+                                    </span>
+                                    {#if row.item.hr_conflict_warning}
+                                        <div class="mt-1 flex max-w-60 items-start gap-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                                            <span>
+                                                HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
+                                            </span>
+                                            <InfoTooltip
+                                                text="Peringatan operasional: sistem mendeteksi HR Admin yang bertugas pada tanggal ini kurang dari 2 orang. Pengajuan tetap dapat disetujui, namun pastikan ada HR lain untuk memantau persetujuan."
+                                                label="Info peringatan jumlah HR Admin"
+                                            />
+                                        </div>
+                                    {/if}
+                                {:else}
+                                    <span
+                                        class="{badgeBase} border-border bg-muted text-muted-foreground"
+                                    >
+                                        Absensi · {attendanceTypeLabel(row.item.request_type)}
+                                    </span>
+                                {/if}
+                            </td>
+                            <td
+                                class="px-2.5 py-2 font-mono text-xs whitespace-nowrap tabular-nums"
+                            >
+                                {#if row.kind === 'leave'}
+                                    <div>
+                                        {formatDate(row.item.start_date)} s/d
+                                        {formatDate(row.item.end_date)}
+                                    </div>
+                                    <div class="text-[11px] text-muted-foreground">
+                                        {row.item.total_days} hari kerja
+                                    </div>
+                                    {#if row.item.backdate_label}
+                                        <div class="mt-1 flex flex-wrap items-center gap-1">
+                                            <span
+                                                class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                                            >
+                                                {row.item.backdate_label}
+                                            </span>
+                                            {#if row.item.backdate_day_status}
+                                                <span
+                                                    class="{badgeBase} border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300"
+                                                >
+                                                    Hari itu: {row.item.backdate_day_status}
+                                                </span>
+                                            {/if}
+                                        </div>
+                                    {/if}
+                                    {#if row.item.rejected_attendance_warning}
+                                        <p
+                                            class="mt-1 max-w-56 rounded bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                                        >
+                                            Ada absen/kunjungan REJECTED pada tanggal ini
+                                        </p>
+                                    {/if}
+                                    {#if row.item.monthly_limit_warning}
+                                        <p
+                                            class="mt-1 max-w-56 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                                        >
+                                            CUTI &gt; 2 hari/bulan
+                                        </p>
+                                    {/if}
+                                {:else}
+                                    <div>
+                                        {formatDate(row.item.work_date)}
+                                    </div>
+                                    {#if row.item.clock_in_time}
+                                        <div class="text-[11px] text-muted-foreground">
+                                            Masuk: {row.item.clock_in_time}
+                                        </div>
+                                    {/if}
+                                    {#if row.item.clock_out_time}
+                                        <div class="text-[11px] text-muted-foreground">
+                                            Pulang: {row.item.clock_out_time}
+                                        </div>
+                                    {/if}
+                                {/if}
+                            </td>
+                            <td class="max-w-xs px-2.5 py-2 text-xs">
+                                <p class="text-foreground">{row.item.reason}</p>
+                                {#if row.item.reject_reason}
+                                    <p
+                                        class="mt-1 rounded bg-red-50 px-1.5 py-1 text-[11px] text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                                    >
+                                        Ditolak: {row.item.reject_reason}
+                                    </p>
+                                {/if}
+                                {#if attachmentLinksOf(row.item).length > 0}
+                                    <div class="mt-1 flex flex-wrap gap-2">
+                                        {#each attachmentLinksOf(row.item) as url, idx (url)}
+                                            <a
+                                                href={url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                                            >
+                                                <FileText class="size-3" />
+                                                {attachmentLinksOf(row.item).length > 1
+                                                    ? `Lampiran ${idx + 1}`
+                                                    : 'Lihat Lampiran'}
+                                            </a>
+                                        {/each}
+                                    </div>
+                                {/if}
+                            </td>
+                            <td class="px-2.5 py-2">
+                                <span
+                                    class={statusBadgeClass(row.item.status)}
+                                >
+                                    <span>{statusLabel(row.item.status)}</span>
+                                    {#if statusHint}
+                                        <InfoTooltip
+                                            text={statusHint}
+                                            label="Info {statusLabel(row.item.status)}"
+                                        />
+                                    {/if}
+                                </span>
+                                {#if row.item.reviewer}
+                                    <p
+                                        class="mt-1 text-[11px] text-muted-foreground"
+                                    >
+                                        Oleh: {row.item.reviewer.name}
+                                    </p>
+                                {/if}
+                            </td>
+                            <td
+                                class="px-2.5 py-2 text-right whitespace-nowrap"
+                            >
+                                {#if isSelf}
+                                    <span
+                                        class="text-[11px] text-muted-foreground"
+                                    >
+                                        Akun sendiri
+                                    </span>
+                                {:else if row.item.status === 'PENDING'}
+                                    <div class="inline-flex items-center justify-end gap-1.5">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={busy}
+                                            class="h-7 cursor-pointer bg-emerald-700 px-2.5 text-xs text-white hover:bg-emerald-800"
+                                            onclick={() => {
+                                                if (row.kind === 'leave') {
+                                                    void approve(row.item.id);
+                                                } else {
+                                                    void approveAttendanceRequest(row.item.id);
+                                                }
+                                            }}
+                                        >
+                                            <Check class="mr-1 size-3.5" />
+                                            Setujui
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={busy}
+                                            class="h-7 cursor-pointer border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/50"
+                                            onclick={() => {
+                                                feedback = null;
+                                                if (row.kind === 'leave') {
+                                                    rejectTarget = row.item;
+                                                    rejectError = null;
+                                                    rejectReason = '';
+                                                } else {
+                                                    attRejectTarget = row.item;
+                                                    attRejectError = null;
+                                                    attRejectReason = '';
+                                                }
+                                            }}
+                                        >
+                                            <X class="mr-1 size-3.5" />
+                                            Tolak
+                                        </Button>
+                                    </div>
+                                {:else if row.kind === 'leave'}
+                                    {@const actions = buildLeaveActions(row.item)}
+                                    {#if actions.length > 0}
+                                        <RowActionMenu items={actions} />
+                                    {:else}
+                                        <span class="text-xs text-muted-foreground">—</span>
+                                    {/if}
+                                {:else}
+                                    <span class="text-xs text-muted-foreground">—</span>
+                                {/if}
+                            </td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        {/if}
+    </section>
+</div>
 
 <!-- Dialog Override Batas Cuti 2 Hari/Bulan -->
 {#if overrideTarget}
