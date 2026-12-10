@@ -6,6 +6,7 @@ use App\Enums\HolidayType;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
+use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use App\Enums\ScheduleSource;
 use App\Enums\UserRole;
@@ -13,6 +14,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\AuditLog;
 use App\Models\ExportMapping;
 use App\Models\Holiday;
@@ -29,8 +31,10 @@ use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
 use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 test('HR cannot self-approve, reject queues email, and correct status blocks when newer attempt exists', function () {
@@ -2537,4 +2541,91 @@ test('dashboard visit recap includes visits owned by HR admins', function () {
     $visits = $res->original->getData()['page']['props']['salesVisits'];
 
     expect(collect($visits)->firstWhere('id', $visit->id))->not->toBeNull();
+});
+
+test('HR receives global sidebar counts while employees receive null', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['office_location_id' => $office->id]);
+
+    DB::table('attendance_logs')->insert([
+        [
+            'user_id' => $employee->id,
+            'location_id' => $office->id,
+            'work_date' => '2026-06-01',
+            'clock_in_status' => 'PENDING_REVIEW',
+            'clock_out_status' => null,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ],
+        [
+            'user_id' => $employee->id,
+            'location_id' => $office->id,
+            'work_date' => '2026-06-02',
+            'clock_in_status' => 'AUTO_APPROVED',
+            'clock_out_status' => 'PENDING_REVIEW',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ],
+        [
+            'user_id' => $employee->id,
+            'location_id' => $office->id,
+            'work_date' => '2026-06-03',
+            'clock_in_status' => 'AUTO_APPROVED',
+            'clock_out_status' => null,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ],
+    ]);
+
+    LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::IZIN,
+        'start_date' => '2026-06-04',
+        'end_date' => '2026-06-04',
+        'total_days' => 1,
+        'reason' => 'Keperluan',
+        'status' => LeaveStatus::PENDING,
+    ]);
+    LeaveRequest::query()->create([
+        'user_id' => $employee->id,
+        'type' => LeaveType::IZIN,
+        'start_date' => '2026-06-05',
+        'end_date' => '2026-06-05',
+        'total_days' => 1,
+        'reason' => 'Keperluan',
+        'status' => LeaveStatus::APPROVED,
+    ]);
+    AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-06-06',
+        'request_type' => 'CLOCK_IN',
+        'reason' => 'Lupa absen',
+        'status' => 'PENDING',
+    ]);
+    AttendanceRequest::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-06-07',
+        'request_type' => 'CLOCK_IN',
+        'reason' => 'Lupa absen',
+        'status' => 'APPROVED',
+    ]);
+
+    Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::PENDING_VERIFICATION]);
+    Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::PENDING_VERIFICATION]);
+    Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::ACTIVE]);
+
+    $this->actingAs($hr)
+        ->get('/admin/master-data')
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('hrSidebarCounts.pending_reviews', 2)
+            ->where('hrSidebarCounts.pending_requests', 2)
+            ->where('hrSidebarCounts.pending_outlets', 1)
+        );
+
+    $this->actingAs($employee)
+        ->get('/attendance/office')
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('hrSidebarCounts', null));
 });

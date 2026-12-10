@@ -2,6 +2,15 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\LeaveStatus;
+use App\Enums\LocationStatus;
+use App\Enums\LocationType;
+use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
+use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
+use App\Models\LeaveRequest;
+use App\Models\Location;
 use App\Models\User;
 use App\Services\ImageEvidenceService;
 use Carbon\CarbonImmutable;
@@ -55,6 +64,25 @@ class HandleInertiaRequests extends Middleware
                 : null,
             'profilePhotoUrl' => $user?->reference_photo_url !== null
                 ? app(ImageEvidenceService::class)->signedUrl($user->reference_photo_url)
+                : null,
+            'hrSidebarCounts' => $user !== null && $user->role === UserRole::HR_ADMIN
+                ? [
+                    'pending_reviews' => AttendanceLog::query()
+                        ->where(fn ($query) => $query
+                            ->where('clock_in_status', VerificationStatus::PENDING_REVIEW)
+                            ->orWhere('clock_out_status', VerificationStatus::PENDING_REVIEW))
+                        ->count(),
+                    'pending_requests' => LeaveRequest::query()
+                        ->where('status', LeaveStatus::PENDING)
+                        ->count()
+                        + AttendanceRequest::query()
+                            ->where('status', 'PENDING')
+                            ->count(),
+                    'pending_outlets' => Location::query()
+                        ->where('type', LocationType::OUTLET)
+                        ->where('status', LocationStatus::PENDING_VERIFICATION)
+                        ->count(),
+                ]
                 : null,
             'serverTimeIso' => CarbonImmutable::now('UTC')->toIso8601String(),
             'notifications' => $user !== null
