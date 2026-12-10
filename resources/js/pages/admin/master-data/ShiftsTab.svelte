@@ -2,9 +2,11 @@
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import {
         activeBadge,
         DAY_LABELS,
@@ -33,6 +35,7 @@
     }
 
     function buildPatternActions(p: PatternItem): RowActionItem[] {
+        const isInactive = !p.is_active;
         const items: RowActionItem[] = [
             {
                 label: 'Edit',
@@ -54,11 +57,37 @@
                         `Pola ${p.name} dinonaktifkan.`,
                     ),
             });
+        } else {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shift-patterns/${p.id}`,
+                        'PATCH',
+                        { is_active: true },
+                        `Pola ${p.name} diaktifkan kembali.`,
+                    ),
+            });
         }
+        items.push({
+            label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deletePatternTarget = p;
+            },
+        });
         return items;
     }
 
     function buildShiftActions(s: ShiftItem): RowActionItem[] {
+        const isInactive = !s.is_active;
         const items: RowActionItem[] = [
             {
                 label: 'Edit',
@@ -80,8 +109,69 @@
                         `Shift ${s.code} dinonaktifkan.`,
                     ),
             });
+        } else {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shifts/${s.id}`,
+                        'PATCH',
+                        { is_active: true },
+                        `Shift ${s.code} diaktifkan kembali.`,
+                    ),
+            });
         }
+        items.push({
+            label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deleteShiftTarget = s;
+            },
+        });
         return items;
+    }
+
+    let deleteShiftTarget = $state<ShiftItem | null>(null);
+    let deletePatternTarget = $state<PatternItem | null>(null);
+    let deleteError = $state<string | null>(null);
+
+    async function confirmDeleteShift() {
+        if (!deleteShiftTarget) return;
+        const target = deleteShiftTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/shifts/${target.id}`,
+            'DELETE',
+            {},
+            `Shift ${target.code} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteShiftTarget = null;
+    }
+
+    async function confirmDeletePattern() {
+        if (!deletePatternTarget) return;
+        const target = deletePatternTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/shift-patterns/${target.id}`,
+            'DELETE',
+            {},
+            `Pola jadwal ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deletePatternTarget = null;
     }
 
     // Shift Modal State
@@ -410,3 +500,31 @@
         </div>
     </div>
 {/if}
+
+<ConfirmDeleteModal
+    open={deleteShiftTarget !== null}
+    title="Hapus Permanen Jam Shift?"
+    itemLabel="Jam Shift"
+    itemName={deleteShiftTarget ? `${deleteShiftTarget.code} — ${deleteShiftTarget.name}` : ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteShiftTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteShift()}
+/>
+
+<ConfirmDeleteModal
+    open={deletePatternTarget !== null}
+    title="Hapus Permanen Pola Jadwal?"
+    itemLabel="Pola Jadwal"
+    itemName={deletePatternTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deletePatternTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeletePattern()}
+/>

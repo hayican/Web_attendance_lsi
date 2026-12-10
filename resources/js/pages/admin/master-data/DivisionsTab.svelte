@@ -2,9 +2,11 @@
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import { activeBadge, type DivisionItem, type SendJsonFn } from './shared';
 
     let {
@@ -22,6 +24,8 @@
     let actionError = $state<string | null>(null);
     let editingDivision = $state<DivisionItem | null>(null);
     let divName = $state('');
+    let deleteDivisionTarget = $state<DivisionItem | null>(null);
+    let deleteError = $state<string | null>(null);
 
     function openModal(division: DivisionItem | null) {
         editingDivision = division;
@@ -92,6 +96,7 @@
     }
 
     function buildDivisionActions(division: DivisionItem, isActive: boolean): RowActionItem[] {
+        const isInactive = !isActive;
         return [
             {
                 label: 'Ubah Nama',
@@ -113,7 +118,34 @@
                       disabled: busy,
                       onclick: () => void activate(division),
                   },
+            {
+                label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
+                icon: Trash2,
+                variant: 'danger',
+                disabled: busy || !isInactive,
+                separatorBefore: true,
+                onclick: () => {
+                    deleteError = null;
+                    deleteDivisionTarget = division;
+                },
+            },
         ];
+    }
+
+    async function confirmDeleteDivision() {
+        if (!deleteDivisionTarget) return;
+        const target = deleteDivisionTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/divisions/${target.id}`,
+            'DELETE',
+            {},
+            `Divisi ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteDivisionTarget = null;
     }
 </script>
 
@@ -229,3 +261,17 @@
         </div>
     </div>
 {/if}
+
+<ConfirmDeleteModal
+    open={deleteDivisionTarget !== null}
+    title="Hapus Permanen Divisi?"
+    itemLabel="Divisi"
+    itemName={deleteDivisionTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteDivisionTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteDivision()}
+/>

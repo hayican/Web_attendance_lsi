@@ -2,9 +2,11 @@
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
     import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { timezoneLabel } from '@/lib/timezone';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import LocationModal from './LocationModal.svelte';
     import {
         locStatusBadge,
@@ -27,8 +29,11 @@
     } = $props();
 
     let locModal = $state<ReturnType<typeof LocationModal>>();
+    let deleteOfficeTarget = $state<LocationItem | null>(null);
+    let deleteError = $state<string | null>(null);
 
     function buildOfficeActions(loc: LocationItem): RowActionItem[] {
+        const isInactive = loc.status === 'INACTIVE';
         const items: RowActionItem[] = [
             {
                 label: 'Edit',
@@ -65,7 +70,34 @@
                     ),
             });
         }
+        items.push({
+            label: isInactive ? 'Hapus Permanen' : 'Hapus (Nonaktifkan dulu)',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deleteOfficeTarget = loc;
+            },
+        });
         return items;
+    }
+
+    async function confirmDeleteOffice() {
+        if (!deleteOfficeTarget) return;
+        const target = deleteOfficeTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/locations/${target.id}`,
+            'DELETE',
+            {},
+            `Kantor ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteOfficeTarget = null;
     }
 </script>
 
@@ -124,3 +156,17 @@
 </section>
 
 <LocationModal bind:this={locModal} patterns={activePatterns} {busy} {sendJson} />
+
+<ConfirmDeleteModal
+    open={deleteOfficeTarget !== null}
+    title="Hapus Permanen Kantor Cabang?"
+    itemLabel="Kantor"
+    itemName={deleteOfficeTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteOfficeTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteOffice()}
+/>
