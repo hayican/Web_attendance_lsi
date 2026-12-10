@@ -55,6 +55,10 @@ class LocationController extends Controller
             ]);
         }
 
+        if ($type === LocationType::OUTLET && $code === null) {
+            $code = $this->generateOutletCode();
+        }
+
         $location = Location::query()->create([
             'code' => $code,
             'name' => trim((string) $validated['name']),
@@ -292,10 +296,7 @@ class LocationController extends Controller
 
             $resolvedCode = $codeInput ?? $locked->code;
             if ($newStatus === LocationStatus::ACTIVE && $resolvedCode === null) {
-                do {
-                    $candidate = 'OUT-'.strtoupper(Str::random(5));
-                } while (Location::query()->where('code', $candidate)->exists());
-                $resolvedCode = $candidate;
+                $resolvedCode = $this->generateOutletCode();
             }
 
             $locked->update([
@@ -319,15 +320,26 @@ class LocationController extends Controller
             return $locked->fresh('creator');
         });
 
-        $updatedLocation->creator?->notify(new StatusChangedNotification(
-            title: $newStatus === LocationStatus::ACTIVE ? 'Toko NOO disetujui' : 'Toko NOO ditolak',
-            message: $newStatus === LocationStatus::ACTIVE
-                ? "Pengajuan toko {$updatedLocation->name} kini ACTIVE dan bisa dikunjungi."
-                : "Pengajuan toko {$updatedLocation->name} ditolak: ".trim((string) $updatedLocation->reject_reason),
-            url: '/attendance/sales',
-        ));
+        if ($updatedLocation->creator !== null && $updatedLocation->creator->id !== $actor->id) {
+            $updatedLocation->creator->notify(new StatusChangedNotification(
+                title: $newStatus === LocationStatus::ACTIVE ? 'Toko NOO disetujui' : 'Toko NOO ditolak',
+                message: $newStatus === LocationStatus::ACTIVE
+                    ? "Pengajuan toko {$updatedLocation->name} kini ACTIVE dan bisa dikunjungi."
+                    : "Pengajuan toko {$updatedLocation->name} ditolak: ".trim((string) $updatedLocation->reject_reason),
+                url: '/attendance/sales',
+            ));
+        }
 
         return response()->json(['location' => $updatedLocation->unsetRelation('creator')]);
+    }
+
+    private function generateOutletCode(): string
+    {
+        do {
+            $candidate = 'OUT-'.strtoupper(Str::random(5));
+        } while (Location::query()->where('code', $candidate)->exists());
+
+        return $candidate;
     }
 
     public function deactivateLocation(Request $request, Location $location): JsonResponse

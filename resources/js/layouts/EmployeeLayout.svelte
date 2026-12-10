@@ -26,6 +26,12 @@
         type DevicePermissionState,
     } from '@/lib/devicePermissions';
     import { notify } from '@/lib/statusNotify.svelte';
+    import {
+        formatNotificationTime,
+        markAllNotificationsRead,
+        markNotificationRead,
+        type AppNotification,
+    } from '@/lib/notifications';
     import { timezoneLabel as formatTimezoneLabel } from '@/lib/timezone';
     import { toUrl } from '@/lib/utils';
     import {
@@ -44,15 +50,6 @@
         label: string;
         href: string;
         icon: Component;
-    };
-
-    type AppNotification = {
-        id: string;
-        title: string;
-        message: string;
-        read: boolean;
-        url: string | null;
-        created_at: string | null;
     };
 
     let {
@@ -201,11 +198,62 @@
         }
     }
 
-    function openNotifications() {
-        notificationSheetOpen = true;
+    let notifBusy = $state(false);
+    let notifError = $state<string | null>(null);
 
-        if (unreadNotifications > 0) {
-            router.post('/notifications/read-all', {}, { preserveScroll: true });
+    function openNotifications() {
+        notifError = null;
+        notificationSheetOpen = true;
+    }
+
+    async function handleNotificationClick(
+        item: AppNotification,
+    ): Promise<void> {
+        if (notifBusy) {
+            return;
+        }
+
+        if (item.read) {
+            notifError = null;
+            if (item.url) {
+                notificationSheetOpen = false;
+                router.visit(item.url);
+            }
+            return;
+        }
+
+        notifBusy = true;
+        notifError = null;
+        try {
+            const result = await markNotificationRead(item.id);
+            if (!result.ok) {
+                notifError =
+                    result.message ?? 'Gagal menandai notifikasi dibaca.';
+                return;
+            }
+            if (item.url) {
+                notificationSheetOpen = false;
+                router.visit(item.url);
+            }
+        } finally {
+            notifBusy = false;
+        }
+    }
+
+    async function handleMarkAllRead(): Promise<void> {
+        if (notifBusy) {
+            return;
+        }
+
+        notifBusy = true;
+        notifError = null;
+        try {
+            const result = await markAllNotificationsRead();
+            if (!result.ok && result.message) {
+                notifError = result.message;
+            }
+        } finally {
+            notifBusy = false;
         }
     }
 
@@ -320,18 +368,38 @@
             side="bottom"
             class="max-h-[80dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))]"
         >
-            <div class="mb-3 flex items-center justify-between pr-8">
-                <h2 class="text-base font-semibold text-foreground">
-                    Notifikasi
-                </h2>
-                {#if notifications.length > 0}
-                    <span
-                        class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-primary"
+            <div class="mb-3 flex items-center justify-between gap-2 pr-8">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-base font-semibold text-foreground">
+                        Notifikasi
+                    </h2>
+                    {#if notifications.length > 0}
+                        <span
+                            class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-primary"
+                        >
+                            {notifications.length} pesan
+                        </span>
+                    {/if}
+                </div>
+                {#if unreadNotifications > 0}
+                    <button
+                        type="button"
+                        disabled={notifBusy}
+                        onclick={handleMarkAllRead}
+                        class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                        {notifications.length} pesan
-                    </span>
+                        Tandai semua dibaca
+                    </button>
                 {/if}
             </div>
+            {#if notifError}
+                <div
+                    role="alert"
+                    class="mb-3 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                    {notifError}
+                </div>
+            {/if}
             {#if notifications.length === 0}
                 <div
                     class="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-center"
@@ -347,44 +415,42 @@
             {:else}
                 <div class="flex flex-col gap-2">
                     {#each notifications as item (item.id)}
-                        {#if item.url}
-                            <a
-                                href={item.url}
-                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-xs transition hover:border-primary/40 hover:bg-muted/40"
-                            >
-                                {#if !item.read}
-                                    <span
-                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
-                                    ></span>
-                                {/if}
-                                <div class="min-w-0">
+                        {@const timestamp = formatNotificationTime(
+                            item.created_at,
+                        )}
+                        <button
+                            type="button"
+                            disabled={notifBusy}
+                            onclick={() => handleNotificationClick(item)}
+                            class="animate-pop-in flex w-full items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-left text-xs transition hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70 {!item.read
+                                ? 'bg-primary/5'
+                                : ''}"
+                        >
+                            <span
+                                class="mt-1.5 size-2 shrink-0 rounded-full {!item.read
+                                    ? 'bg-primary'
+                                    : 'bg-transparent'}"
+                            ></span>
+                            <div class="min-w-0 flex-1">
+                                <div
+                                    class="flex items-start justify-between gap-2"
+                                >
                                     <p class="text-sm font-medium text-foreground">
                                         {item.title}
                                     </p>
-                                    <p class="mt-0.5 text-muted-foreground">
-                                        {item.message}
-                                    </p>
+                                    {#if timestamp}
+                                        <span
+                                            class="shrink-0 text-[11px] text-muted-foreground"
+                                        >
+                                            {timestamp}
+                                        </span>
+                                    {/if}
                                 </div>
-                            </a>
-                        {:else}
-                            <div
-                                class="animate-pop-in flex items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-xs"
-                            >
-                                {#if !item.read}
-                                    <span
-                                        class="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
-                                    ></span>
-                                {/if}
-                                <div class="min-w-0">
-                                    <p class="text-sm font-medium text-foreground">
-                                        {item.title}
-                                    </p>
-                                    <p class="mt-0.5 text-muted-foreground">
-                                        {item.message}
-                                    </p>
-                                </div>
+                                <p class="mt-0.5 text-muted-foreground">
+                                    {item.message}
+                                </p>
                             </div>
-                        {/if}
+                        </button>
                     {/each}
                 </div>
             {/if}

@@ -114,7 +114,7 @@ test('cross-year CUTI locks pending_days per year and survives Jan 1 annual main
     CarbonImmutable::setTestNow();
 });
 
-test('SAKIT requires SKD, DINAS_LUAR forbidden for sales, monthly > 2 days requires HR override, and HR partial cancel works', function () {
+test('SAKIT requires SKD, monthly > 2 days requires HR override, and HR partial cancel works', function () {
     Storage::fake('local');
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
 
@@ -370,6 +370,39 @@ test('hr leave has separate mobile and desktop page components', function () {
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('admin/PengajuanSaya')
         );
+});
+
+test('leave page forwards initial tab, date, and type query params', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2024-01-01');
+    $hr = makePatternedUser('2024-01-01', UserRole::HR_ADMIN);
+    app(ShiftScheduleGeneratorService::class)->generateForUser($employee);
+    app(ShiftScheduleGeneratorService::class)->generateForUser($hr);
+
+    $url = '/leave?tab=riwayat&date=2026-11-20&type=CUTI';
+
+    $this->actingAs($employee)
+        ->get($url)
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('office/Pengajuan')
+            ->where('initialTab', 'riwayat')
+            ->where('initialDate', '2026-11-20')
+            ->where('initialType', 'CUTI')
+        );
+
+    $this->actingAs($hr)
+        ->get($url)
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('admin/PengajuanSayaMobile')
+            ->where('initialTab', 'riwayat')
+            ->where('initialDate', '2026-11-20')
+            ->where('initialType', 'CUTI')
+        );
+
+    CarbonImmutable::setTestNow();
 });
 
 test('SAKIT and IZIN reject ancient start_date exceeding 90-day lookback guard', function () {
@@ -712,6 +745,102 @@ test('recalculation warns when the full calendar month including month-end excee
                 (string) ($log->new_values['recalculation_warning'] ?? ''),
                 'Akumulasi Izin bulan 2026-11',
             )))->toBeTrue();
+
+    CarbonImmutable::setTestNow();
+});
+
+test('SAKIT accepts multiple attachments and exposes signed urls', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2023-01-01');
+    $hr = makePatternedUser('2023-01-01', UserRole::HR_ADMIN);
+    app(ShiftScheduleGeneratorService::class)->generateForUser($employee, CarbonImmutable::parse('2026-11-18', 'Asia/Jakarta'), 95);
+
+    $res = $this->actingAs($employee)->post('/leave', [
+        'type' => LeaveType::SAKIT->value,
+        'start_date' => '2026-11-20',
+        'end_date' => '2026-11-20',
+        'reason' => 'Demam tinggi',
+        'attachments' => [
+            UploadedFile::fake()->image('skd1.jpg', 300, 300),
+            UploadedFile::fake()->image('skd2.png', 300, 300),
+        ],
+    ])->assertCreated();
+
+    $request = LeaveRequest::query()->findOrFail($res->json('leave_request.id'));
+    expect($request->attachment_paths)->toHaveCount(2);
+
+    $mine = $this->actingAs($employee)->get('/leave')->assertOk();
+    $myRequests = $mine->original->getData()['page']['props']['requests'];
+    expect(collect($myRequests)->firstWhere('id', $request->id)['attachment_urls'])->toHaveCount(2);
+
+    $queue = $this->actingAs($hr)->get('/admin/leaves')->assertOk();
+    $hrRequests = $queue->original->getData()['page']['props']['requests'];
+    expect(collect($hrRequests)->firstWhere('id', $request->id)['attachment_urls'])->toHaveCount(2);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('leave attachment validation returns Indonesian messages', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2023-01-01');
+
+    $payload = [
+        'type' => LeaveType::SAKIT->value,
+        'start_date' => '2026-11-23',
+        'end_date' => '2026-11-23',
+        'reason' => 'Demam tinggi',
+    ];
+
+    $this->actingAs($employee)->post('/leave', [
+        ...$payload,
+        'attachments' => [UploadedFile::fake()->image('besar.jpg', 300, 300)->size(3000)],
+    ])->assertStatus(302)->assertSessionHasErrors([
+        'attachments.0' => 'Ukuran tiap lampiran maksimal 2 MB.',
+    ]);
+
+    $this->actingAs($employee)->post('/leave', [
+        ...$payload,
+        'attachments' => [UploadedFile::fake()->create('catatan.txt', 10, 'text/plain')],
+    ])->assertStatus(302)->assertSessionHasErrors([
+        'attachments.0' => 'Lampiran harus berupa file JPG, JPEG, PNG, atau PDF.',
+    ]);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('leave request rejects start date before join date', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2026-11-15');
+
+    $this->actingAs($employee)->post('/leave', [
+        'type' => LeaveType::IZIN->value,
+        'start_date' => '2026-11-10',
+        'end_date' => '2026-11-10',
+        'reason' => 'Keperluan keluarga',
+    ])->assertStatus(302)->assertSessionHasErrors('start_date');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('leave request allows start date equal to join date in Asia/Jakarta', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 09:00:00', 'Asia/Jakarta'));
+
+    $employee = makePatternedUser('2026-11-20');
+    app(ShiftScheduleGeneratorService::class)->generateForUser($employee, CarbonImmutable::parse('2026-11-20', 'Asia/Jakarta'), 95);
+
+    $this->actingAs($employee)->post('/leave', [
+        'type' => LeaveType::IZIN->value,
+        'start_date' => '2026-11-20',
+        'end_date' => '2026-11-20',
+        'reason' => 'Keperluan keluarga tepat di tanggal masuk',
+    ])->assertCreated();
 
     CarbonImmutable::setTestNow();
 });

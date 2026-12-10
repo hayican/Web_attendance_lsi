@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Leave;
 
+use App\Concerns\AttachmentValidationMessages;
 use App\Enums\AttendanceSource;
 use App\Enums\LeaveDayStatus;
 use App\Enums\LeaveStatus;
@@ -12,6 +13,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
@@ -19,12 +21,13 @@ use App\Models\LeaveRequestDay;
 use App\Models\SalesVisit;
 use App\Models\User;
 use App\Models\UserShiftSchedule;
+use App\Notifications\StatusChangedNotification;
+use App\Services\AttendanceCalendarService;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -35,9 +38,12 @@ use Throwable;
 
 class LeaveController extends Controller
 {
+    use AttachmentValidationMessages;
+
     public function __construct(
         private readonly LeaveBalanceService $balanceService,
         private readonly ImageEvidenceService $imageEvidence,
+        private readonly AttendanceCalendarService $attendanceCalendar,
     ) {}
 
     public function index(Request $request): Response
@@ -50,7 +56,7 @@ class LeaveController extends Controller
             default => 'office/Pengajuan',
         };
 
-        return $this->renderIndexPage($user, $component);
+        return $this->renderIndexPage($request, $user, $component);
     }
 
     public function adminIndex(Request $request): Response
@@ -58,10 +64,10 @@ class LeaveController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return $this->renderIndexPage($user, 'admin/PengajuanSaya');
+        return $this->renderIndexPage($request, $user, 'admin/PengajuanSaya');
     }
 
-    private function renderIndexPage(User $user, string $component): Response
+    private function renderIndexPage(Request $request, User $user, string $component): Response
     {
         $user->load('officeLocation');
 
@@ -77,14 +83,36 @@ class LeaveController extends Controller
             ->get()
             ->map(function (LeaveRequest $item): array {
                 $arr = $item->toArray();
-                $arr['attachment_url'] = $item->attachment_path !== null
-                    ? $this->imageEvidence->signedUrl($item->attachment_path)
-                    : null;
+                $paths = (array) ($item->attachment_paths ?? []);
+                if ($paths === [] && $item->attachment_path !== null) {
+                    $paths = [$item->attachment_path];
+                }
+                $arr['attachment_url'] = $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null;
+                $arr['attachment_urls'] = array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths);
 
                 return $arr;
             });
 
         $calendar = $this->buildCalendarContext($user, $todayLocal);
+
+        $attendanceRequests = AttendanceRequest::query()
+            ->with('reviewer:id,name')
+            ->where('user_id', $user->id)
+            ->latest('id')
+            ->limit(30)
+            ->get()
+            ->map(function (AttendanceRequest $item): array {
+                $paths = (array) ($item->attachment_paths ?? []);
+                if ($paths === [] && $item->attachment_path !== null) {
+                    $paths = [$item->attachment_path];
+                }
+
+                return [
+                    ...$item->toArray(),
+                    'attachment_url' => $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null,
+                    'attachment_urls' => array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths),
+                ];
+            });
         $cutiDaysByMonth = $this->cutiDaysByMonth(
             $user,
             $todayLocal,
@@ -107,6 +135,11 @@ class LeaveController extends Controller
             'todayDate' => $todayLocal->toDateString(),
             'calendar' => $calendar,
             'cutiDaysByMonth' => $cutiDaysByMonth,
+            'attendanceCalendarDays' => $this->attendanceCalendar->forRange($user, $todayLocal->subDays(7), $todayLocal),
+            'attendanceRequests' => $attendanceRequests,
+            'initialTab' => $request->query('tab'),
+            'initialDate' => $request->query('date'),
+            'initialType' => $request->query('type'),
         ]);
     }
 
@@ -121,16 +154,31 @@ class LeaveController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
-            'destination_location' => ['nullable', 'string', 'max:255'],
-            'scheduled_start_time' => ['nullable', 'date_format:H:i'],
-            'attachment' => ['nullable', 'file', 'max:2048'],
-        ]);
+            'attachments' => ['nullable', 'array', 'max:10'],
+            'attachments.*' => ['file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:2048'],
+        ], $this->attachmentValidationMessages());
+
+        $files = array_values(array_filter([
+            ...($request->file('attachments') ?? []),
+            $request->file('attachment'),
+        ]));
+
+        if (count($files) > 10) {
+            throw ValidationException::withMessages(['attachments' => ['Maksimal 10 lampiran per pengajuan.']]);
+        }
 
         $type = LeaveType::from((string) $validated['type']);
         $timezone = $user->officeLocation->timezone;
         $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->startOfDay();
         $startDate = CarbonImmutable::parse((string) $validated['start_date'], $timezone)->startOfDay();
         $endDate = CarbonImmutable::parse((string) $validated['end_date'], $timezone)->startOfDay();
+
+        if ($startDate->toDateString() < $user->join_date->toDateString()) {
+            throw ValidationException::withMessages([
+                'start_date' => ['Tanggal mulai tidak boleh sebelum tanggal masuk kerja.'],
+            ]);
+        }
 
         if (in_array($type, [LeaveType::IZIN, LeaveType::SAKIT], true) && $startDate->lessThan($todayLocal->subDays(90))) {
             throw ValidationException::withMessages([
@@ -173,7 +221,7 @@ class LeaveController extends Controller
             }
         }
 
-        if ($type === LeaveType::SAKIT && ! $request->hasFile('attachment')) {
+        if ($type === LeaveType::SAKIT && $files === []) {
             throw ValidationException::withMessages([
                 'attachment' => ['Surat Keterangan Dokter (SKD) wajib dilampirkan untuk pengajuan Sakit.'],
             ]);
@@ -300,7 +348,7 @@ class LeaveController extends Controller
 
             if (isset($overlapLeaveSet[$dateStr])) {
                 throw ValidationException::withMessages([
-                    'start_date' => ["Pengajuan gagal: Tanggal {$dateStr} sudah memiliki pengajuan Cuti/Izin/Sakit/Dinas Luar lain yang sedang diproses atau disetujui."],
+                    'start_date' => ["Pengajuan gagal: Tanggal {$dateStr} sudah memiliki pengajuan Cuti/Izin/Sakit lain yang sedang diproses atau disetujui."],
                 ]);
             }
 
@@ -388,12 +436,12 @@ class LeaveController extends Controller
             $monthlyLimitWarning = $this->exceedsMonthlyLeaveLimit($user->id, $dayRows);
         }
 
-        $attachmentPath = null;
-        if ($request->hasFile('attachment')) {
-            /** @var UploadedFile $file */
-            $file = $request->file('attachment');
-            $attachmentPath = $this->imageEvidence->storeLeaveAttachment($file, $user->id);
+        $attachmentPaths = [];
+        foreach ($files as $file) {
+            $attachmentPaths[] = $this->imageEvidence->storePrivateAttachment($file, 'leave-attachments', $user->id);
         }
+
+        $attachmentPath = $attachmentPaths[0] ?? null;
 
         try {
             $leaveRequest = DB::transaction(function () use (
@@ -405,6 +453,7 @@ class LeaveController extends Controller
                 $totalDays,
                 $validated,
                 $attachmentPath,
+                $attachmentPaths,
                 $dayRows,
                 $perYearCuti,
                 $todayLocal,
@@ -518,10 +567,9 @@ class LeaveController extends Controller
                     'start_date' => $startStr,
                     'end_date' => $endStr,
                     'total_days' => $totalDays,
-                    'destination_location' => null,
-                    'scheduled_start_time' => null,
                     'reason' => trim((string) $validated['reason']),
                     'attachment_path' => $attachmentPath,
+                    'attachment_paths' => $attachmentPaths !== [] ? $attachmentPaths : null,
                     'status' => LeaveStatus::PENDING,
                 ]);
 
@@ -547,8 +595,8 @@ class LeaveController extends Controller
                 return $header;
             });
         } catch (Throwable $e) {
-            if ($attachmentPath !== null) {
-                $this->imageEvidence->delete($attachmentPath);
+            foreach ($attachmentPaths as $storedPath) {
+                $this->imageEvidence->delete($storedPath);
             }
 
             throw $e;
@@ -591,6 +639,13 @@ class LeaveController extends Controller
                 }
             }
         }
+
+        StatusChangedNotification::notifyHrAdmins(
+            $user->id,
+            'Pengajuan Baru',
+            "{$user->name} mengajukan {$type->label()} ({$startStr} - {$endStr}).",
+            '/admin/leaves',
+        );
 
         return response()->json([
             'leave_request' => $leaveRequest->load('days'),

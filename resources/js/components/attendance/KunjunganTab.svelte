@@ -142,7 +142,8 @@
     let cameraKey = $state(0);
     let visitInNotes = $state('');
     let visitOutNotes = $state('');
-    let selectedCategoryId = $state<number | ''>('');
+    let selectedCategoryIds = $state<number[]>([]);
+    let restoredDraftVisitId = $state<number | null>(null);
     let cancelReason = $state('');
     let visitInSheetOpen = $state(false);
     let visitOutSheetOpen = $state(false);
@@ -155,6 +156,7 @@
     let submitting = $state(false);
     let pendingVisitInKey = $state<string | null>(null);
     let pendingVisitOutKey = $state<string | null>(null);
+    let visitOutNotesError = $state<string | null>(null);
     let feedback = $state<{ type: 'error' | 'success'; message: string } | null>(
         null,
     );
@@ -175,6 +177,7 @@
                 if (feedback?.type === 'error') {
                     feedback = null;
                 }
+                visitOutNotesError = null;
             });
         }
         wasAnySheetOpen = anyOpen;
@@ -184,6 +187,106 @@
     const todayVisits = $derived(visitData.todayVisits);
     const recentOutlets = $derived(visitData.recentOutlets);
     const categories = $derived(visitData.activityCategories);
+
+    function draftStorageKey(visitId: number): string {
+        return `visit_out_draft:${visitId}`;
+    }
+
+    function clearVisitOutDraft(visitId: number) {
+        if (typeof window === 'undefined') return;
+        try {
+            window.localStorage.removeItem(draftStorageKey(visitId));
+        } catch {
+            // Ignore blocked localStorage.
+        }
+    }
+
+    function toggleCategory(categoryId: number) {
+        selectedCategoryIds = selectedCategoryIds.includes(categoryId)
+            ? selectedCategoryIds.filter((id) => id !== categoryId)
+            : [...selectedCategoryIds, categoryId];
+        pendingVisitOutKey = null;
+    }
+
+    $effect(() => {
+        const visitId = activeVisit?.id ?? null;
+        const validCategoryIds = new Set(categories.map((c) => c.id));
+
+        if (visitId === null) {
+            untrack(() => {
+                if (restoredDraftVisitId !== null) {
+                    restoredDraftVisitId = null;
+                    selectedCategoryIds = [];
+                    visitOutNotes = '';
+                }
+            });
+            return;
+        }
+
+        if (restoredDraftVisitId !== visitId) {
+            untrack(() => {
+                restoredDraftVisitId = visitId;
+                try {
+                    const raw =
+                        typeof window !== 'undefined'
+                            ? window.localStorage.getItem(draftStorageKey(visitId))
+                            : null;
+                    if (raw) {
+                        const parsed = JSON.parse(raw) as {
+                            activity_category_ids?: unknown;
+                            visit_notes?: unknown;
+                        };
+                        const restoredIds = Array.isArray(parsed.activity_category_ids)
+                            ? parsed.activity_category_ids
+                                  .map((id) => Number(id))
+                                  .filter(
+                                      (id) =>
+                                          Number.isInteger(id) &&
+                                          validCategoryIds.has(id),
+                                  )
+                            : [];
+                        selectedCategoryIds = Array.from(new Set(restoredIds));
+                        visitOutNotes =
+                            typeof parsed.visit_notes === 'string'
+                                ? parsed.visit_notes
+                                : '';
+                        return;
+                    }
+                } catch {
+                    // Ignore malformed draft in localStorage.
+                }
+                selectedCategoryIds = [];
+                visitOutNotes = '';
+            });
+        }
+    });
+
+    $effect(() => {
+        const visitId = activeVisit?.id ?? null;
+        if (
+            visitId === null ||
+            restoredDraftVisitId !== visitId ||
+            typeof window === 'undefined'
+        ) {
+            return;
+        }
+
+        try {
+            if (selectedCategoryIds.length === 0 && visitOutNotes === '') {
+                window.localStorage.removeItem(draftStorageKey(visitId));
+            } else {
+                window.localStorage.setItem(
+                    draftStorageKey(visitId),
+                    JSON.stringify({
+                        activity_category_ids: selectedCategoryIds,
+                        visit_notes: visitOutNotes,
+                    }),
+                );
+            }
+        } catch {
+            // Ignore storage quota / privacy mode errors.
+        }
+    });
 
     const activeOutletTimezone = $derived(
         activeVisit?.outlet_location?.timezone ?? homeTimezone,
@@ -249,6 +352,9 @@
             !inAppWarning,
     );
     const canVisitOut = $derived(activeVisit !== null && !inAppWarning);
+    const hasVisitOutInput = $derived(
+        selectedCategoryIds.length > 0 || visitOutNotes.trim().length > 0,
+    );
 
     const completedVisitsCount = $derived(
         todayVisits.filter((v) => v.visit_status !== 'CANCELLED').length,
@@ -537,6 +643,7 @@
     function openVisitOutSheet() {
         if (!canVisitOut) return;
         feedback = null;
+        visitOutNotesError = null;
         visitOutSheetOpen = true;
     }
 
@@ -668,6 +775,14 @@
         feedback = null;
 
         try {
+            if (
+                gps === null ||
+                gps.gpsSessionToken === null ||
+                gps.lat === null ||
+                gps.lng === null
+            ) {
+                await onRefreshGps();
+            }
             const fresh = gps;
             if (
                 fresh === null ||
@@ -711,9 +826,18 @@
             const data = await readJson(res);
 
             if (!res.ok) {
+                const msg = requestErrorMessage(res, data, 'Visit In gagal.');
+                if (
+                    res.status === 403 ||
+                    (res.status === 422 &&
+                        (Boolean(data.errors?.gps_session_token) ||
+                            /gps|sesi|token/i.test(msg)))
+                ) {
+                    void onRefreshGps();
+                }
                 feedback = {
                     type: 'error',
-                    message: requestErrorMessage(res, data, 'Visit In gagal.'),
+                    message: msg,
                 };
                 return;
             }
@@ -728,6 +852,7 @@
                 type: 'success',
                 message: 'Visit In berhasil dicatat.',
             };
+            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -741,20 +866,25 @@
 
     async function submitVisitOut() {
         if (submitting || activeVisit === null) return;
-        if (selectedCategoryId === '') {
+        const trimmedNotes = visitOutNotes.trim();
+        visitOutNotesError = null;
+        if (selectedCategoryIds.length === 0 && trimmedNotes.length === 0) {
+            const msg =
+                'Pilih minimal 1 kategori aktivitas atau isi catatan kunjungan.';
+            visitOutNotesError = msg;
             feedback = {
                 type: 'error',
-                message: 'Pilih kategori aktivitas terlebih dahulu.',
+                message: msg,
             };
             return;
         }
-        const minVisitOutNotes = visitOutPoorAccuracy ? 10 : 3;
-        if (visitOutNotes.trim().length < minVisitOutNotes) {
+        if (visitOutPoorAccuracy && trimmedNotes.length < 10) {
+            const msg =
+                'Sinyal GPS lemah. Tulis catatan kunjungan minimal 10 karakter.';
+            visitOutNotesError = msg;
             feedback = {
                 type: 'error',
-                message: visitOutPoorAccuracy
-                    ? 'Sinyal GPS lemah. Tulis catatan kunjungan minimal 10 karakter.'
-                    : 'Catatan kunjungan wajib diisi minimal 3 karakter.',
+                message: msg,
             };
             return;
         }
@@ -763,6 +893,14 @@
         feedback = null;
 
         try {
+            if (
+                gps === null ||
+                gps.gpsSessionToken === null ||
+                gps.lat === null ||
+                gps.lng === null
+            ) {
+                await onRefreshGps();
+            }
             const fresh = gps;
             if (
                 fresh === null ||
@@ -780,8 +918,9 @@
                 pendingVisitOutKey = crypto.randomUUID();
             }
 
+            const completedVisitId = activeVisit.id;
             const res = await fetch(
-                `/attendance/sales/${activeVisit.id}/visit-out`,
+                `/attendance/sales/${completedVisitId}/visit-out`,
                 {
                     method: 'POST',
                     credentials: 'same-origin',
@@ -792,8 +931,8 @@
                     },
                     body: JSON.stringify({
                         idempotency_key: pendingVisitOutKey,
-                        activity_category_id: selectedCategoryId,
-                        visit_notes: visitOutNotes.trim(),
+                        activity_category_ids: selectedCategoryIds,
+                        visit_notes: trimmedNotes || null,
                         lat: fresh.lat,
                         lng: fresh.lng,
                         accuracy_m: fresh.accuracyM ?? 0,
@@ -804,21 +943,36 @@
             const data = await readJson(res);
 
             if (!res.ok) {
+                pendingVisitOutKey = null;
+                const serverNotesErr = data.errors?.visit_notes?.[0] ?? null;
+                const msg = requestErrorMessage(res, data, 'Visit Out gagal.');
+                if (
+                    res.status === 403 ||
+                    (res.status === 422 &&
+                        (Boolean(data.errors?.gps_session_token) ||
+                            /gps|sesi|token/i.test(msg)))
+                ) {
+                    void onRefreshGps();
+                }
+                visitOutNotesError = serverNotesErr;
                 feedback = {
                     type: 'error',
-                    message: requestErrorMessage(res, data, 'Visit Out gagal.'),
+                    message: msg,
                 };
                 return;
             }
 
             pendingVisitOutKey = null;
+            visitOutNotesError = null;
             visitOutNotes = '';
-            selectedCategoryId = '';
+            selectedCategoryIds = [];
+            clearVisitOutDraft(completedVisitId);
             visitOutSheetOpen = false;
             feedback = {
                 type: 'success',
                 message: 'Visit Out berhasil dicatat.',
             };
+            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -844,8 +998,9 @@
         feedback = null;
 
         try {
+            const cancelledVisitId = activeVisit.id;
             const res = await fetch(
-                `/attendance/sales/${activeVisit.id}/cancel`,
+                `/attendance/sales/${cancelledVisitId}/cancel`,
                 {
                     method: 'POST',
                     credentials: 'same-origin',
@@ -871,6 +1026,9 @@
                 return;
             }
 
+            clearVisitOutDraft(cancelledVisitId);
+            selectedCategoryIds = [];
+            visitOutNotes = '';
             cancelSheetOpen = false;
             feedback = {
                 type: 'success',
@@ -1598,23 +1756,47 @@
                             ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
                             : gpsUnavailable
                               ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700 dark:text-red-400' }
-                              : { label: 'Lokasi siap dikirim.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
+                              : { label: 'Sinyal GPS siap. Jika di luar radius toko, catatan wajib minimal 10 karakter.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
                     )}
 
                     <div>
-                        <label for="visit-out-category" class="text-xs font-medium text-foreground">
-                            Kategori aktivitas
-                        </label>
-                        <select
-                            id="visit-out-category"
-                            bind:value={selectedCategoryId}
-                            class="mt-1.5 h-12 w-full rounded-[10px] border border-input bg-background px-3 text-sm text-foreground"
-                        >
-                            <option value="">Pilih kategori aktivitas</option>
-                            {#each categories as cat (cat.id)}
-                                <option value={cat.id}>{cat.name}</option>
-                            {/each}
-                        </select>
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-xs font-medium text-foreground">
+                                Kategori aktivitas
+                            </p>
+                            {#if selectedCategoryIds.length > 0}
+                                <span class="text-[11px] font-medium tabular-nums text-primary">
+                                    {selectedCategoryIds.length} dipilih
+                                </span>
+                            {/if}
+                        </div>
+                        {#if categories.length === 0}
+                            <p class="mt-1.5 text-xs text-muted-foreground">
+                                Belum ada kategori aktivitas aktif.
+                            </p>
+                        {:else}
+                            <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                {#each categories as cat (cat.id)}
+                                    {@const checked = selectedCategoryIds.includes(cat.id)}
+                                    <label
+                                        class="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 py-2 text-xs transition-colors {checked
+                                            ? 'border-primary bg-primary/10 font-medium text-foreground'
+                                            : 'border-input bg-background text-foreground hover:bg-muted/50'}"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            class="size-4 accent-primary"
+                                            {checked}
+                                            onchange={() => toggleCategory(cat.id)}
+                                        />
+                                        <span>{cat.name}</span>
+                                    </label>
+                                {/each}
+                            </div>
+                        {/if}
+                        <p class="mt-1.5 text-[11px] text-muted-foreground">
+                            Wajib pilih minimal 1 aktivitas atau isi catatan kunjungan.
+                        </p>
                     </div>
 
                     <div>
@@ -1630,31 +1812,56 @@
                                 >
                                     Wajib ({visitOutNotes.trim().length}/10 karakter)
                                 </span>
+                            {:else}
+                                <span class="text-[11px] text-muted-foreground">
+                                    Wajib ≥10 karakter jika luar radius / GPS lemah
+                                </span>
                             {/if}
                         </div>
                         <textarea
                             id="visit-out-notes"
                             bind:value={visitOutNotes}
+                            oninput={() => {
+                                pendingVisitOutKey = null;
+                                visitOutNotesError = null;
+                            }}
                             rows="3"
                             maxlength="1000"
                             placeholder={visitOutPoorAccuracy
-                                ? 'Ringkasan hasil kunjungan dan alasan sinyal GPS lemah (min. 10 karakter)'
-                                : 'Ringkasan hasil kunjungan (min. 3 karakter)'}
-                            class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                                ? 'Sinyal GPS lemah / di luar radius: tulis catatan minimal 10 karakter'
+                                : 'Ringkasan hasil kunjungan (wajib min. 10 karakter jika di luar radius toko / GPS lemah, atau jika tanpa aktivitas)'}
+                            class="mt-1.5 w-full rounded-[10px] border bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none {visitOutNotesError
+                                ? 'border-red-500 dark:border-red-500'
+                                : 'border-input'}"
                         ></textarea>
+                        {#if visitOutNotesError}
+                            <p
+                                role="alert"
+                                class="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400"
+                            >
+                                {visitOutNotesError}
+                            </p>
+                        {/if}
+                        <p class="mt-1.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] leading-4 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                            Apabila Anda berada di luar radius toko atau sinyal GPS lemah, catatan minimal 10 karakter wajib diisi (draft tersimpan otomatis).
+                        </p>
                     </div>
 
                     {#if feedback?.type === 'error'}
-                        <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
-                            {feedback.message}
-                        </p>
+                        <div
+                            role="alert"
+                            class="animate-nudge-x flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                        >
+                            <AlertTriangle class="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
+                            <span>{feedback.message}</span>
+                        </div>
                     {/if}
 
                     <div class="flex flex-col gap-2.5">
                         <Button
                             type="button"
                             class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
-                            disabled={submitting || visitActionBlocked}
+                            disabled={submitting || visitActionBlocked || !hasVisitOutInput}
                             onclick={submitVisitOut}
                         >
                             {submitting ? 'Memproses…' : 'Simpan Visit Out'}

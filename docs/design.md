@@ -1,18 +1,19 @@
 # Design System: Hybrid Live Attendance (Arah A, revisi unslop)
 
-Acuan tunggal untuk tampilan. Rute, payload, dan aturan bisnis tidak berubah (lihat `docs/PRD.md` dan `docs/api-contract.md`).
+Acuan tunggal untuk tampilan. Rute, payload, dan aturan bisnis mengikuti `docs/PRD.md` (PRD v13, 2 role: `EMPLOYEE` dan `HR_ADMIN`) dan `docs/api-contract.md`.
 
 ## 1. Arah
 - **Produk:** absensi dan kunjungan toko karyawan PT. LSI (Ladang Lima), pabrik makanan singkong. HR memverifikasi.
+- **Role:** `EMPLOYEE` (mobile-first) dan `HR_ADMIN` (desktop-first dengan sidebar).
 - **Karakter:** tegas, jujur, sedikit hangat.
 - **Dunia:** pabrik dan gudang singkong (karung goni, tepung, tanah, lembar timbang). Warnanya muncul di aksen dan data, bukan di permukaan.
-- **Momen yang kaya:** (1) kartu status absen hari ini di layar karyawan; (2) donut dan bar kehadiran di dashboard HR.
+- **Momen yang kaya:** (1) kartu status absen hari ini di layar `EMPLOYEE`; (2) donut dan bar kehadiran di dashboard `HR_ADMIN`.
 - **Ciri khas:** satu titik status hidup (hijau, kuning, merah) di samping jam server. Dipakai konsisten untuk status GPS, absen, dan antrean HR.
 
 ## 2. Aturan
-1. Permukaan netral: kanvas putih susu, kartu putih murni. Tidak ada krem atau coklat di latar.
-2. Satu aksen (coklat singkong) untuk aksi utama, item aktif, dan data penting. Pengecualian yang disengaja: sidebar HR berwarna coklat penuh, sesuai referensi.
-3. Karyawan mobile-first, HR desktop-first. Hanya mode terang, hanya Bahasa Indonesia.
+1. Permukaan netral: kanvas putih susu, kartu putih murni di mode terang; stone gelap hangat (`#141210` / `#1E1B18`) di mode gelap. Tidak ada krem atau coklat di latar konten.
+2. Satu aksen (coklat singkong `#8B5A2B`) untuk aksi utama, item aktif, dan data penting. Pengecualian yang disengaja: sidebar HR berwarna coklat penuh, sesuai referensi.
+3. Karyawan (`EMPLOYEE`) mobile-first, HR (`HR_ADMIN`) desktop-first. Bahasa antarmuka hanya Bahasa Indonesia. Mendukung mode terang, gelap, dan sistem.
 4. Semua jarak kelipatan 4px. Elemen sejenis punya ukuran sama.
 5. Bobot teks hanya 400 dan 500 (600 untuk penekanan langka). Hierarki dari ukuran dan warna.
 6. Sentence case. Tidak ada huruf kapital semua, tidak ada tanda seru, tidak ada judul sapaan ("Hello ..."). Judul menyebut konteks, misalnya "Rabu, 3 Desember".
@@ -37,7 +38,7 @@ Acuan tunggal untuk tampilan. Rute, payload, dan aturan bisnis tidak berubah (li
 | `--warning` | `#E8A317` | PENDING_REVIEW, terlambat |
 | `--danger` | `#D64545` | REJECTED, alpa, error |
 
-Teks pada tombol coklat putih (kontras di atas 4.5:1). Badge status memakai latar lembut dari warna status dengan teks versi tua, bukan teks putih di atas kuning.
+Teks pada tombol coklat putih (kontras di atas 4.5:1). Badge status memakai latar lembut dari warna status dengan teks versi tua, bukan teks putih di atas kuning. Token mode gelap (`.dark`) didefinisikan di `resources/css/app.css`.
 
 ### Tipografi
 - **Onest** untuk seluruh antarmuka (Google Fonts, bobot 400, 500, 600).
@@ -54,7 +55,7 @@ Teks pada tombol coklat putih (kontras di atas 4.5:1). Badge status memakai lata
 ## 4. Komponen
 | Komponen | Spesifikasi |
 |---|---|
-| **Kartu status absen** | Momen utama layar karyawan: satu-satunya blok berwarna penuh (coklat). Berisi konteks hari ini, shift, status, dan satu aksi utama. |
+| **Kartu status absen** | Momen utama layar `EMPLOYEE`: satu-satunya blok berwarna penuh (coklat). Berisi konteks hari ini, shift, status, dan satu aksi utama. |
 | **Titik status** | 8px, hijau/kuning/merah, di samping jam server dan status. Berdenyut hanya saat sesi GPS benar-benar aktif. |
 | **Tombol utama** | Latar `--primary`, teks putih, radius 10px, tinggi 56px di HP. Terkunci: abu netral dengan alasan teks di bawahnya. |
 | **Tombol sekunder** | Outline `--border`, teks `--foreground`. |
@@ -62,43 +63,39 @@ Teks pada tombol coklat putih (kontras di atas 4.5:1). Badge status memakai lata
 | **Donut** | Satu warna aksen di atas jalur netral, angka di tengah. Dipakai untuk kehadiran, jarak, akurasi GPS, sisa cuti. |
 | **Bar chart** | Batang abu netral, batang yang penting `--primary`, bulan berjalan `--highlight`. Label muted. |
 | **Timeline** | Garis halus, penanda "sekarang" `--highlight`. |
-| **Chip toko** | Pill horizontal yang bisa digeser, untuk 5 toko terakhir. |
+| **Chip toko** | Pill horizontal yang bisa digeser, untuk 5 toko terakhir di tab Kunjungan. |
 | **Stepper** | 3 langkah (GPS, Kamera, Kirim). Langkah aktif `--primary`. |
 | **Tabel HR** | Header sticky, baris 48px, filter pill di atas, chip anomali berwarna status. |
 | **Form** | Label di atas input, input 48px, pesan error `--danger` di bawah. Kolom alasan wajib diberi tanda jelas. |
 
 ## 5. Layout
 
-### Karyawan (`EmployeeLayout`)
+### Karyawan (`EMPLOYEE` — `EmployeeLayout`)
 - Satu kolom, lebar maks 512px di tengah.
-- Header: logo, nama cabang, jam server dengan titik status, lonceng. Tanpa garis bawah.
-- Bottom bar membulat dengan tab aktif solid `--primary`.
-  - Office: Absen, Riwayat, Cuti & Dinas, Profil
-  - Sales: Kunjungan, Riwayat, Cuti & Izin, Profil
+- Header: logo, nama cabang, lonceng notifikasi. Tanpa garis bawah.
+- Bottom bar membulat dengan tab aktif solid `--primary`:
+  - **Absen** (termasuk tab Kunjungan terintegrasi saat kunjungan toko), **Riwayat**, **Pengajuan**, **Profil**.
 
-### HR (`AppSidebar`)
+### HR (`HR_ADMIN` — `AppSidebar`)
 - Sidebar coklat penuh (`--primary`), lebar 240–280, item aktif putih. Logo di dalam chip putih agar terbaca.
 - Konten di kartu inset. Bagian menu: Monitoring, Master Data, Pribadi & Audit.
 - Dashboard: satu grafik utama paling besar, daftar peringkat dengan bar tipis di sisinya, tidak ada dua grafik berukuran sama. Kartu angka hanya berisi label, angka besar, dan perubahan beserta pembandingnya ("+12% vs bulan lalu").
 
 ## 6. Spesifikasi per halaman
-| Halaman | Isi utama | Elemen wajib PRD |
+| Halaman | Isi utama | Elemen wajib PRD v13 |
 |---|---|---|
 | Login | Logo, NIK/email, password | Pesan kunci akun, lupa password lewat HR |
 | Ganti password dan PDP | Ganti password dulu, lalu PDP | Setuju/Tolak, logout saat Tolak |
-| Absen kantor | Kartu status, jam server, jarak dan akurasi GPS, Clock-In/Out | Token GPS dan kamera, Muat Ulang GPS, alasan wajib, tombol terkunci saat Cuti/Izin/Sakit, REJECTED dan absen ulang |
-| Kunjungan sales | Chip toko terakhir, toko terdekat, selfie, Visit In/Out | Pengajuan toko NOO, kategori aktivitas dan catatan Visit Out |
-| Riwayat | Timeline atau strip minggu | Badge status fase masuk dan pulang |
-| Cuti, Izin, Dinas | Sisa cuti, daftar pengajuan, form | SKD wajib untuk Sakit, field dinas luar, status parsial |
-| Profil dan keamanan | Info akun (read-only), ganti password | |
+| Absen & Kunjungan (`EMPLOYEE`) | Kartu status, jam server, jarak dan akurasi GPS, Clock-In/Out, tab Kunjungan (chip toko terakhir, toko terdekat, Visit In/Out) | Token GPS dan kamera, Muat Ulang GPS, alasan wajib, tombol terkunci saat Cuti/Izin/Sakit, REJECTED dan absen ulang, pengajuan toko NOO, kategori aktivitas dan catatan Visit Out |
+| Riwayat | Timeline atau strip minggu | Badge status fase masuk, pulang, dan kunjungan |
+| Pengajuan | Sisa cuti, daftar pengajuan Cuti/Izin/Sakit & koreksi absensi, form | Lampiran wajib untuk Sakit, status parsial |
+| Profil dan pengaturan | Info akun (read-only), keamanan, tampilan, perizinan | |
 | Dashboard HR | Satu grafik utama kehadiran, peringkat keterlambatan per cabang, antrean approval | Filter cabang dan tanggal |
-| Approval HR | Foto masuk vs referensi, peta dan jarak, badge | Setujui/Tolak dengan alasan, tidak bisa memproses milik sendiri |
+| Approval & Rekap HR | Foto masuk vs referensi, peta dan jarak, badge | Setujui/Tolak dengan alasan, tidak bisa memproses milik sendiri |
 | Master data, Ekspor, Audit | Tabel dan form dalam kartu | Ekspor, jejak audit read-only |
 
 ## 7. Catatan teknis
-- Token ada di `resources/css/app.css` (`:root` dan `@theme inline`). Komponen `ui/*` ikut berubah otomatis.
+- Token ada di `resources/css/app.css` (`:root`, `.dark`, dan `@theme inline`). Komponen `ui/*` ikut berubah otomatis.
 - Font dimuat lewat Google Fonts di `resources/views/app.blade.php`.
 - Di CSS, `--accent` (shadcn) adalah abu netral untuk hover. Ochre ada di `--highlight`.
-- Sisa yang dibereskan per halaman di langkah 3: biru di `VerificationMap`, `Absen`, `Dashboard`, `Leaves`, `Pengajuan`, `MasterData`, `AuditLogs`; bobot 700 dan huruf kapital; gradasi dan `transition-all`.
-- Halaman besar (`Absen`, `Kunjungan`, `Dashboard`, `MasterData`) dikerjakan terakhir. Logika tidak diubah.
 - Logo asli: `public/images/logo-ladang-lima.svg`.

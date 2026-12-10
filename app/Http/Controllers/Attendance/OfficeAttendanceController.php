@@ -14,6 +14,7 @@ use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AntiFraudService;
 use App\Services\AttendanceHelperService;
 use App\Services\GeoLocationService;
@@ -80,7 +81,6 @@ class OfficeAttendanceController extends Controller
         $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $workDate);
         $isDayOff = ! $isEffectiveWorkDay || $shift === null;
         $hasApprovedTimeOff = $this->scheduleResolver->hasApprovedTimeOff($user->id, $workDate);
-        $dinasLuar = $this->scheduleResolver->dinasLuarForDate($user->id, $workDate);
 
         $activeLog = AttendanceLog::query()
             ->where('user_id', $user->id)
@@ -98,16 +98,16 @@ class OfficeAttendanceController extends Controller
                 ->first();
         }
 
-        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift, $dinasLuar);
-        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, $dinasLuar);
+        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift);
+        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
         $autoCloseHours = $shift !== null ? $shift->auto_close_hours : 5;
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
-        $closeDeadline = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $closeDeadline = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd !== null ? $effectiveEnd->addHours($autoCloseHours) : $endOfDay);
         $closeDeadline = $closeDeadline->greaterThan($endOfDay) ? $endOfDay : $closeDeadline;
 
-        $retryDeadline = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $retryDeadline = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd ?? $endOfDay);
 
@@ -211,12 +211,6 @@ class OfficeAttendanceController extends Controller
             ] : null,
             'isDayOff' => $isDayOff,
             'hasApprovedTimeOff' => $hasApprovedTimeOff,
-            'dinasLuar' => $dinasLuar !== null ? [
-                'id' => $dinasLuar->id,
-                'destination_location' => $dinasLuar->destination_location,
-                'scheduled_start_time' => $dinasLuar->scheduled_start_time,
-                'status' => $dinasLuar->status->value,
-            ] : null,
             'effectiveStartIso' => $effectiveStart?->toIso8601String(),
             'effectiveEndIso' => $effectiveEnd?->toIso8601String(),
             'closeDeadlineIso' => $closeDeadline->toIso8601String(),
@@ -227,7 +221,24 @@ class OfficeAttendanceController extends Controller
             'recentLogs' => $recentLogs,
             'activeTab' => $activeTab,
             'visitData' => [
-                'activeVisit' => $activeVisit,
+                'activeVisit' => $activeVisit !== null ? [
+                    'id' => $activeVisit->id,
+                    'outlet_location_id' => $activeVisit->outlet_location_id,
+                    'visit_in_at' => $activeVisit->visit_in_at?->toIso8601String(),
+                    'visit_status' => $activeVisit->visit_status->value,
+                    'verification_status' => $activeVisit->verification_status->value,
+                    'visit_in_notes' => $activeVisit->visit_in_notes,
+                    'visit_in_distance_m' => $activeVisit->visit_in_distance_m !== null ? (float) $activeVisit->visit_in_distance_m : null,
+                    'outlet_radius_m' => (int) ($activeVisit->outlet_radius_m ?? $activeVisit->outletLocation->radius_m),
+                    'outlet_location' => [
+                        'id' => $activeVisit->outletLocation->id,
+                        'name' => $activeVisit->outletLocation->name,
+                        'code' => $activeVisit->outletLocation->code,
+                        'address' => $activeVisit->outletLocation->address,
+                        'timezone' => $activeVisit->outletLocation->timezone,
+                        'radius_m' => $activeVisit->outletLocation->radius_m,
+                    ],
+                ] : null,
                 'todayVisits' => $todayVisits,
                 'recentOutlets' => $recentOutlets,
                 'activityCategories' => $activityCategories,
@@ -327,12 +338,11 @@ class OfficeAttendanceController extends Controller
         $shift = $schedule?->shift;
         $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDay($user, $workDate);
         $isDayOff = ! $isEffectiveWorkDay || $shift === null;
-        $dinasLuar = $this->scheduleResolver->dinasLuarForDate($user->id, $workDate);
 
-        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift, $dinasLuar);
-        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, $dinasLuar);
+        $effectiveStart = $this->scheduleResolver->effectiveStartTime($workDate, $timezone, $shift);
+        $effectiveEnd = $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
-        $retryDeadline = (! $isEffectiveWorkDay && $dinasLuar === null)
+        $retryDeadline = ! $isEffectiveWorkDay
             ? $endOfDay
             : ($effectiveEnd ?? $endOfDay);
 
@@ -352,7 +362,7 @@ class OfficeAttendanceController extends Controller
                 ]);
             }
             $isRetry = true;
-        } elseif ((! $isDayOff || $dinasLuar !== null) && $effectiveStart !== null && $effectiveEnd !== null) {
+        } elseif (! $isDayOff && $effectiveStart !== null && $effectiveEnd !== null) {
             $openAt = $effectiveStart->subHours(2);
             $clampedEffectiveEnd = $effectiveEnd->greaterThan($endOfDay) ? $endOfDay : $effectiveEnd;
             if ($nowLocal->lessThan($openAt) || $nowLocal->greaterThanOrEqualTo($clampedEffectiveEnd)) {
@@ -388,16 +398,16 @@ class OfficeAttendanceController extends Controller
         $isRetryAfterEnd = $isRetry && $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
         $lateMinutes = 0;
 
-        if ((! $isDayOff || $dinasLuar !== null) && $effectiveStart !== null) {
-            $grace = $shift !== null ? $shift->grace_period_minutes : 10;
+        if (! $isDayOff && $effectiveStart !== null) {
+            $grace = $shift->grace_period_minutes;
             $lateCutoff = $effectiveStart->addMinutes($grace);
             if ($nowLocal->greaterThan($lateCutoff)) {
                 $lateMinutes = max(1, (int) ceil(($effectiveStart->diffInSeconds($nowLocal) - $grace * 60) / 60));
             }
         }
 
-        $requiresDayOffNotes = $isDayOff && $dinasLuar === null;
-        $requiresClockInNotes = $geoEval['requires_notes'] || $requiresDayOffNotes || $isRetryAfterEnd;
+        $requiresDayOffNotes = $isDayOff;
+        $requiresClockInNotes = $geoEval['requires_notes'] || $requiresDayOffNotes || $isRetry;
         if ($requiresClockInNotes && mb_strlen($notes) < 10) {
             throw ValidationException::withMessages([
                 'notes' => ['Alasan wajib diisi minimal 10 karakter saat di luar radius kantor, akurasi GPS rendah, hari libur, atau absen ulang.'],
@@ -406,13 +416,9 @@ class OfficeAttendanceController extends Controller
 
         $isLatePermission = (bool) ($validated['is_late_permission'] ?? false);
         if ($isLatePermission) {
-            $latePermissionError = 'Izin masuk siang hanya berlaku saat terlambat pada hari kerja efektif tanpa Dinas Luar.';
+            $latePermissionError = 'Izin masuk siang hanya berlaku saat terlambat pada hari kerja efektif.';
 
             if ($lateMinutes <= 0) {
-                throw ValidationException::withMessages(['is_late_permission' => [$latePermissionError]]);
-            }
-
-            if ($dinasLuar !== null) {
                 throw ValidationException::withMessages(['is_late_permission' => [$latePermissionError]]);
             }
 
@@ -433,7 +439,7 @@ class OfficeAttendanceController extends Controller
             file: $photo,
             userId: $user->id,
             nik: $user->nik,
-            locationLabel: $dinasLuar !== null ? "Dinas: {$dinasLuar->destination_location}" : $office->name,
+            locationLabel: $office->name,
             lat: $lat,
             lng: $lng,
             accuracyM: $accuracyM,
@@ -450,7 +456,6 @@ class OfficeAttendanceController extends Controller
                 $user,
                 $office,
                 $shift,
-                $dinasLuar,
                 $workDate,
                 $nowUtc,
                 $nowLocal,
@@ -521,9 +526,9 @@ class OfficeAttendanceController extends Controller
                     }
                     $lockedAttemptNo = $lockedLastRejected->attempt_no + 1;
                     $lockedIsRetryAfterEnd = $effectiveEnd !== null && $nowLocal->greaterThanOrEqualTo($effectiveEnd);
-                    if ($lockedIsRetryAfterEnd && mb_strlen($notes) < 10) {
+                    if (mb_strlen($notes) < 10) {
                         throw ValidationException::withMessages([
-                            'notes' => ['Alasan wajib diisi minimal 10 karakter saat absen ulang setelah jam kerja berakhir.'],
+                            'notes' => ['Alasan wajib diisi minimal 10 karakter saat absen ulang.'],
                         ]);
                     }
                 }
@@ -555,8 +560,6 @@ class OfficeAttendanceController extends Controller
                 if ($isDayOff) {
                     $flags[] = 'OFF_DAY_ATTENDANCE';
                 }
-                if ($dinasLuar !== null) {
-                }
                 if ($isLatePermission) {
                     $flags[] = 'LATE_PERMISSION';
                 }
@@ -567,7 +570,6 @@ class OfficeAttendanceController extends Controller
                     'user_id' => $user->id,
                     'location_id' => $office->id,
                     'shift_id' => $shift?->id,
-                    'leave_request_id' => $dinasLuar?->id,
                     'schedule_start_time' => $effectiveStart?->format('H:i:s'),
                     'schedule_end_time' => $effectiveEnd?->format('H:i:s'),
                     // @phpstan-ignore nullsafe.neverNull (Larastan treats the resolved shift as non-null)
@@ -629,6 +631,15 @@ class OfficeAttendanceController extends Controller
             return response()->json(['attendance' => $log, 'idempotent_replay' => true]);
         }
 
+        if ($log->clock_in_status === VerificationStatus::PENDING_REVIEW) {
+            StatusChangedNotification::notifyHrAdmins(
+                $user->id,
+                'Absensi Perlu Tinjauan',
+                "{$user->name} melakukan Clock-In yang perlu ditinjau ({$office->name}).",
+                '/admin/dashboard',
+            );
+        }
+
         return response()->json(['attendance' => $log], 201);
     }
 
@@ -664,7 +675,7 @@ class OfficeAttendanceController extends Controller
 
         /** @var AttendanceLog|null $log */
         $log = AttendanceLog::query()
-            ->with(['location', 'shift', 'leaveRequest'])
+            ->with(['location', 'shift'])
             ->where('user_id', $user->id)
             ->where('is_active_attempt', 1)
             ->where('clock_in_status', '!=', VerificationStatus::REJECTED)
@@ -709,7 +720,7 @@ class OfficeAttendanceController extends Controller
 
         $effectiveEnd = $log->schedule_end_time !== null
             ? CarbonImmutable::parse("{$workDate} {$log->schedule_end_time}", $timezone)
-            : $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift, null);
+            : $this->scheduleResolver->effectiveEndTime($workDate, $timezone, $shift);
 
         $endOfDay = CarbonImmutable::parse("{$workDate} 23:59:59", $timezone);
         $closeCap = ! $isEffectiveWorkDay
@@ -932,6 +943,16 @@ class OfficeAttendanceController extends Controller
             $this->imageEvidence->delete($photoPath);
 
             return response()->json(['attendance' => $updatedLog, 'idempotent_replay' => true]);
+        }
+
+        if ($updatedLog->clock_out_status === VerificationStatus::PENDING_REVIEW) {
+            $branchName = $log->location->name;
+            StatusChangedNotification::notifyHrAdmins(
+                $user->id,
+                'Absensi Perlu Tinjauan',
+                "{$user->name} melakukan Clock-Out yang perlu ditinjau ({$branchName}).",
+                '/admin/dashboard',
+            );
         }
 
         return response()->json(['attendance' => $updatedLog]);

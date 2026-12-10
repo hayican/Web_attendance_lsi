@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Auth;
 
-use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Http\Responses\LoginResponse;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,7 +23,7 @@ class ConsentController extends Controller
         }
 
         if ($user->consent_accepted_at !== null) {
-            return redirect()->to($this->homeUrl($user));
+            return redirect()->to(LoginResponse::landingPath($request, $user));
         }
 
         return Inertia::render('auth/Consent');
@@ -38,7 +38,7 @@ class ConsentController extends Controller
             'consent_accepted_at' => now(),
         ]);
 
-        return redirect()->to($this->homeUrl($user));
+        return redirect()->to(LoginResponse::landingPath($request, $user));
     }
 
     public function decline(Request $request): RedirectResponse
@@ -51,13 +51,5 @@ class ConsentController extends Controller
         return redirect()->route('login')->withErrors([
             'email' => 'Harap setujui akses kamera dan lokasi GPS jika ingin absen',
         ]);
-    }
-
-    private function homeUrl(User $user): string
-    {
-        return match ($user->role) {
-            UserRole::HR_ADMIN => '/admin/dashboard',
-            default => '/attendance/office',
-        };
     }
 }

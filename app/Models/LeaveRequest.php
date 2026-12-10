@@ -17,8 +17,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon $start_date
  * @property Carbon $end_date
  * @property string $total_days
- * @property string|null $destination_location
- * @property string|null $scheduled_start_time
+ * @property string|null $attachment_path
+ * @property list<string>|null $attachment_paths
  * @property LeaveStatus $status
  * @property-read User $user
  */
@@ -28,10 +28,9 @@ use Illuminate\Support\Carbon;
     'start_date',
     'end_date',
     'total_days',
-    'destination_location',
-    'scheduled_start_time',
     'reason',
     'attachment_path',
+    'attachment_paths',
     'status',
     'reviewed_by',
     'reviewed_at',
@@ -48,6 +47,7 @@ class LeaveRequest extends Model
             'type' => LeaveType::class,
             'status' => LeaveStatus::class,
             'start_date' => 'date',
+            'attachment_paths' => 'array',
             'end_date' => 'date',
             'total_days' => 'decimal:1',
             'reviewed_at' => 'datetime',

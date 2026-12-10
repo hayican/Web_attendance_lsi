@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\UserRole;
 use App\Http\Controllers\Admin\EmployeeProfileController;
 use App\Http\Controllers\Admin\ExportController;
 use App\Http\Controllers\Admin\HrDashboardController;
@@ -20,6 +19,7 @@ use App\Http\Controllers\Admin\MasterData\ShiftController;
 use App\Http\Controllers\Admin\MasterData\ShiftPatternController;
 use App\Http\Controllers\Admin\MasterData\UserAdminController;
 use App\Http\Controllers\Admin\MasterDataController;
+use App\Http\Controllers\Attendance\AttendanceRequestController;
 use App\Http\Controllers\Attendance\HistoryController;
 use App\Http\Controllers\Attendance\OfficeAttendanceController;
 use App\Http\Controllers\Attendance\SalesVisitController;
@@ -27,6 +27,7 @@ use App\Http\Controllers\Auth\ConsentController;
 use App\Http\Controllers\Leave\LeaveController;
 use App\Http\Controllers\Security\EvidenceController;
 use App\Http\Controllers\Security\TokenController;
+use App\Http\Responses\LoginResponse;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -43,21 +44,27 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
     Route::post('notifications/read-all', function (Request $request) {
         $request->user()?->unreadNotifications()->update(['read_at' => now('UTC')]);
 
-        return back();
-    })->name('notifications.read-all');
+        return $request->wantsJson()
+            ? response()->json(['ok' => true])
+            : back();
+    })->middleware('throttle:60,1')->name('notifications.read-all');
+
+    Route::post('notifications/{id}/read', function (Request $request, string $id) {
+        /** @var User $user */
+        $user = $request->user();
+        $notification = $user->notifications()->whereKey($id)->firstOrFail();
+        $notification->markAsRead();
+
+        return ($request->expectsJson() || $request->wantsJson())
+            ? response()->json(['ok' => true])
+            : back();
+    })->middleware('throttle:60,1')->name('notifications.read');
 
     Route::get('dashboard', function (Request $request) {
         /** @var User $user */
         $user = $request->user();
 
-        if ($user->role === UserRole::HR_ADMIN) {
-            $isMobile = $request->header('Sec-CH-UA-Mobile') === '?1'
-                || preg_match('/(Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile)/i', (string) $request->userAgent()) === 1;
-
-            return redirect()->to($isMobile ? '/admin/absen-saya' : '/admin/dashboard');
-        }
-
-        return redirect()->to('/attendance/office');
+        return redirect()->to(LoginResponse::landingPath($request, $user));
     })->name('dashboard');
 
     Route::middleware('role:EMPLOYEE,HR_ADMIN')->group(function () {
@@ -70,15 +77,18 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('attendance/sales', fn () => redirect('/attendance/office?tab=kunjungan'))->name('attendance.sales');
         Route::get('attendance/sales/outlets', [SalesVisitController::class, 'searchOutlets'])->name('attendance.sales.outlets');
         Route::post('attendance/sales/noo', [SalesVisitController::class, 'storeNoo'])->name('attendance.sales.noo');
-        Route::post('attendance/sales/visit-in', [SalesVisitController::class, 'visitIn'])->name('attendance.sales.visit-in');
+        Route::post('attendance/sales/visit-in', [SalesVisitController::class, 'visitIn'])->middleware('throttle:30,1')->name('attendance.sales.visit-in');
         Route::post('attendance/sales/{visit}/cancel', [SalesVisitController::class, 'cancelVisitIn'])->name('attendance.sales.cancel');
-        Route::post('attendance/sales/{visit}/visit-out', [SalesVisitController::class, 'visitOut'])->name('attendance.sales.visit-out');
+        Route::post('attendance/sales/{visit}/visit-out', [SalesVisitController::class, 'visitOut'])->middleware('throttle:30,1')->name('attendance.sales.visit-out');
     });
 
     Route::get('attendance/history', [HistoryController::class, 'index'])->name('attendance.history');
 
+    Route::post('attendance-requests', [AttendanceRequestController::class, 'store'])->middleware('throttle:20,1')->name('attendance-requests.store');
+    Route::post('attendance-requests/{attendanceRequest}/cancel', [AttendanceRequestController::class, 'cancel'])->name('attendance-requests.cancel');
+
     Route::get('leave', [LeaveController::class, 'index'])->name('leave.index');
-    Route::post('leave', [LeaveController::class, 'store'])->name('leave.store');
+    Route::post('leave', [LeaveController::class, 'store'])->middleware('throttle:20,1')->name('leave.store');
     Route::post('leave/{leaveRequest}/cancel', [LeaveController::class, 'cancelOwn'])->name('leave.cancel');
 
     Route::middleware('role:HR_ADMIN')->prefix('admin')->name('admin.')->group(function () {
@@ -100,6 +110,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:10,1')->name('exports.sales-visits');
         Route::get('exports/audit', [ExportController::class, 'auditInternal'])->middleware('throttle:10,1')->name('exports.audit');
 
+        Route::post('attendance-requests/{attendanceRequest}/approve', [AttendanceRequestController::class, 'approve'])->name('attendance-requests.approve');
+        Route::post('attendance-requests/{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('attendance-requests.reject');
         Route::get('leaves', [LeaveApprovalController::class, 'index'])->name('leaves.index');
         Route::post('leaves/{leaveRequest}/approve', [LeaveApprovalController::class, 'approve'])->name('leaves.approve');
         Route::post('leaves/{leaveRequest}/reject', [LeaveApprovalController::class, 'reject'])->name('leaves.reject');

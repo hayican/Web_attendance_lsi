@@ -44,6 +44,7 @@
 
     const FLAG_LABELS: Record<string, string> = {
         OUT_OF_RADIUS: 'Di luar radius',
+        OUT_OF_RADIUS_VISIT_OUT: 'Visit Out di luar radius',
         UNCERTAIN_ACCURACY: 'Akurasi GPS meragukan',
         LOW_ACCURACY: 'Sinyal GPS lemah',
         SHARED_DEVICE: 'Perangkat dipakai bersama',

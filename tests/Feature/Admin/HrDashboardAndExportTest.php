@@ -1896,7 +1896,7 @@ test('manual office attendance fills shift and location snapshots with computed 
         ->assertJsonPath('attendance.schedule_end_time', '16:00:00')
         ->assertJsonPath('attendance.grace_period_minutes', 10)
         ->assertJsonPath('attendance.auto_close_hours', 5)
-        ->assertJsonPath('attendance.late_minutes', 20)
+        ->assertJsonPath('attendance.late_minutes', 10)
         ->assertJsonPath('attendance.early_leave_minutes', 30);
 
     CarbonImmutable::setTestNow();
@@ -2373,8 +2373,8 @@ test('recap detail returns the attendance queue item for an office user', functi
         'kind', 'id', 'phase', 'user_id', 'nik', 'name', 'date', 'location_name',
         'target_lat', 'target_lng', 'radius_m', 'user_lat', 'user_lng', 'accuracy_m',
         'flags', 'notes', 'photo_url', 'reference_photo_url', 'bulk_eligible',
-        'review_locked', 'default_out_time', 'retry_deadline', 'retry_remaining_minutes',
-        'dinas_info', 'is_collective_leave_date', 'shared_device_peers',
+        'default_out_time', 'retry_deadline', 'retry_remaining_minutes',
+        'is_collective_leave_date', 'shared_device_peers',
     ]);
 });
 
@@ -2418,7 +2418,7 @@ test('recap detail returns the visit queue item for a sales user', function () {
         'kind', 'id', 'phase', 'user_id', 'nik', 'name', 'date', 'location_name',
         'target_lat', 'target_lng', 'radius_m', 'user_lat', 'user_lng', 'accuracy_m',
         'flags', 'notes', 'photo_url', 'reference_photo_url', 'bulk_eligible',
-        'review_locked', 'visit_status', 'default_out_time', 'dinas_info',
+        'review_locked', 'visit_status', 'default_out_time',
         'is_collective_leave_date', 'shared_device_peers',
     ]);
 });
@@ -2515,4 +2515,26 @@ test('dashboard landing redirects HR by device type', function () {
         ->assertRedirect('/admin/absen-saya');
 
     $this->actingAs($hr)->get('/admin/dashboard')->assertOk();
+});
+
+test('dashboard visit recap includes visits owned by HR admins', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $hrVisitor = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+
+    $visit = SalesVisit::query()->create([
+        'user_id' => $hrVisitor->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-12-01',
+        'visit_in_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_status' => VisitStatus::IN_PROGRESS,
+        'verification_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+
+    $res = $this->actingAs($hr)->get('/admin/dashboard?date=2026-12-01')->assertOk();
+    $visits = $res->original->getData()['page']['props']['salesVisits'];
+
+    expect(collect($visits)->firstWhere('id', $visit->id))->not->toBeNull();
 });

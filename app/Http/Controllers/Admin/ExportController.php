@@ -13,6 +13,7 @@ use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Exports\TabularReportExport;
 use App\Http\Controllers\Controller;
+use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\ExportMapping;
 use App\Models\Holiday;
@@ -100,7 +101,6 @@ class ExportController extends Controller
             ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
 
         $leaveDaysByUserDate = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type,scheduled_start_time')
             ->whereIn('user_id', $officeUserIds)
             ->whereDate('leave_date', '>=', $startDate)
             ->whereDate('leave_date', '<=', $endDate)
@@ -158,7 +158,6 @@ class ExportController extends Controller
             }
 
             $todayLeave = $leaveDaysByUserDate->get($user->id.'|'.$todayLocal);
-            $dinasLeave = null;
 
             $todayHolidays = $holidaysByDate->get($todayLocal, Collection::empty())
                 ->filter(fn (Holiday $holiday): bool => $holiday->location_id === null
@@ -178,7 +177,7 @@ class ExportController extends Controller
                 continue;
             }
 
-            $effectiveEnd = $this->scheduleResolver->effectiveEndTime($todayLocal, $tz, $shift, $dinasLeave);
+            $effectiveEnd = $this->scheduleResolver->effectiveEndTime($todayLocal, $tz, $shift);
 
             if ($effectiveEnd !== null && $nowLocal->lessThan($effectiveEnd)) {
                 $todayWindowOpen = true;
@@ -273,19 +272,18 @@ class ExportController extends Controller
                 $isHoliday = $dayHolidays->isNotEmpty();
                 $isCollectiveLeave = $dayHolidays->contains(
                     fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
-                );
+                ) && $this->balanceService->isBaseWorkDay($user, $dateStr);
                 $isDayOff = ! $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $isHoliday, $schedule) || $shift === null;
 
                 $approvedLeave = $leaveDaysByUserDate->get($key);
-                $dinasLeave = null;
 
                 $dayLogs = $logsByUserDate->get($key, Collection::empty());
                 $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
 
                 $logShift = $log?->shift;
                 $hasValidAttendance = $log !== null
-                    && in_array($log->clock_in_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
-                    && in_array($log->clock_out_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true)
+                    && $log->clock_in_status === VerificationStatus::APPROVED
+                    && $log->clock_out_status === VerificationStatus::APPROVED
                     && $log->clock_out_at !== null;
                 $isCollectivePresent = $isDayOff && $isCollectiveLeave && $hasValidAttendance;
 
@@ -347,7 +345,7 @@ class ExportController extends Controller
                         ? ''
                         : ($log->clock_out_at?->setTimezone($tz)->format('H:i') ?? '');
                 } else {
-                    $effectiveEnd = $this->scheduleResolver->effectiveEndTime($dateStr, $tz, $shift, $dinasLeave);
+                    $effectiveEnd = $this->scheduleResolver->effectiveEndTime($dateStr, $tz, $shift);
                     $todayWindowClosed = $dateStr === $todayLocal
                         && $effectiveEnd !== null
                         && CarbonImmutable::now('UTC')->setTimezone($tz)->greaterThanOrEqualTo($effectiveEnd);
@@ -362,7 +360,7 @@ class ExportController extends Controller
                     $attCode, $checkIn, $checkOut, $overtimeIn, $overtimeOut,
                     '', '', '', '',
                     $timeOffCode, '', '', '',
-                    $user->officeLocation->name, $user->organization ?? '', $user->job_position ?? '', $user->job_level ?? '', $user->employment_status ?? '',
+                    $user->officeLocation->name, $user->organization ?? '', $user->job_position ?? '', '', $user->employment_status ?? '',
                     $user->join_date->toDateString(), '0',
                 ];
 
@@ -417,18 +415,13 @@ class ExportController extends Controller
             ->orderBy('visit_in_at')
             ->get();
 
-        $visitsByUserDate = $rangeVisits->groupBy(
-            fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString()
-        );
+        $visitCategoryNames = $this->visitCategoryNames($rangeVisits);
 
         $exportedVisits = $rangeVisits
             ->reject(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED)
             ->filter(fn (SalesVisit $visit): bool => $includeUnverified
                 || in_array($visit->verification_status, [VerificationStatus::AUTO_APPROVED, VerificationStatus::APPROVED], true));
 
-        $exportedByUserDate = $exportedVisits->groupBy(
-            fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString()
-        );
         $exportedByDate = $exportedVisits->groupBy(
             fn (SalesVisit $visit): string => $visit->visit_date->toDateString()
         );
@@ -445,30 +438,18 @@ class ExportController extends Controller
             $pendingInProgressCount = 0;
 
             if (! $includeUnverified) {
-                foreach ($visitsByUserDate as $groupKey => $dayVisits) {
-                    $nonCancelled = $dayVisits->reject(
-                        fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
-                    );
-
-                    if ($nonCancelled->isEmpty()) {
-                        continue;
-                    }
-
-                    $pending = $nonCancelled->filter(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW
+                $pending = $rangeVisits
+                    ->reject(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED)
+                    ->filter(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW
                         || $visit->visit_status === VisitStatus::IN_PROGRESS);
 
-                    if ($pending->isEmpty()) {
-                        continue;
-                    }
-
-                    $pendingReviewCount += $pending
-                        ->filter(fn (SalesVisit $visit): bool => $visit->visit_status !== VisitStatus::IN_PROGRESS
-                            && $visit->verification_status === VerificationStatus::PENDING_REVIEW)
-                        ->count();
-                    $pendingInProgressCount += $pending
-                        ->filter(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::IN_PROGRESS)
-                        ->count();
-                }
+                $pendingReviewCount = $pending
+                    ->filter(fn (SalesVisit $visit): bool => $visit->visit_status !== VisitStatus::IN_PROGRESS
+                        && $visit->verification_status === VerificationStatus::PENDING_REVIEW)
+                    ->count();
+                $pendingInProgressCount = $pending
+                    ->filter(fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::IN_PROGRESS)
+                    ->count();
             }
 
             if ($pendingLeaveCount > 0 || $pendingReviewCount > 0 || $pendingInProgressCount > 0) {
@@ -499,71 +480,11 @@ class ExportController extends Controller
             }
         }
 
-        $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
-        $absentCode = (string) ($mappings['attendance_absent'] ?? 'A');
-
-        $holidaysByDate = Holiday::query()
-            ->whereDate('holiday_date', '>=', $startDate)
-            ->whereDate('holiday_date', '<=', $endDate)
-            ->get(['holiday_date', 'location_id', 'holiday_type'])
-            ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
-
-        $schedulesByUserDate = UserShiftSchedule::query()
-            ->whereIn('user_id', $salesUserIds)
-            ->whereDate('work_date', '>=', $startDate)
-            ->whereDate('work_date', '<=', $endDate)
-            ->get()
-            ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
-
-        $leaveDaysByUserDate = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type')
-            ->whereIn('user_id', $salesUserIds)
-            ->whereDate('leave_date', '>=', $startDate)
-            ->whereDate('leave_date', '<=', $endDate)
-            ->where('status', LeaveDayStatus::APPROVED)
-            ->get()
-            ->keyBy(fn (LeaveRequestDay $day): string => $day->user_id.'|'.$day->leave_date->toDateString());
-
-        $todayLocalByUser = [];
-        foreach ($salesUsers as $salesUser) {
-            $todayLocalByUser[$salesUser->id] = CarbonImmutable::now('UTC')
-                ->setTimezone($salesUser->officeLocation->timezone)
-                ->toDateString();
-        }
-
         $rows = [];
         $cursor = $start;
 
         while ($cursor->lessThanOrEqualTo($end)) {
             $dateStr = $cursor->toDateString();
-
-            foreach ($salesUsers as $user) {
-                if ($user->join_date->toDateString() > $dateStr) {
-                    continue;
-                }
-
-                if ($user->deactivated_at !== null && $user->deactivated_at->toDateString() < $dateStr) {
-                    continue;
-                }
-
-                $key = $user->id.'|'.$dateStr;
-                $dayVisits = $visitsByUserDate->get($key, Collection::empty());
-                $nonCancelled = $dayVisits->reject(
-                    fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
-                );
-                $dayExported = $exportedByUserDate->get($key, Collection::empty());
-
-                if ($dayExported->isNotEmpty()
-                    && ! $dayExported->every(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::REJECTED)) {
-                    continue;
-                }
-
-                if (! $includeUnverified && $nonCancelled->contains(fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::PENDING_REVIEW
-                    || $visit->visit_status === VisitStatus::IN_PROGRESS)) {
-                    continue;
-                }
-
-            }
 
             /** @var Collection<int, SalesVisit> $dayExportRows */
             $dayExportRows = $exportedByDate->get($dateStr, Collection::empty());
@@ -592,7 +513,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $coord, $visit->outletLocation->name.' - '.$inLabel, $flag, $statusLabel,
+                        $coord, $this->withVisitCategory($visit->outletLocation->name.' - '.$inLabel, $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
                 }
 
@@ -606,7 +527,7 @@ class ExportController extends Controller
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $outCoord, trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $flag, $statusLabel,
+                        $outCoord, $this->withVisitCategory(trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
                 }
             }
@@ -685,6 +606,8 @@ class ExportController extends Controller
             ->get()
             ->groupBy(fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString());
 
+        $visitCategoryNames = $this->visitCategoryNames($visitsByUserDate->flatten(1));
+
         $rows = [];
         $cursor = $start;
 
@@ -733,7 +656,7 @@ class ExportController extends Controller
                     '-', '-', '-', '', '', '-', '-', '-', '', '', '',
                 ];
 
-                if ($user->role === UserRole::EMPLOYEE && $visitsByUserDate->has($key)) {
+                if ($visitsByUserDate->has($key)) {
                     $dayVisits = $visitsByUserDate->get($key, Collection::empty());
 
                     if ($leaveLabel !== null) {
@@ -770,7 +693,7 @@ class ExportController extends Controller
                             $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
                             $row[14] = $visit->reviewed_at?->setTimezone($visitTz)->format('Y-m-d H:i:s') ?? '-';
                             $row[15] = implode('|', $visit->anomaly_flags ?? []);
-                            $row[16] = $visit->cancel_reason ?? $visit->visit_in_notes ?? $visit->visit_notes ?? '';
+                            $row[16] = $this->withVisitCategory($visit->cancel_reason ?? $visit->visit_in_notes ?? $visit->visit_notes ?? '', $visit, $visitCategoryNames);
                             $row[17] = $visit->reject_reason ?? '';
                             $rows[] = $row;
                         }
@@ -810,16 +733,20 @@ class ExportController extends Controller
                         $summaryRow[16] = 'Rentang lapangan: '.$summaryRow[8].' - '.$summaryRow[9];
                         $rows[] = $summaryRow;
 
-                        continue;
+                        if ($log === null) {
+                            continue;
+                        }
                     }
 
-                    $row = $baseRow;
-                    $row[11] = ! $isEffectiveWorkDay
-                        ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
-                        : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
-                    $rows[] = $row;
+                    if ($dayVisits->isEmpty()) {
+                        $row = $baseRow;
+                        $row[11] = ! $isEffectiveWorkDay
+                            ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
+                            : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
+                        $rows[] = $row;
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 if ($log !== null) {
@@ -844,11 +771,9 @@ class ExportController extends Controller
                     $row[10] = $duration !== null ? (string) $duration : '';
                     $row[11] = $log->clock_in_status === VerificationStatus::REJECTED
                         ? 'Alpa (Ditolak HR)'
-                        : ($log->leave_request_id !== null
-                            ? 'Dinas Luar'
-                            : ($isCollectiveLeave && ! $isValidCollectiveAttendance
-                                ? 'Cuti Bersama (Kehadiran Belum Sah)'
-                                : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir')));
+                        : ($isCollectiveLeave && ! $isValidCollectiveAttendance
+                            ? 'Cuti Bersama (Kehadiran Belum Sah)'
+                            : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir'));
                     $row[12] = $verification;
                     $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
                     $row[14] = $reviewedAt?->setTimezone($timezone)->format('Y-m-d H:i:s') ?? '-';
@@ -947,6 +872,42 @@ class ExportController extends Controller
         }
 
         return [$start, $end, $actor, (string) ($validated['format'] ?? 'csv')];
+    }
+
+    /**
+     * @param  Collection<int, SalesVisit>  $visits
+     * @return array<int, string>
+     */
+    private function visitCategoryNames(Collection $visits): array
+    {
+        $ids = $visits
+            ->flatMap(fn (SalesVisit $visit): array => is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
+                ? array_map('intval', $visit->activity_category_ids)
+                : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []))
+            ->unique()
+            ->values();
+
+        return $ids->isEmpty()
+            ? []
+            : ActivityCategory::query()->whereIn('id', $ids)->pluck('name', 'id')->all();
+    }
+
+    /**
+     * @param  array<int, string>  $categoryNames
+     */
+    private function withVisitCategory(string $text, SalesVisit $visit, array $categoryNames): string
+    {
+        $ids = is_array($visit->activity_category_ids) && $visit->activity_category_ids !== []
+            ? array_map('intval', $visit->activity_category_ids)
+            : ($visit->activity_category_id !== null ? [(int) $visit->activity_category_id] : []);
+        $label = implode(', ', array_values(array_filter(array_map(
+            fn (int $id): ?string => $categoryNames[$id] ?? null,
+            $ids,
+        ))));
+
+        return $label !== ''
+            ? trim($text.' | Kategori: '.$label, " \t\n\r\0\x0B|")
+            : $text;
     }
 
     /**

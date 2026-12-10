@@ -36,6 +36,7 @@
         users,
         locations,
         divisions = [],
+        allDivisions = undefined,
         options = {},
         shifts,
         patterns,
@@ -86,6 +87,7 @@
     const activeOffices = $derived(offices.filter((o) => o.status === 'ACTIVE'));
     const activeShifts = $derived(shifts.filter((s) => s.is_active));
     const activePatterns = $derived(patterns.filter((p) => p.is_active));
+    const divisionList = $derived(allDivisions ?? divisions);
 
     async function sendJson(
         url: string,
@@ -180,7 +182,7 @@
                 label: `Outlet & NOO (${outlets.length})${pendingNooCount ? `, ${pendingNooCount} NOO` : ''}`,
             },
             { key: 'categories', label: `Kategori Aktivitas (${categories.length})` },
-            { key: 'divisions', label: `Divisi (${divisions.length})` },
+            { key: 'divisions', label: `Divisi (${divisionList.length})` },
             { key: 'holidays', label: `Hari Libur (${holidays.length})` },
         ] as tab (tab.key)}
             <button
@@ -223,7 +225,7 @@
     {:else if activeTab === 'outlets'}
         <OutletsTab {outlets} {busy} {sendJson} bind:search={outletSearch} />
     {:else if activeTab === 'divisions'}
-        <DivisionsTab {divisions} {busy} {sendJson} />
+        <DivisionsTab divisions={divisionList} {busy} {sendJson} />
     {:else if activeTab === 'categories'}
         <CategoriesTab {categories} {busy} {sendJson} />
     {:else if activeTab === 'holidays'}

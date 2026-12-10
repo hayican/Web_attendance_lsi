@@ -524,6 +524,58 @@ test('retry after rejected clock-in is blocked once effective_end_time passes an
     CarbonImmutable::setTestNow();
 });
 
+test('retry after rejected clock-in requires ten-character notes before effective end', function () {
+    Storage::fake('local');
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    [$user, $location, $shift] = setupOfficeUser('Asia/Jakarta', '08:00:00', '16:00:00');
+
+    AttendanceLog::query()->create([
+        'user_id' => $user->id,
+        'location_id' => $location->id,
+        'shift_id' => $shift->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 0,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:05:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::REJECTED,
+        'clock_in_reject_reason' => 'Foto buram',
+    ]);
+
+    $tokens = app(TokenGuardService::class);
+    $gps = $tokens->issueGpsSessionToken($user->id);
+    $cam = $tokens->issueCameraToken($user->id);
+
+    $payload = [
+        'lat' => (float) $location->latitude,
+        'lng' => (float) $location->longitude,
+        'accuracy_m' => 10,
+        'gps_session_token' => $gps['token'],
+        'camera_token' => $cam['token'],
+        'photo' => UploadedFile::fake()->image('retry.jpg', 320, 240),
+    ];
+
+    $this->actingAs($user)
+        ->postJson('/attendance/office/clock-in', [
+            ...$payload,
+            'idempotency_key' => (string) Str::uuid(),
+            'notes' => 'pendek',
+        ])->assertUnprocessable()
+        ->assertJsonValidationErrors('notes');
+
+    $this->actingAs($user)
+        ->postJson('/attendance/office/clock-in', [
+            ...$payload,
+            'idempotency_key' => (string) Str::uuid(),
+            'notes' => 'Foto lama buram, mohon absen ulang',
+        ])->assertCreated()
+        ->assertJsonPath('attendance.attempt_no', 2)
+        ->assertJsonPath('attendance.clock_in_status', VerificationStatus::AUTO_APPROVED->value);
+
+    CarbonImmutable::setTestNow();
+});
+
 test('close-missed command skips rejected clock-out rows and uses 23:59 deadline on holidays', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 22:00:00', 'Asia/Jakarta'));
 

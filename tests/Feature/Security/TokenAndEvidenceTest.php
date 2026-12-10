@@ -15,10 +15,12 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-test('gps_session_token and camera_token are single-use, user-bound, and enforce 120s stale / 300s expiry', function () {
+test('gps_session_token and camera_token are single-use, user-bound, and enforce 120s stale / 600s expiry', function () {
     $user = User::factory()->create();
     $otherUser = User::factory()->create();
     $guard = app(TokenGuardService::class);
+
+    expect(TokenGuardService::TTL_SECONDS)->toBe(600);
 
     $gps = $guard->issueGpsSessionToken($user->id);
 
@@ -45,11 +47,22 @@ test('gps_session_token and camera_token are single-use, user-bound, and enforce
     $camResult = $guard->consumeCameraToken($cam['token'], $user->id);
     expect($camResult['stale'])->toBeTrue();
 
-    // > 300s old token is rejected
+    // 590s old token is still valid (TTL raised to 600s)
+    $stillValid = $guard->issueGpsSessionToken($user->id);
+    Cache::put("gps_token:{$user->id}:{$stillValid['token']}", [
+        'user_id' => $user->id,
+        'issued_at' => now()->subSeconds(590)->timestamp,
+    ], 300);
+
+    $stillValidResult = $guard->consumeGpsSessionToken($stillValid['token'], $user->id);
+    expect($stillValidResult['stale'])->toBeTrue()
+        ->and($stillValidResult['age_seconds'])->toBeGreaterThanOrEqual(590);
+
+    // > 600s old token is rejected
     $expired = $guard->issueGpsSessionToken($user->id);
     Cache::put("gps_token:{$user->id}:{$expired['token']}", [
         'user_id' => $user->id,
-        'issued_at' => now()->subSeconds(305)->timestamp,
+        'issued_at' => now()->subSeconds(TokenGuardService::TTL_SECONDS + 5)->timestamp,
     ], 300);
 
     expect(fn () => $guard->consumeGpsSessionToken($expired['token'], $user->id))

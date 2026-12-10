@@ -623,6 +623,72 @@ test('shift creation rejects invalid clock times and NOO verification enforces P
     ])->assertUnprocessable();
 });
 
+test('active outlet created without code gets generated OUT code and NOO verification reuses it', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $response = $this->actingAs($hr)->postJson('/admin/locations', [
+        'type' => LocationType::OUTLET->value,
+        'name' => 'Toko Tanpa Kode',
+        'address' => 'Jl. Merdeka 10',
+        'latitude' => -7.2500,
+        'longitude' => 112.7500,
+        'radius_m' => 100,
+        'timezone' => 'Asia/Jakarta',
+        'work_days' => [1, 2, 3, 4, 5, 6],
+    ])->assertCreated();
+
+    $code = (string) $response->json('location.code');
+    expect($code)->toMatch('/^OUT-[A-Z0-9]{5}$/')
+        ->and(Location::query()
+            ->where('code', $code)
+            ->where('status', LocationStatus::ACTIVE->value)
+            ->exists())->toBeTrue();
+
+    $noo = Location::factory()->create([
+        'type' => LocationType::OUTLET,
+        'status' => LocationStatus::PENDING_VERIFICATION,
+        'code' => null,
+    ]);
+
+    $verified = $this->actingAs($hr)->postJson("/admin/locations/{$noo->id}/verify-noo", [
+        'status' => LocationStatus::ACTIVE->value,
+    ])->assertOk();
+
+    expect((string) $verified->json('location.code'))->toMatch('/^OUT-[A-Z0-9]{5}$/');
+});
+
+test('outlet code backfill migration fills active outlets without code only', function () {
+    $activeOutlet = Location::factory()->create([
+        'type' => LocationType::OUTLET,
+        'status' => LocationStatus::ACTIVE,
+        'code' => null,
+    ]);
+    $inactiveOutlet = Location::factory()->create([
+        'type' => LocationType::OUTLET,
+        'status' => LocationStatus::INACTIVE,
+        'code' => null,
+    ]);
+    $pendingOutlet = Location::factory()->create([
+        'type' => LocationType::OUTLET,
+        'status' => LocationStatus::PENDING_VERIFICATION,
+        'code' => null,
+    ]);
+    $office = Location::factory()->create([
+        'type' => LocationType::OFFICE,
+        'status' => LocationStatus::ACTIVE,
+        'code' => null,
+    ]);
+
+    $migration = require database_path('migrations/2026_12_14_000002_backfill_outlet_location_codes.php');
+    $migration->up();
+
+    expect($activeOutlet->fresh()->code)->toMatch('/^OUT-[A-Z0-9]{5}$/')
+        ->and($inactiveOutlet->fresh()->code)->toBeNull()
+        ->and($pendingOutlet->fresh()->code)->toBeNull()
+        ->and($office->fresh()->code)->toBeNull();
+});
+
 test('DatabaseSeeder sets email_verified_at on seeded accounts', function () {
     $this->seed(DatabaseSeeder::class);
 

@@ -40,7 +40,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $consent_accepted_at
  * @property string|null $organization
  * @property string|null $job_position
- * @property string|null $job_level
  * @property int|null $division_id
  * @property string|null $employment_status
  * @property bool $is_active
@@ -75,7 +74,6 @@ use Illuminate\Support\Carbon;
     'consent_accepted_at',
     'organization',
     'job_position',
-    'job_level',
     'division_id',
     'employment_status',
     'is_active',

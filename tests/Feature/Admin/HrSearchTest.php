@@ -92,7 +92,6 @@ test('HR search finds users, outlets, shifts, patterns, holidays, categories, an
         'start_date' => '2026-12-01',
         'end_date' => '2026-12-01',
         'total_days' => 1,
-        'destination_location' => 'Lokasi Find',
         'reason' => 'Keperluan Find',
         'status' => LeaveStatus::PENDING,
     ]);

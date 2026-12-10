@@ -13,6 +13,7 @@ use App\Models\AttendanceLog;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AntiFraudService;
 use App\Services\AttendanceHelperService;
 use App\Services\GeoLocationService;
@@ -71,11 +72,12 @@ class SalesVisitController extends Controller
                     });
             })
             ->when($queryText !== '', function ($query) use ($queryText): void {
-                $like = '%'.addcslashes($queryText, '%_\\').'%';
+                $escapedQuery = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $queryText);
+                $like = '%'.$escapedQuery.'%';
                 $query->where(function ($sub) use ($like): void {
-                    $sub->where('name', 'like', $like)
-                        ->orWhere('code', 'like', $like)
-                        ->orWhere('address', 'like', $like);
+                    $sub->whereRaw("name LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("code LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("address LIKE ? ESCAPE '!'", [$like]);
                 });
             })
             ->when($lat === null || $lng === null, fn ($query) => $query->limit(30))
@@ -193,6 +195,13 @@ class SalesVisitController extends Controller
             ], 409);
         }
 
+        StatusChangedNotification::notifyHrAdmins(
+            $user->id,
+            'Pengajuan Toko Baru (NOO)',
+            "{$user->name} mengajukan toko baru: {$result['outlet']->name}.",
+            '/admin/master-data?tab=outlets',
+        );
+
         return response()->json([
             'outlet' => $this->serializeOutlet($result['outlet'], 0.0),
         ], 201);
@@ -290,6 +299,7 @@ class SalesVisitController extends Controller
         $notes = trim((string) ($validated['notes'] ?? ''));
 
         $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+
         $this->tokenGuard->validateCameraToken((string) $validated['camera_token'], $user->id);
 
         $deviceId = $this->helper->resolveDeviceId($request);
@@ -517,8 +527,10 @@ class SalesVisitController extends Controller
 
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'activity_category_id' => ['required', 'integer', Rule::exists('activity_categories', 'id')->where('is_active', true)],
-            'visit_notes' => ['required', 'string', 'min:3', 'max:1000'],
+            'activity_category_ids' => ['nullable', 'array', 'max:20'],
+            'activity_category_ids.*' => ['integer', 'distinct', Rule::exists('activity_categories', 'id')->where('is_active', true)],
+            'activity_category_id' => ['nullable', 'integer', Rule::exists('activity_categories', 'id')->where('is_active', true)],
+            'visit_notes' => ['nullable', 'string', 'max:1000'],
             'lat' => ['required', 'numeric', 'between:-90,90'],
             'lng' => ['required', 'numeric', 'between:-180,180'],
             'accuracy_m' => ['required', 'numeric', 'min:0'],
@@ -566,8 +578,27 @@ class SalesVisitController extends Controller
         $outletLat = $visit->outlet_lat !== null ? (float) $visit->outlet_lat : (float) $outlet->latitude;
         $outletLng = $visit->outlet_lng !== null ? (float) $visit->outlet_lng : (float) $outlet->longitude;
         $outletRadiusM = $visit->outlet_radius_m ?? $outlet->radius_m;
-        /** @var ActivityCategory $category */
-        $category = ActivityCategory::query()->findOrFail((int) $validated['activity_category_id']);
+        $rawCategoryIds = $validated['activity_category_ids'] ?? [];
+        $categoryIds = is_array($rawCategoryIds) ? array_map('intval', $rawCategoryIds) : [];
+        $categoryIds = array_values(array_unique($categoryIds));
+
+        if ($categoryIds === [] && isset($validated['activity_category_id'])) {
+            $categoryIds = [(int) $validated['activity_category_id']];
+        }
+        $notes = trim((string) ($validated['visit_notes'] ?? ''));
+
+        if ($categoryIds === [] && $notes === '') {
+            throw ValidationException::withMessages([
+                'activity_category_ids' => ['Pilih minimal 1 kategori aktivitas atau isi catatan kunjungan.'],
+            ]);
+        }
+
+        $categories = ActivityCategory::query()
+            ->whereIn('id', $categoryIds)
+            ->get()
+            ->keyBy('id');
+        $exemptShortDuration = collect($categoryIds)
+            ->contains(fn (int $id): bool => (bool) $categories->get($id)?->exempt_short_duration);
 
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
@@ -587,13 +618,22 @@ class SalesVisitController extends Controller
             || in_array('UNCERTAIN_ACCURACY', $geoEval['flags'], true)
             || in_array('LOW_ACCURACY', $geoEval['flags'], true);
 
-        if ($notesRequired && mb_strlen(trim((string) $validated['visit_notes'])) < 10) {
+        if ($notesRequired && mb_strlen($notes) < 10) {
             throw ValidationException::withMessages([
                 'visit_notes' => ['Catatan Visit Out wajib diisi minimal 10 karakter karena di luar radius atau akurasi GPS rendah.'],
             ]);
         }
 
         $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
+        if ($categoryIds !== []) {
+            $activeCount = ActivityCategory::query()->whereIn('id', $categoryIds)->where('is_active', true)->count();
+
+            if ($activeCount !== count($categoryIds)) {
+                throw ValidationException::withMessages([
+                    'activity_category_ids' => ['Kategori aktivitas tidak valid atau sudah nonaktif.'],
+                ]);
+            }
+        }
 
         $deviceId = $this->helper->resolveDeviceId($request);
         $durationMinutes = $visit->visit_in_at !== null
@@ -612,7 +652,9 @@ class SalesVisitController extends Controller
                 $gpsTokenResult,
                 $nowUtc,
                 $durationMinutes,
-                $category,
+                $categoryIds,
+                $exemptShortDuration,
+                $notes,
                 $validated,
                 $lat,
                 $lng,
@@ -661,7 +703,7 @@ class SalesVisitController extends Controller
                     $outFlags[] = 'OFF_DAY_ATTENDANCE';
                 }
 
-                if ($durationMinutes < 3 && ! $category->exempt_short_duration) {
+                if ($durationMinutes < 3 && ! $exemptShortDuration) {
                     $outFlags[] = 'SHORT_DURATION';
                 }
 
@@ -675,8 +717,9 @@ class SalesVisitController extends Controller
                 $lockedVisit->update([
                     'visit_out_at' => $nowUtc,
                     'duration_minutes' => $durationMinutes,
-                    'activity_category_id' => $category->id,
-                    'visit_notes' => trim((string) $validated['visit_notes']),
+                    'activity_category_ids' => $categoryIds !== [] ? $categoryIds : null,
+                    'activity_category_id' => $categoryIds[0] ?? null,
+                    'visit_notes' => $notes !== '' ? $notes : null,
                     'visit_out_lat' => $lat,
                     'visit_out_lng' => $lng,
                     'visit_out_accuracy_m' => $accuracyM,

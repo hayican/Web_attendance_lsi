@@ -9,6 +9,7 @@
     import Upload from '@lucide/svelte/icons/upload';
     import EmployeeEditModal from '@/components/admin/EmployeeEditModal.svelte';
     import EmployeeWizardModal from '@/components/admin/EmployeeWizardModal.svelte';
+    import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import {
         contractAlertMeta,
         employmentStatusLabel,
@@ -19,7 +20,6 @@
     import {
         activeBadge,
         BADGE_BASE,
-        readCsvFile,
         type DivisionItem,
         type EligibleGantiHariOrigin,
         type LocationItem,
@@ -528,7 +528,7 @@
             {#if curBal}
                 <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-border bg-muted/40 p-2 font-mono text-[11px] tabular-nums text-foreground">
                     <span>Jatah: {curBal.base_quota}</span>
-                    <span>Prorata: -{curBal.prorated_deduction}</span>
+                    <span>Prorata: {Number(curBal.prorated_deduction) > 0 ? `-${curBal.prorated_deduction}` : '0'}</span>
                     <span>Cutber: -{curBal.collective_leave_deduction}</span>
                     <span>Terpakai: {curBal.used_days}</span>
                     <span>Pending: {curBal.pending_days}</span>
@@ -772,7 +772,6 @@
                         <span>Tahun:</span>
                         <Input bind:value={csvBalanceYear} type="number" class="h-8 w-28 text-xs" />
                     </label>
-                    <input type="file" accept=".csv,text/csv" onchange={(e) => readCsvFile(e, (t) => (csvBalanceText = t))} />
                     <a
                         class="ml-auto font-medium text-primary underline"
                         href="data:text/csv;charset=utf-8,nik%2Cyear%2Cadjustment_days%2Cnotes%0AOFF001%2C2026%2C2%2CSaldo%20awal%0ASLS001%2C2026%2C-1.5%2CKoreksi"
@@ -781,6 +780,21 @@
                         Unduh Template
                     </a>
                 </div>
+                <FileDropzone
+                    compact
+                    accept=".csv,text/csv"
+                    allowedExtensions={['.csv']}
+                    hint="Maksimal 2 MB"
+                    placeholder="Pilih file CSV atau tarik ke sini"
+                    onFilesChange={(next) => {
+                        const file = next[0];
+                        if (file) {
+                            void file.text().then((t) => {
+                                csvBalanceText = t;
+                            });
+                        }
+                    }}
+                />
                 <textarea bind:value={csvBalanceText} rows="4" class="w-full rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground"></textarea>
                 <div class="max-h-44 overflow-y-auto rounded border border-border">
                     <table class="w-full text-left text-xs">

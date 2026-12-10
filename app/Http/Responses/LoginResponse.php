@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureSingleSession;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
@@ -27,12 +28,19 @@ class LoginResponse implements LoginResponseContract
             return new JsonResponse(['two_factor' => false], 200);
         }
 
-        $target = match ($user?->role) {
-            UserRole::HR_ADMIN => '/admin/dashboard',
-            default => '/attendance/office',
-        };
+        return new RedirectResponse(self::landingPath($request, $user));
+    }
 
-        return new RedirectResponse($target);
+    public static function landingPath(Request $request, ?User $user): string
+    {
+        if ($user?->role === UserRole::HR_ADMIN) {
+            $isMobile = $request->header('Sec-CH-UA-Mobile') === '?1'
+                || preg_match('/(Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile)/i', (string) $request->userAgent()) === 1;
+
+            return $isMobile ? '/admin/absen-saya' : '/admin/dashboard';
+        }
+
+        return '/attendance/office';
     }
 
     /** PRD v8 single active session: the id must be stored before the client fires the redirect. */

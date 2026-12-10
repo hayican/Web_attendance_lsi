@@ -10,6 +10,7 @@ use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Models\AttendanceRequest;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
@@ -38,12 +39,22 @@ class LeaveApprovalController extends Controller
 
     public function index(Request $request): Response
     {
-        $items = LeaveRequest::query()
-            ->with(['user:id,nik,name,role,office_location_id', 'user.officeLocation:id,name,timezone', 'days', 'reviewer:id,name'])
-            ->whereIn('status', [LeaveStatus::PENDING, LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
+        $with = ['user:id,nik,name,role,office_location_id', 'user.officeLocation:id,name,timezone', 'days', 'reviewer:id,name'];
+
+        $pendingItems = LeaveRequest::query()
+            ->with($with)
+            ->where('status', LeaveStatus::PENDING)
+            ->latest('id')
+            ->get();
+
+        $historyItems = LeaveRequest::query()
+            ->with($with)
+            ->whereIn('status', [LeaveStatus::APPROVED, LeaveStatus::PARTIALLY_CANCELLED])
             ->latest('id')
             ->limit(100)
             ->get();
+
+        $items = $pendingItems->concat($historyItems)->unique('id')->values();
 
         $hrContext = $this->hrConflictContext($items);
         $rejectedByUserDate = $this->rejectedAttendanceLookup($items);
@@ -51,9 +62,12 @@ class LeaveApprovalController extends Controller
 
         $requests = $items->map(function (LeaveRequest $item) use ($hrContext, $rejectedByUserDate, $monthlyLimitContext): array {
             $arr = $item->toArray();
-            $arr['attachment_url'] = $item->attachment_path !== null
-                ? $this->imageEvidence->signedUrl($item->attachment_path)
-                : null;
+            $paths = (array) ($item->attachment_paths ?? []);
+            if ($paths === [] && $item->attachment_path !== null) {
+                $paths = [$item->attachment_path];
+            }
+            $arr['attachment_url'] = $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null;
+            $arr['attachment_urls'] = array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths);
             $arr['hr_conflict_warning'] = $item->user->role === UserRole::HR_ADMIN
                 && in_array($item->type, [LeaveType::CUTI, LeaveType::IZIN], true)
                 && $this->hasHrConflict($item, $hrContext);
@@ -92,8 +106,36 @@ class LeaveApprovalController extends Controller
         $actor = $request->user();
         $timezone = $actor->officeLocation->timezone;
 
+        $attendancePending = AttendanceRequest::query()
+            ->with(['user:id,nik,name,office_location_id', 'user.officeLocation:id,name', 'reviewer:id,name'])
+            ->where('status', 'PENDING')
+            ->latest('id')
+            ->get();
+
+        $attendanceHistory = AttendanceRequest::query()
+            ->with(['user:id,nik,name,office_location_id', 'user.officeLocation:id,name', 'reviewer:id,name'])
+            ->whereIn('status', ['APPROVED', 'REJECTED', 'CANCELLED'])
+            ->latest('id')
+            ->limit(100)
+            ->get();
+
+        $attendanceRequests = $attendancePending->concat($attendanceHistory)->unique('id')->values()
+            ->map(function (AttendanceRequest $item): array {
+                $paths = (array) ($item->attachment_paths ?? []);
+                if ($paths === [] && $item->attachment_path !== null) {
+                    $paths = [$item->attachment_path];
+                }
+
+                return [
+                    ...$item->toArray(),
+                    'attachment_url' => $paths !== [] ? $this->imageEvidence->signedUrl($paths[0]) : null,
+                    'attachment_urls' => array_map(fn (string $path): string => $this->imageEvidence->signedUrl($path), $paths),
+                ];
+            });
+
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,
+            'attendanceRequests' => $attendanceRequests,
             'todayDate' => CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString(),
         ]);
     }
@@ -189,10 +231,13 @@ class LeaveApprovalController extends Controller
             ], 409);
         }
 
-        $leaveRequest->user->notify(new StatusChangedNotification(
+        $recipient = $leaveRequest->user;
+        $recipient->notify(new StatusChangedNotification(
             title: 'Pengajuan disetujui',
             message: 'Pengajuan '.$leaveRequest->type->value.' Anda telah disetujui HR.',
-            url: route('leave.index', absolute: false),
+            url: $recipient->role === UserRole::HR_ADMIN
+                ? route('admin.pengajuan-saya', absolute: false)
+                : route('leave.index', absolute: false),
         ));
 
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);
@@ -257,10 +302,13 @@ class LeaveApprovalController extends Controller
 
         });
 
-        $leaveRequest->user->notify(new StatusChangedNotification(
+        $recipient = $leaveRequest->user;
+        $recipient->notify(new StatusChangedNotification(
             title: 'Pengajuan ditolak',
             message: 'Pengajuan '.$leaveRequest->type->value.' Anda ditolak: '.trim((string) $validated['reject_reason']),
-            url: route('leave.index', absolute: false),
+            url: $recipient->role === UserRole::HR_ADMIN
+                ? route('admin.pengajuan-saya', absolute: false)
+                : route('leave.index', absolute: false),
         ));
 
         return response()->json(['leave_request' => $leaveRequest->fresh('days')]);

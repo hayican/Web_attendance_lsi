@@ -83,12 +83,6 @@
         } | null;
         isDayOff: boolean;
         hasApprovedTimeOff: boolean;
-        dinasLuar: {
-            id: number;
-            destination_location: string;
-            scheduled_start_time: string;
-            status: string;
-        } | null;
         effectiveStartIso: string | null;
         effectiveEndIso: string | null;
         closeDeadlineIso: string | null;
@@ -119,7 +113,6 @@
         shift,
         isDayOff,
         hasApprovedTimeOff,
-        dinasLuar = null,
         effectiveStartIso,
         effectiveEndIso,
         closeDeadlineIso,
@@ -155,7 +148,6 @@
         EARLY_LEAVE: 'Pulang lebih awal',
         LATE_PERMISSION: 'Izin masuk siang',
         MISSED_CLOCK_OUT: 'Belum Clock-Out',
-        OFFSITE_DUTY: 'Dinas luar',
         OFF_DAY_ATTENDANCE: 'Hadir di hari libur',
         IMPOSSIBLE_TRAVEL: 'Perpindahan lokasi terlalu cepat',
         REPEATED_COORDS: 'Titik GPS berulang',
@@ -190,9 +182,7 @@
             return `${badgeBase} ${toneFraud}`;
         }
 
-        if (
-            ['OFFSITE_DUTY', 'OFF_DAY_ATTENDANCE'].includes(flag)
-        ) {
+        if (flag === 'OFF_DAY_ATTENDANCE') {
             return `${badgeBase} ${toneInfo}`;
         }
 
@@ -464,6 +454,9 @@
         }
 
         refreshingGps = true;
+        if (gps !== null) {
+            gps = { ...gps, gpsSessionToken: null };
+        }
         const startedAt = Date.now();
 
         try {
@@ -539,7 +532,6 @@
     const isLateNow = $derived(
         !isClockOutMode &&
             !isDayOff &&
-            dinasLuar === null &&
             lateCutoffMs !== null &&
             nowMs > lateCutoffMs,
     );
@@ -562,11 +554,10 @@
 
     const isEarlyLeave = $derived(earlyLeaveMinutes > 0);
 
+    const isRetry = $derived(!isClockOutMode && rejectedLog !== null);
+
     const isRetryAfterEnd = $derived(
-        !isClockOutMode &&
-            rejectedLog !== null &&
-            effectiveEndMs !== null &&
-            nowMs >= effectiveEndMs,
+        isRetry && effectiveEndMs !== null && nowMs >= effectiveEndMs,
     );
 
     const clockOutRetryAfterEnd = $derived.by(() => {
@@ -601,23 +592,12 @@
     const isOutsideRadius = $derived(
         distanceM !== null && distanceM > office.radius_m,
     );
-    const isInsideRadius = $derived(
-        distanceM !== null && distanceM <= office.radius_m,
-    );
     const isAccuracyPoor = $derived(
         accuracyM !== null &&
             (accuracyM > 100 || accuracyM > office.radius_m),
     );
 
     const geoRequiresNotes = $derived.by(() => {
-        if (!isClockOutMode && isInsideRadius) {
-            return false;
-        }
-
-        if (dinasLuar !== null) {
-            return accuracyM !== null && accuracyM > 100;
-        }
-
         if (distanceM !== null && distanceM > office.radius_m) {
             return true;
         }
@@ -652,13 +632,6 @@
             return { label: 'Menunggu lokasi GPS…', className: 'text-muted-foreground' };
         }
 
-        if (dinasLuar !== null) {
-            return {
-                label: 'Mode dinas luar aktif. Absen Anda akan dicek HR.',
-                className: 'font-medium text-primary',
-            };
-        }
-
         if (isOutsideRadius) {
             return {
                 label: 'Anda di luar radius kantor. Wajib tulis alasan.',
@@ -668,10 +641,7 @@
 
         if (isAccuracyPoor) {
             return {
-                label:
-                    !isClockOutMode && !isOutsideRadius
-                        ? 'Di dalam radius kantor (sinyal GPS lemah, catatan opsional).'
-                        : 'Sinyal GPS lemah. Wajib tulis alasan.',
+                label: 'Sinyal GPS lemah. Wajib tulis alasan minimal 10 karakter.',
                 className: 'font-medium text-amber-800 dark:text-amber-300',
             };
         }
@@ -689,7 +659,7 @@
             reasons.push('Lokasi di luar radius atau sinyal GPS lemah');
         }
 
-        if (isDayOff && dinasLuar === null && (isClockOutMode || !isInsideRadius)) {
+        if (isDayOff) {
             reasons.push('Masuk di hari libur (lembur)');
         }
 
@@ -697,8 +667,12 @@
             reasons.push(`Pulang ${earlyLeaveMinutes} menit lebih awal`);
         }
 
-        if (isRetryAfterEnd && !isInsideRadius) {
-            reasons.push('Absen ulang setelah jam shift selesai');
+        if (isRetry) {
+            reasons.push(
+                isRetryAfterEnd
+                    ? 'Absen ulang setelah ditolak HR dan jam shift selesai'
+                    : 'Absen ulang setelah absensi sebelumnya ditolak HR',
+            );
         }
 
         if (clockOutRetryAfterEnd) {
@@ -727,7 +701,7 @@
             return 'Tulis alasan lokasi atau sinyal GPS...';
         }
 
-        if (isDayOff && dinasLuar === null) {
+        if (isDayOff) {
             return 'Tulis alasan masuk di hari libur...';
         }
 
@@ -816,13 +790,6 @@
                 return {
                     label: 'Mencari sinyal GPS…',
                     dotClass: 'bg-[#E0A44A] animate-pulse',
-                };
-            }
-
-            if (dinasLuar !== null) {
-                return {
-                    label: 'Dinas luar aktif',
-                    dotClass: 'bg-[#E0A44A]',
                 };
             }
 
@@ -932,16 +899,10 @@
                 return;
             }
 
-            const freshClockInInsideRadius =
-                !isClockOutMode && freshDistance <= office.radius_m;
-            const freshGeoNotes = freshClockInInsideRadius
-                ? false
-                : dinasLuar !== null
-                  ? freshAccuracy !== null && freshAccuracy > 100
-                  : freshDistance > office.radius_m ||
-                    (freshAccuracy !== null &&
-                        (freshAccuracy > office.radius_m ||
-                            freshAccuracy > 100));
+            const freshGeoNotes =
+                freshDistance > office.radius_m ||
+                (freshAccuracy !== null &&
+                    (freshAccuracy > office.radius_m || freshAccuracy > 100));
 
             const now = Date.now() + clockOffsetMs;
             const freshEarlyLeave =
@@ -949,11 +910,7 @@
                 !isDayOff &&
                 effectiveEndMs !== null &&
                 now < effectiveEndMs;
-            const freshRetryAfterEnd =
-                !isClockOutMode &&
-                rejectedLog !== null &&
-                effectiveEndMs !== null &&
-                now >= effectiveEndMs;
+            const freshRetry = !isClockOutMode && rejectedLog !== null;
             const clockInMs = activeLog !== null ? toMs(activeLog.clock_in_at) : null;
             const freshClockOutRetry =
                 isClockOutMode &&
@@ -964,14 +921,13 @@
                 clockInMs >= effectiveEndMs;
 
             const trimmedNotes = notes.trim();
-            const freshRequiresNotes = freshClockInInsideRadius
-                ? latePermission
-                : freshGeoNotes ||
-                  (isDayOff && dinasLuar === null) ||
-                  freshEarlyLeave ||
-                  freshRetryAfterEnd ||
-                  freshClockOutRetry ||
-                  latePermission;
+            const freshRequiresNotes =
+                freshGeoNotes ||
+                isDayOff ||
+                freshEarlyLeave ||
+                freshRetry ||
+                freshClockOutRetry ||
+                latePermission;
 
             if (freshRequiresNotes && trimmedNotes.length < 10) {
                 feedback = {
@@ -1025,12 +981,24 @@
                 const firstErr = data.errors
                     ? Object.values(data.errors).flat()[0]
                     : null;
+                const errMsg =
+                    firstErr ?? data.message ?? 'Gagal menyimpan absensi.';
+
+                if (
+                    res.status === 403 ||
+                    (res.status === 422 &&
+                        (Boolean(data.errors?.gps_session_token) ||
+                            /gps|sesi|token/i.test(errMsg)))
+                ) {
+                    if (gps !== null) {
+                        gps = { ...gps, gpsSessionToken: null };
+                    }
+                    void refreshGps(false);
+                }
+
                 feedback = {
                     type: 'error',
-                    message:
-                        firstErr ??
-                        data.message ??
-                        'Gagal menyimpan absensi.',
+                    message: errMsg,
                 };
                 return;
             }
@@ -1042,6 +1010,10 @@
             cameraKey += 1;
             sheetOpen = false;
             feedback = null;
+            if (gps !== null) {
+                gps = { ...gps, gpsSessionToken: null };
+            }
+            void refreshGps(false);
             notify.success(
                 isClockOutMode ? 'Clock-Out Berhasil' : 'Clock-In Berhasil',
                 isClockOutMode
@@ -1218,19 +1190,13 @@
                 </span>
                 <span class="text-xs text-white/75">
                     Toleransi
-                    {shift !== null
-                        ? `${shift.grace_period_minutes} mnt`
-                        : dinasLuar !== null
-                          ? '10 mnt'
-                          : '-'}
+                    {shift !== null ? `${shift.grace_period_minutes} mnt` : '-'}
                 </span>
             </div>
 
             <div class="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-xl bg-white/10 px-3.5 py-2.5">
                 <div class="min-w-0">
-                    <p class="text-[11px] text-white/70">
-                        {dinasLuar !== null ? 'Mulai dinas' : 'Jadwal masuk'}
-                    </p>
+                    <p class="text-[11px] text-white/70">Jadwal masuk</p>
                     <p class="mt-1 text-lg leading-none font-medium tabular-nums text-white">
                         {formatTime(effectiveStartIso)}
                     </p>
@@ -1466,27 +1432,6 @@
                 feedback = null;
             }}
         />
-    {/if}
-
-    {#if dinasLuar !== null}
-        <div
-            class="animate-pop-in rounded-2xl border border-primary/25 bg-card p-4 text-xs leading-5 text-foreground"
-        >
-            <p class="flex items-center gap-2 text-sm font-medium text-primary">
-                <span class="size-2 shrink-0 rounded-full bg-highlight"></span>
-                {dinasLuar.status === 'PENDING'
-                    ? 'Dinas luar menunggu persetujuan'
-                    : 'Dinas luar disetujui'}
-            </p>
-            <p class="mt-1 text-muted-foreground">
-                {dinasLuar.destination_location}, mulai
-                <span class="font-medium tabular-nums text-foreground">
-                    {dinasLuar.scheduled_start_time.slice(0, 5)}
-                </span>
-                {timezoneLabel(office.timezone)}. Batas radius kantor dibuka dan
-                absen Anda akan dicek HR.
-            </p>
-        </div>
     {/if}
 
     {#if isDayOff}

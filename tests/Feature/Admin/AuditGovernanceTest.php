@@ -40,6 +40,41 @@ test('audit logs are hash-chained and append-only', function () {
         ->toThrow(RuntimeException::class);
 });
 
+test('verifyHash accepts legacy non-canonicalized audit hashes', function () {
+    $actor = User::factory()->create();
+    $logger = app(AuditLogger::class);
+    $createdAt = '2026-11-20 10:00:00';
+    $oldValues = ['zeta' => 'old-z', 'alpha' => 'old-a'];
+    $newValues = ['beta' => 'new-b', 'alpha' => 'new-a'];
+
+    $legacyHash = hash('sha256', json_encode([
+        'actor_id' => $actor->id,
+        'entity' => 'users',
+        'record_id' => $actor->id,
+        'action' => AuditAction::UPDATE->value,
+        'old_values' => $oldValues,
+        'new_values' => $newValues,
+        'reason' => 'Legacy row',
+        'created_at' => $createdAt,
+        'prev_hash' => null,
+    ], JSON_THROW_ON_ERROR));
+
+    $log = AuditLog::query()->create([
+        'actor_id' => $actor->id,
+        'entity' => 'users',
+        'record_id' => $actor->id,
+        'action' => AuditAction::UPDATE,
+        'old_values' => $oldValues,
+        'new_values' => $newValues,
+        'reason' => 'Legacy row',
+        'prev_hash' => null,
+        'row_hash' => $legacyHash,
+        'created_at' => $createdAt,
+    ]);
+
+    expect($logger->verifyHash($log))->toBeTrue();
+});
+
 test('audit logs are readable by HR admins and flagged users only', function () {
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
     $viewer = User::factory()->create([

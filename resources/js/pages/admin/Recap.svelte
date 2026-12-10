@@ -50,6 +50,7 @@
         outlet_name: string;
         outlet_code: string | null;
         activity_category: string | null;
+        activity_categories?: string[];
         visit_in: string | null;
         visit_out: string | null;
         visit_status: string;
@@ -61,6 +62,7 @@
     };
 
     type VisitDetailData = DailyVisitRow & {
+        activity_categories?: string[];
         visit_date: string;
         visit_in_at: string | null;
         visit_out_at: string | null;
@@ -140,13 +142,24 @@
         ).sort(),
     );
 
+    function visitCategoriesOf(row: {
+        activity_categories?: string[];
+        activity_category?: string | null;
+    }): string[] {
+        if (Array.isArray(row.activity_categories)) {
+            return row.activity_categories.filter(
+                (part) => part !== '' && part !== '-',
+            );
+        }
+        if (row.activity_category && row.activity_category !== '-') {
+            return [row.activity_category];
+        }
+        return [];
+    }
+
     const visitCategories = $derived(
         Array.from(
-            new Set(
-                dailyVisits
-                    .map((v) => v.activity_category)
-                    .filter((c): c is string => Boolean(c)),
-            ),
+            new Set(dailyVisits.flatMap((v) => visitCategoriesOf(v))),
         ).sort(),
     );
 
@@ -168,9 +181,10 @@
             if (visitBranchFilter && v.branch !== visitBranchFilter) return false;
             if (
                 visitCategoryFilter &&
-                v.activity_category !== visitCategoryFilter
-            )
+                !visitCategoriesOf(v).includes(visitCategoryFilter)
+            ) {
                 return false;
+            }
             if (visitRadiusFilter === 'in' && !v.is_within_radius) return false;
             if (visitRadiusFilter === 'out' && v.is_within_radius) return false;
             if (visitStatusFilter && v.visit_status !== visitStatusFilter)
@@ -233,6 +247,7 @@
     function visitStatusLabel(status: string): string {
         if (status === 'IN_PROGRESS') return 'Berlangsung';
         if (status === 'COMPLETED') return 'Selesai';
+        if (status === 'AUTO_CLOSED') return 'Ditutup otomatis';
         if (status === 'CANCELLED') return 'Dibatalkan';
         return status;
     }
@@ -717,6 +732,7 @@
                             <option value="">Semua status</option>
                             <option value="IN_PROGRESS">IN_PROGRESS (Berlangsung)</option>
                             <option value="COMPLETED">COMPLETED (Selesai)</option>
+                            <option value="AUTO_CLOSED">AUTO_CLOSED (Ditutup otomatis)</option>
                             <option value="CANCELLED">CANCELLED (Dibatalkan)</option>
                         </select>
                     </label>
@@ -765,7 +781,7 @@
                                     {/if}
                                 </td>
                                 <td class="px-3 py-2.5 text-xs text-muted-foreground">
-                                    {v.activity_category ?? '—'}
+                                    {visitCategoriesOf(v).join(', ') || '—'}
                                 </td>
                                 <td class="px-3 py-2.5 font-mono text-xs whitespace-nowrap tabular-nums">
                                     {v.visit_in ?? '-'} — {v.visit_out ?? '-'}
@@ -874,6 +890,7 @@
             {:else if visitDetail}
                 {@const inMap = mapsUrl(visitDetail.visit_in_lat, visitDetail.visit_in_lng)}
                 {@const outMap = mapsUrl(visitDetail.visit_out_lat, visitDetail.visit_out_lng)}
+                {@const detailCats = visitCategoriesOf(visitDetail)}
                 <div class="space-y-4 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class={visitStatusBadgeClass(visitDetail.visit_status)}>
@@ -919,7 +936,21 @@
                         </div>
                         <div>
                             <dt class="text-muted-foreground">Kategori Aktivitas</dt>
-                            <dd class="mt-0.5 font-medium">{visitDetail.activity_category ?? '—'}</dd>
+                            <dd class="mt-1">
+                                {#if detailCats.length > 0}
+                                    <div class="flex flex-wrap gap-1.5">
+                                        {#each detailCats as cat (cat)}
+                                            <span
+                                                class="{badgeBase} border-primary/25 bg-muted text-primary"
+                                            >
+                                                {cat}
+                                            </span>
+                                        {/each}
+                                    </div>
+                                {:else}
+                                    <span class="font-medium">-</span>
+                                {/if}
+                            </dd>
                         </div>
                         <div>
                             <dt class="text-muted-foreground">Waktu Visit-In / Out</dt>

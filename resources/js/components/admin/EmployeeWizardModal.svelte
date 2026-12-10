@@ -9,6 +9,7 @@
     import Sparkles from '@lucide/svelte/icons/sparkles';
     import X from '@lucide/svelte/icons/x';
     import { Button } from '@/components/ui/button';
+    import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
     import { notify } from '@/lib/statusNotify.svelte';
@@ -457,19 +458,22 @@
                             class="w-full rounded-md border border-input bg-background p-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-muted"
                         ></textarea>
                     </div>
-                    <label class="block md:col-span-2">
-                        <span class="mb-1 block font-medium">
-                            Foto Profil Referensi (JPG/PNG/WebP max 2MB, opsional)
+                    <div class="block md:col-span-2">
+                        <span class="mb-1.5 block font-medium">
+                            Foto Profil Referensi (opsional)
                         </span>
-                        <input
-                            type="file"
+                        <FileDropzone
+                            compact
                             accept="image/jpeg,image/png,image/webp"
-                            onchange={(e) => {
-                                photoFile = e.currentTarget.files?.[0] ?? null;
+                            allowedMimeTypes={['image/jpeg', 'image/png', 'image/webp']}
+                            files={photoFile ? [photoFile] : []}
+                            hint="Maksimal 2 MB"
+                            placeholder="Pilih foto atau tarik ke sini"
+                            onFilesChange={(next) => {
+                                photoFile = next[0] ?? null;
                             }}
-                            class="block w-full text-xs text-foreground file:mr-2.5 file:rounded-md file:border file:border-border file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
                         />
-                    </label>
+                    </div>
                 </div>
             {:else if step === 2}
                 <div class="grid gap-3 text-xs md:grid-cols-2">

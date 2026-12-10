@@ -38,17 +38,17 @@ class HrSearchController extends Controller
             ]);
         }
 
-        $escapedTerm = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+        $escapedTerm = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term);
         $like = '%'.$escapedTerm.'%';
 
         $users = User::query()
             ->where(function ($query) use ($like): void {
-                $query->where('nik', 'like', $like)
-                    ->orWhere('name', 'like', $like)
-                    ->orWhere('email', 'like', $like)
-                    ->orWhere('organization', 'like', $like)
-                    ->orWhere('job_position', 'like', $like)
-                    ->orWhere('role', 'like', $like);
+                $query->whereRaw("nik LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("name LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("organization LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("job_position LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("role LIKE ? ESCAPE '!'", [$like]);
             })
             ->orderBy('name')
             ->limit(5)
@@ -68,10 +68,10 @@ class HrSearchController extends Controller
 
         $locations = Location::query()
             ->where(function ($query) use ($like): void {
-                $query->where('code', 'like', $like)
-                    ->orWhere('name', 'like', $like)
-                    ->orWhere('address', 'like', $like)
-                    ->orWhere('status', 'like', $like);
+                $query->whereRaw("code LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("name LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("address LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("status LIKE ? ESCAPE '!'", [$like]);
             })
             ->orderBy('name')
             ->limit(5)
@@ -91,8 +91,8 @@ class HrSearchController extends Controller
 
         $shifts = Shift::query()
             ->where(function ($query) use ($like): void {
-                $query->where('code', 'like', $like)
-                    ->orWhere('name', 'like', $like);
+                $query->whereRaw("code LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("name LIKE ? ESCAPE '!'", [$like]);
             })
             ->orderBy('code')
             ->limit(5)
@@ -108,7 +108,7 @@ class HrSearchController extends Controller
             ])
             ->concat(
                 ShiftPattern::query()
-                    ->where('name', 'like', $like)
+                    ->whereRaw("name LIKE ? ESCAPE '!'", [$like])
                     ->orderBy('name')
                     ->limit(5)
                     ->get()
@@ -127,8 +127,8 @@ class HrSearchController extends Controller
 
         $holidays = Holiday::query()
             ->where(function ($query) use ($like): void {
-                $query->where('description', 'like', $like)
-                    ->orWhere('holiday_date', 'like', $like);
+                $query->whereRaw("description LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("holiday_date LIKE ? ESCAPE '!'", [$like]);
             })
             ->orderByDesc('holiday_date')
             ->limit(5)
@@ -143,7 +143,7 @@ class HrSearchController extends Controller
             ->values();
 
         $categories = ActivityCategory::query()
-            ->where('name', 'like', $like)
+            ->whereRaw("name LIKE ? ESCAPE '!'", [$like])
             ->orderBy('name')
             ->limit(5)
             ->get()
@@ -158,12 +158,11 @@ class HrSearchController extends Controller
         $leaves = LeaveRequest::query()
             ->with('user:id,nik,name')
             ->where(function ($query) use ($like): void {
-                $query->where('type', 'like', $like)
-                    ->orWhere('destination_location', 'like', $like)
-                    ->orWhere('reason', 'like', $like)
+                $query->whereRaw("type LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("reason LIKE ? ESCAPE '!'", [$like])
                     ->orWhereHas('user', fn ($user) => $user
-                        ->where('name', 'like', $like)
-                        ->orWhere('nik', 'like', $like));
+                        ->whereRaw("name LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("nik LIKE ? ESCAPE '!'", [$like]));
             })
             ->latest('id')
             ->limit(5)
@@ -176,7 +175,6 @@ class HrSearchController extends Controller
                 'user_nik' => $leave->user->nik,
                 'start_date' => $leave->start_date->toDateString(),
                 'end_date' => $leave->end_date->toDateString(),
-                'destination_location' => $leave->destination_location,
                 'href' => '/admin/leaves',
             ])
             ->values();

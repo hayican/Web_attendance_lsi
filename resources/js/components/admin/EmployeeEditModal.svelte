@@ -3,6 +3,7 @@
     import { onDestroy, untrack } from 'svelte';
     import X from '@lucide/svelte/icons/x';
     import { Button } from '@/components/ui/button';
+    import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
     import { notify } from '@/lib/statusNotify.svelte';
@@ -81,15 +82,29 @@
 
     const bankOptions = $derived(
         bankName && !resolvedOptions.banks.includes(bankName)
-            ? [...resolvedOptions.banks, bankName]
-            : resolvedOptions.banks,
+            ? [
+                  ...resolvedOptions.banks.map((bank) => ({
+                      value: bank,
+                      label: bank,
+                  })),
+                  { value: bankName, label: `${bankName} (tersimpan)` },
+              ]
+            : resolvedOptions.banks.map((bank) => ({
+                  value: bank,
+                  label: bank,
+              })),
     );
 
     const divisionOptions = $derived(
         divisionId !== '' &&
-            loadedDivisionName &&
             !divisions.some((d) => d.id === Number(divisionId))
-            ? [...divisions, { id: Number(divisionId), name: loadedDivisionName }]
+            ? [
+                  ...divisions,
+                  {
+                      id: Number(divisionId),
+                      name: `${loadedDivisionName ?? `Divisi #${divisionId}`} (tersimpan)`,
+                  },
+              ]
             : divisions,
     );
 
@@ -485,8 +500,8 @@
                             class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                         >
                             <option value="">-- Pilih Bank (Opsional) --</option>
-                            {#each bankOptions as bank (bank)}
-                                <option value={bank}>{bank}</option>
+                            {#each bankOptions as bank (bank.value)}
+                                <option value={bank.value}>{bank.label}</option>
                             {/each}
                         </select>
                     </label>
@@ -514,20 +529,28 @@
                         <span class="mb-1 block font-medium">Jabatan</span>
                         <Input bind:value={jobPosition} class="h-9 text-xs" />
                     </label>
-                    <label class="block md:col-span-2">
-                        <span class="mb-1 block font-medium">
-                            Foto Profil Referensi Baru (JPG/PNG/WebP max 2MB, opsional)
+                    <div class="block md:col-span-2">
+                        <span class="mb-1.5 block font-medium">
+                            Foto Profil Referensi Baru (opsional)
                         </span>
-                        <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            disabled={isSelfEdit}
-                            onchange={(e) => {
-                                photoFile = e.currentTarget.files?.[0] ?? null;
-                            }}
-                            class="block w-full text-xs text-foreground"
-                        />
-                    </label>
+                        {#if isSelfEdit}
+                            <p class="rounded-xl border border-dashed border-border bg-muted/50 px-3 py-3 text-center text-xs text-muted-foreground">
+                                Tidak dapat mengubah foto profil akun sendiri.
+                            </p>
+                        {:else}
+                            <FileDropzone
+                                compact
+                                accept="image/jpeg,image/png,image/webp"
+                                allowedMimeTypes={['image/jpeg', 'image/png', 'image/webp']}
+                                files={photoFile ? [photoFile] : []}
+                                hint="Maksimal 2 MB"
+                                placeholder="Pilih foto atau tarik ke sini"
+                                onFilesChange={(next) => {
+                                    photoFile = next[0] ?? null;
+                                }}
+                            />
+                        {/if}
+                    </div>
                     <label class="flex items-center gap-2 md:col-span-2">
                         <input type="checkbox" bind:checked={isActive} disabled={isSelfEdit} />
                         <span>Akun Aktif</span>
