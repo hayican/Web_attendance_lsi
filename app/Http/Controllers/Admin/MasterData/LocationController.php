@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -391,43 +392,55 @@ class LocationController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        DB::transaction(function () use ($location, $actor): void {
-            $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
+        try {
+            DB::transaction(function () use ($location, $actor): void {
+                $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
 
-            $inUse = SalesVisit::query()
-                ->where('outlet_location_id', $locked->id)
-                ->lockForUpdate()
-                ->exists()
-                || User::query()
-                    ->where('office_location_id', $locked->id)
+                $inUse = SalesVisit::query()
+                    ->where('outlet_location_id', $locked->id)
                     ->lockForUpdate()
                     ->exists()
-                || Holiday::query()
-                    ->where('location_id', $locked->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || AttendanceLog::query()
-                    ->where('location_id', $locked->id)
-                    ->lockForUpdate()
-                    ->exists();
+                    || User::query()
+                        ->where('office_location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || Holiday::query()
+                        ->where('location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || AttendanceLog::query()
+                        ->where('location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || AttendanceLog::query()
+                        ->where('clock_out_location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists();
 
-            if ($inUse) {
-                throw ValidationException::withMessages([
-                    'location' => ['Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
-                ]);
-            }
+                if ($inUse) {
+                    throw ValidationException::withMessages([
+                        'location' => ['Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+                    ]);
+                }
 
-            $this->audit->log(
-                actorId: $actor->id,
-                entity: 'locations',
-                recordId: $locked->id,
-                action: AuditAction::DELETE,
-                oldValues: $locked->only(['code', 'name', 'type', 'status']),
-                reason: 'Hapus lokasi/toko tanpa relasi',
-            );
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'locations',
+                    recordId: $locked->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $locked->only(['code', 'name', 'type', 'status']),
+                    reason: 'Hapus lokasi/toko tanpa relasi',
+                );
 
-            $locked->delete();
-        });
+                $locked->delete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'location' => ['Lokasi/toko gagal dihapus karena masih terkait data lain. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+            ]);
+        }
 
         $message = 'Lokasi berhasil dihapus.';
 

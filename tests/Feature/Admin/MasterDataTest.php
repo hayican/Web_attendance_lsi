@@ -927,12 +927,26 @@ test('HR can delete a user without history and is blocked for self or users with
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
     $clean = User::factory()->create(['office_location_id' => $office->id]);
+    DB::table('sessions')->insert([
+        'id' => 'session-'.$clean->id,
+        'user_id' => $clean->id,
+        'payload' => 'test',
+        'last_activity' => now('UTC')->timestamp,
+    ]);
+    DB::table('password_reset_tokens')->insert([
+        'email' => $clean->email,
+        'token' => 'test-token',
+        'created_at' => now('UTC'),
+    ]);
+
     $this->actingAs($hr)
         ->deleteJson("/admin/users/{$clean->id}")
         ->assertOk()
         ->assertJsonPath('message', 'Akun karyawan berhasil dihapus.');
 
     expect(User::query()->whereKey($clean->id)->exists())->toBeFalse()
+        ->and(DB::table('sessions')->where('user_id', $clean->id)->exists())->toBeFalse()
+        ->and(DB::table('password_reset_tokens')->where('email', $clean->email)->exists())->toBeFalse()
         ->and(AuditLog::query()
             ->where('entity', 'users')
             ->where('record_id', $clean->id)
@@ -999,6 +1013,33 @@ test('HR can delete a location without relations and is blocked when visits exis
         );
 
     expect(Location::query()->whereKey($used->id)->exists())->toBeTrue();
+});
+
+test('destroyLocation blocks a location used as clock-out location', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['office_location_id' => $office->id]);
+
+    DB::table('attendance_logs')->insert([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'clock_out_location_id' => $outlet->id,
+        'work_date' => '2026-03-02',
+        'clock_in_status' => 'APPROVED',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/locations/{$outlet->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.location.0',
+            'Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.',
+        );
+
+    expect(Location::query()->whereKey($outlet->id)->exists())->toBeTrue();
 });
 
 test('destroyUser blocks users referenced by restrict-on-delete foreign keys', function () {
