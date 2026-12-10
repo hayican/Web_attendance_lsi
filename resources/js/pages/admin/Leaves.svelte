@@ -721,12 +721,10 @@
                                         {typeLabel(row.item.type)}
                                     </span>
                                     {#if row.item.hr_conflict_warning}
-                                        <div class="mt-1 flex max-w-60 items-start gap-1 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                            <span>
-                                                HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini.
-                                            </span>
+                                        <div class="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                                            <span>HR &lt; 2 orang</span>
                                             <InfoTooltip
-                                                text="Peringatan operasional: sistem mendeteksi HR Admin yang bertugas pada tanggal ini kurang dari 2 orang. Pengajuan tetap dapat disetujui, namun pastikan ada HR lain untuk memantau persetujuan."
+                                                text="HR Admin yang masuk kerja kurang dari 2 orang pada tanggal ini. Pengajuan tetap dapat disetujui, namun pastikan ada HR lain untuk memantau persetujuan."
                                                 label="Info peringatan jumlah HR Admin"
                                             />
                                         </div>
