@@ -63,7 +63,7 @@
     const groups = $derived([
         {
             title: 'Kode kehadiran',
-            subtitle: 'Kode untuk menandai status hadir harian staf kantor dan HR di laporan.',
+            subtitle: 'Kode untuk menandai status hadir harian karyawan di laporan.',
             items: mappings.filter((m) => m.mapping_key.startsWith('attendance_')),
         },
         {

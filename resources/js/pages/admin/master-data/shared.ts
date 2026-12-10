@@ -133,7 +133,6 @@ export type MasterDataProps = {
 };
 
 export type TabKey =
-    | 'users'
     | 'shifts'
     | 'offices'
     | 'outlets'
@@ -142,7 +141,6 @@ export type TabKey =
     | 'holidays';
 
 export const VALID_TABS: readonly TabKey[] = [
-    'users',
     'shifts',
     'offices',
     'outlets',

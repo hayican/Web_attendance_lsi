@@ -1,5 +1,7 @@
 <script lang="ts">
     import { page, router } from '@inertiajs/svelte';
+    import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+    import Search from '@lucide/svelte/icons/search';
     import AppHead from '@/components/AppHead.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
@@ -41,6 +43,7 @@
     } = $props();
 
     let openId = $state<number | null>(null);
+    let searchQuery = $state('');
     let filterEntity = $state('');
     let filterAction = $state('');
     let filterDateFrom = $state('');
@@ -53,6 +56,31 @@
         filterDateTo = filters.date_to ?? '';
     });
 
+    const filteredLogs = $derived(
+        searchQuery.trim() === ''
+            ? logs
+            : logs.filter((log) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  return (
+                      (log.actor?.name ?? '').toLowerCase().includes(q) ||
+                      (log.actor?.nik ?? '').toLowerCase().includes(q) ||
+                      entityLabel(log.entity).toLowerCase().includes(q) ||
+                      actionLabel(log.action).toLowerCase().includes(q) ||
+                      (log.reason ?? '').toLowerCase().includes(q)
+                  );
+              }),
+    );
+
+    const activeFilterCount = $derived(
+        [
+            searchQuery.trim() !== '',
+            filterEntity !== '',
+            filterAction !== '',
+            filterDateFrom !== '',
+            filterDateTo !== '',
+        ].filter(Boolean).length,
+    );
+
     function applyFilters() {
         const params: Record<string, string> = {};
         if (filterEntity) params.entity = filterEntity;
@@ -63,6 +91,7 @@
     }
 
     function resetFilters() {
+        searchQuery = '';
         filterEntity = '';
         filterAction = '';
         filterDateFrom = '';
@@ -189,11 +218,43 @@
         </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-xs">
+    <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3">
+        <div class="relative min-w-48 flex-1">
+            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+                bind:value={searchQuery}
+                placeholder="Cari aktor, entitas, atau alasan…"
+                class="h-8 rounded-lg border-input bg-background pl-8 text-xs text-foreground"
+            />
+        </div>
+
+        <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
+            {#each [
+                { val: '', label: 'Semua' },
+                { val: 'CREATE', label: 'Tambah' },
+                { val: 'UPDATE', label: 'Ubah' },
+                { val: 'SOFT_DELETE', label: 'Nonaktif' },
+            ] as pill (pill.val)}
+                <button
+                    type="button"
+                    onclick={() => {
+                        filterAction = pill.val;
+                        applyFilters();
+                    }}
+                    class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterAction === pill.val
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'}"
+                >
+                    {pill.label}
+                </button>
+            {/each}
+        </div>
+
         <select
             bind:value={filterEntity}
+            onchange={applyFilters}
             aria-label="Filter entitas"
-            class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
         >
             <option value="">Semua Entitas</option>
             {#each availableEntities as ent (ent)}
@@ -202,8 +263,9 @@
         </select>
         <select
             bind:value={filterAction}
+            onchange={applyFilters}
             aria-label="Filter aksi"
-            class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
         >
             <option value="">Semua Aksi</option>
             {#each availableActions as act (act)}
@@ -214,32 +276,41 @@
             type="date"
             bind:value={filterDateFrom}
             aria-label="Dari tanggal"
-            class="h-8 w-36 border-input font-mono text-xs tabular-nums"
+            class="h-8 w-36 rounded-lg border-input font-mono text-xs tabular-nums"
         />
         <Input
             type="date"
             bind:value={filterDateTo}
             aria-label="Sampai tanggal"
-            class="h-8 w-36 border-input font-mono text-xs tabular-nums"
+            class="h-8 w-36 rounded-lg border-input font-mono text-xs tabular-nums"
         />
-        <Button
-            size="sm"
-            class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
-            onclick={applyFilters}
-        >
-            Filter
-        </Button>
-        <Button
-            size="sm"
-            variant="outline"
-            class="h-8 px-3 text-xs"
-            onclick={resetFilters}
-        >
-            Reset
-        </Button>
+
+        <div class="ml-auto flex items-center gap-2">
+            {#if activeFilterCount > 0}
+                <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                    {activeFilterCount} filter aktif
+                </span>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
+                    onclick={resetFilters}
+                >
+                    <RotateCcw class="mr-1 size-3" />
+                    Reset Filter
+                </Button>
+            {/if}
+            <Button
+                size="sm"
+                class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                onclick={applyFilters}
+            >
+                Terapkan
+            </Button>
+        </div>
     </div>
 
-    {#if logs.length === 0}
+    {#if filteredLogs.length === 0}
         <div
             class="rounded-xl border border-dashed border-border bg-card p-6 text-center"
         >
@@ -267,7 +338,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {#each logs as log (log.id)}
+                    {#each filteredLogs as log (log.id)}
                         {@const valid =
                             log.has_hash && log.hash_valid && log.chain_valid}
                         <tr class="border-t border-border align-top">

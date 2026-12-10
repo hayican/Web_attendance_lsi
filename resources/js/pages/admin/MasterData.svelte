@@ -28,34 +28,22 @@
         type TabKey,
     } from './master-data/shared';
     import ShiftsTab from './master-data/ShiftsTab.svelte';
-    import UsersTab from './master-data/UsersTab.svelte';
 
     let {
-        currentYear,
         activeHrCount,
-        users,
         locations,
         divisions = [],
         allDivisions = undefined,
-        options = {},
         shifts,
         patterns,
         holidays,
         categories,
-        eligibleGantiHariOrigins = [],
-        upcomingGantiHari = [],
     }: MasterDataProps = $props();
 
-    const currentUserId = $derived(page.props.auth.user?.id ?? 0);
-    const currentUserNik = $derived(
-        (page.props.auth.user as { nik?: string } | undefined)?.nik?.toUpperCase() ?? '',
-    );
-
-    let activeTab = $state<TabKey>('users');
+    let activeTab = $state<TabKey>('shifts');
     let busy = $state(false);
     let errorMsg = $state<string | null>(null);
     let successMsg = $state<string | null>(null);
-    let userSearch = $state('');
     let outletSearch = $state('');
 
     $effect(() => {
@@ -69,19 +57,14 @@
             activeTab = resolvedTab;
         }
 
-        if (qParam !== null) {
-            const targetTab = resolvedTab ?? 'users';
-            if (targetTab === 'users') {
-                userSearch = qParam;
-            } else if (targetTab === 'outlets') {
-                outletSearch = qParam;
-            }
+        if (qParam !== null && resolvedTab === 'outlets') {
+            outletSearch = qParam;
         }
     });
 
     const offices = $derived(locations.filter((l) => l.type === 'OFFICE'));
     const outlets = $derived(locations.filter((l) => l.type === 'OUTLET'));
-    const pendingNooCount = $derived(
+    const pendingNewOutletCount = $derived(
         outlets.filter((o) => o.status === 'PENDING_VERIFICATION').length,
     );
     const activeOffices = $derived(offices.filter((o) => o.status === 'ACTIVE'));
@@ -141,7 +124,7 @@
                 Master data HR &amp; operasional
             </h1>
             <p class="mt-1 text-xs text-muted-foreground">
-                Kelola karyawan, pola jadwal &amp; jam shift, kantor cabang, outlet NOO, kategori aktivitas, dan hari libur.
+                Kelola pola jadwal &amp; jam shift, kantor cabang, toko &amp; pengajuan toko baru, kategori aktivitas, divisi, dan hari libur.
             </p>
         </div>
         <div class="rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-muted-foreground">
@@ -174,12 +157,11 @@
     <!-- Tabs -->
     <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
         {#each [
-            { key: 'users', label: `Karyawan (${users.length})` },
             { key: 'shifts', label: `Pola & Jam Shift (${patterns.length}/${shifts.length})` },
             { key: 'offices', label: `Kantor (${offices.length})` },
             {
                 key: 'outlets',
-                label: `Outlet & NOO (${outlets.length})${pendingNooCount ? `, ${pendingNooCount} NOO` : ''}`,
+                label: `Toko & Toko Baru (${outlets.length})${pendingNewOutletCount ? `, ${pendingNewOutletCount} Toko Baru` : ''}`,
             },
             { key: 'categories', label: `Kategori Aktivitas (${categories.length})` },
             { key: 'divisions', label: `Divisi (${divisionList.length})` },
@@ -201,24 +183,7 @@
         {/each}
     </div>
 
-    {#if activeTab === 'users'}
-        <UsersTab
-            {users}
-            {activeOffices}
-            {activeShifts}
-            {activePatterns}
-            {divisions}
-            {options}
-            {currentYear}
-            {currentUserId}
-            {currentUserNik}
-            {eligibleGantiHariOrigins}
-            {upcomingGantiHari}
-            {busy}
-            {sendJson}
-            bind:search={userSearch}
-        />
-    {:else if activeTab === 'shifts'}
+    {#if activeTab === 'shifts'}
         <ShiftsTab {shifts} {patterns} {activeShifts} {busy} {sendJson} />
     {:else if activeTab === 'offices'}
         <OfficesTab {offices} {activePatterns} {busy} {sendJson} />
