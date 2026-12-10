@@ -62,7 +62,7 @@
 
     function holidayTypeLabel(type: HolidayItem['holiday_type']): string {
         if (type === 'COLLECTIVE_LEAVE') return 'Cuti Bersama';
-        if (type === 'LOCAL') return 'Lokal';
+        if (type === 'LOCAL') return 'Cabang Tertentu';
         return 'Nasional';
     }
 
@@ -219,9 +219,9 @@
                 <label class="block">
                     <span class="mb-1 block font-medium">Tipe Libur</span>
                     <select bind:value={hType} class="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground">
-                        <option value="NATIONAL">NATIONAL (Nasional)</option>
-                        <option value="LOCAL">LOCAL (Cabang Tertentu)</option>
-                        <option value="COLLECTIVE_LEAVE">COLLECTIVE_LEAVE (Cuti Bersama)</option>
+                        <option value="NATIONAL">Nasional</option>
+                        <option value="COLLECTIVE_LEAVE">Cuti Bersama</option>
+                        <option value="LOCAL">Cabang Tertentu</option>
                     </select>
                 </label>
                 {#if hType === 'LOCAL'}
