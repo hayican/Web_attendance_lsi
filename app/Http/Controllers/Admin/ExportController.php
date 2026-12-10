@@ -360,7 +360,7 @@ class ExportController extends Controller
                     $attCode, $checkIn, $checkOut, $overtimeIn, $overtimeOut,
                     '', '', '', '',
                     $timeOffCode, '', '', '',
-                    $user->officeLocation->name, $user->organization ?? '', $user->job_position ?? '', $user->job_level ?? '', $user->employment_status ?? '',
+                    $user->officeLocation->name, $user->organization ?? '', $user->job_position ?? '', '', $user->employment_status ?? '',
                     $user->join_date->toDateString(), '0',
                 ];
 
