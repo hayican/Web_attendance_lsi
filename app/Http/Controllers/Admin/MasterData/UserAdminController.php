@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureSingleSession;
 use App\Models\AttendanceLog;
 use App\Models\Division;
+use App\Models\LeaveRequest;
 use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\ShiftPattern;
@@ -22,6 +23,7 @@ use App\Services\LoginThrottleService;
 use App\Services\ShiftScheduleGeneratorService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -407,6 +409,71 @@ class UserAdminController extends Controller
         }
 
         return response()->json(['user' => $user->fresh()]);
+    }
+
+    public function destroyUser(Request $request, User $user): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($user->id === $actor->id) {
+            abort(403, 'Dilarang menghapus akun sendiri.');
+        }
+
+        DB::transaction(function () use ($user, $actor): void {
+            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            $hasHistory = AttendanceLog::query()
+                ->where('user_id', $lockedUser->id)
+                ->lockForUpdate()
+                ->exists()
+                || SalesVisit::query()
+                    ->where('user_id', $lockedUser->id)
+                    ->lockForUpdate()
+                    ->exists()
+                || LeaveRequest::query()
+                    ->where('user_id', $lockedUser->id)
+                    ->lockForUpdate()
+                    ->exists()
+                || DB::table('attendance_requests')
+                    ->where('user_id', $lockedUser->id)
+                    ->lockForUpdate()
+                    ->exists();
+
+            if ($hasHistory) {
+                throw ValidationException::withMessages([
+                    'user' => ['Karyawan sudah memiliki riwayat absensi, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
+                ]);
+            }
+
+            DB::table('leave_balances')->where('user_id', $lockedUser->id)->delete();
+            DB::table('user_shift_schedules')->where('user_id', $lockedUser->id)->delete();
+            DB::table('notifications')
+                ->where('notifiable_type', $lockedUser->getMorphClass())
+                ->where('notifiable_id', $lockedUser->id)
+                ->delete();
+
+            if ($lockedUser->reference_photo_url !== null) {
+                $this->imageEvidence->delete($lockedUser->reference_photo_url);
+            }
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $lockedUser->id,
+                action: AuditAction::DELETE,
+                oldValues: $lockedUser->only(['nik', 'email', 'name', 'role', 'office_location_id', 'is_active']),
+                reason: 'Hapus akun karyawan tanpa riwayat',
+            );
+
+            $lockedUser->delete();
+        });
+
+        $message = 'Akun karyawan berhasil dihapus.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
     }
 
     public function resetPassword(Request $request, User $user): JsonResponse

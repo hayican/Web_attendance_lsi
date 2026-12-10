@@ -379,7 +379,7 @@ class HrDashboardController extends Controller
                         'nik' => $u->nik,
                         'name' => $u->name,
                         'outlet_name' => $v->outletLocation->name,
-                        'outlet_code' => $v->outletLocation->code ?? 'NOO',
+                        'outlet_code' => $v->outletLocation->code ?? 'Toko Baru',
                         'activity_category' => $this->categoryLabel($v, $visitCategoryNames),
                         'activity_categories' => $this->categoryNames($v, $visitCategoryNames),
                         'visit_in' => $v->visit_in_at?->setTimezone($tz)->format('H:i'),

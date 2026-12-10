@@ -27,6 +27,7 @@ use App\Services\LoginThrottleService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 test('HR admin cannot manipulate self and system enforces minimum 2 active HR admins', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
@@ -919,4 +920,83 @@ test('updateShiftPattern recalculates only active users on that pattern', functi
         ->assertOk();
 
     CarbonImmutable::setTestNow();
+});
+
+test('HR can delete a user without history and is blocked for self or users with history', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $clean = User::factory()->create(['office_location_id' => $office->id]);
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$clean->id}")
+        ->assertOk()
+        ->assertJsonPath('message', 'Akun karyawan berhasil dihapus.');
+
+    expect(User::query()->whereKey($clean->id)->exists())->toBeFalse()
+        ->and(AuditLog::query()
+            ->where('entity', 'users')
+            ->where('record_id', $clean->id)
+            ->where('action', AuditAction::DELETE)
+            ->exists())->toBeTrue();
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$hr->id}")
+        ->assertForbidden();
+
+    $withHistory = User::factory()->create(['office_location_id' => $office->id]);
+    DB::table('attendance_logs')->insert([
+        'user_id' => $withHistory->id,
+        'location_id' => $office->id,
+        'work_date' => '2026-01-02',
+        'clock_in_status' => 'ON_TIME',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$withHistory->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Karyawan sudah memiliki riwayat absensi, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.',
+        );
+
+    expect(User::query()->whereKey($withHistory->id)->exists())->toBeTrue();
+});
+
+test('HR can delete a location without relations and is blocked when visits exist', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $clean = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $this->actingAs($hr)
+        ->deleteJson("/admin/locations/{$clean->id}")
+        ->assertOk()
+        ->assertJsonPath('message', 'Lokasi berhasil dihapus.');
+
+    expect(Location::query()->whereKey($clean->id)->exists())->toBeFalse()
+        ->and(AuditLog::query()
+            ->where('entity', 'locations')
+            ->where('record_id', $clean->id)
+            ->where('action', AuditAction::DELETE)
+            ->exists())->toBeTrue();
+
+    $used = Location::factory()->create(['type' => LocationType::OUTLET]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $hr->id,
+        'outlet_location_id' => $used->id,
+        'visit_date' => '2026-01-02',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/locations/{$used->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.location.0',
+            'Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.',
+        );
+
+    expect(Location::query()->whereKey($used->id)->exists())->toBeTrue();
 });
