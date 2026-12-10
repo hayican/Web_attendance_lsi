@@ -12,6 +12,7 @@ use App\Services\ImageEvidenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,9 +26,12 @@ class EmployeeProfileController extends Controller
             'office_location_id' => ['nullable', 'integer'],
             'employment_status' => ['nullable', 'in:KONTRAK,TETAP'],
             'division_id' => ['nullable', 'integer'],
-            'is_active' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', Rule::in(['1', '0', 'all'])],
             'search' => ['nullable', 'string', 'max:100'],
         ]);
+
+        $activeFilter = $filters['is_active'] ?? '1';
+        $filters['is_active'] = $activeFilter;
 
         $today = CarbonImmutable::now('Asia/Jakarta')->startOfDay();
 
@@ -36,7 +40,8 @@ class EmployeeProfileController extends Controller
             ->when(isset($filters['office_location_id']), fn ($q) => $q->where('office_location_id', (int) $filters['office_location_id']))
             ->when(isset($filters['employment_status']), fn ($q) => $q->where('employment_status', $filters['employment_status']))
             ->when(isset($filters['division_id']), fn ($q) => $q->where('division_id', (int) $filters['division_id']))
-            ->when(array_key_exists('is_active', $filters), fn ($q) => $q->where('is_active', (bool) $filters['is_active']))
+            ->when($activeFilter === '1', fn ($q) => $q->where('is_active', true))
+            ->when($activeFilter === '0', fn ($q) => $q->where('is_active', false))
             ->when(isset($filters['search']), function ($q) use ($filters): void {
                 $term = trim((string) $filters['search']);
                 $escaped = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term).'%';

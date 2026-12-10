@@ -28,6 +28,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 test('HR admin cannot manipulate self and system enforces minimum 2 active HR admins', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
@@ -1187,4 +1188,187 @@ test('destroyUser keeps at least two active HR admins', function () {
         ->assertOk();
 
     expect(User::query()->whereKey($hr2->id)->exists())->toBeFalse();
+});
+
+test('force delete removes inactive employee history and files while keeping audit logs', function () {
+    Storage::fake('local');
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'is_active' => false,
+        'reference_photo_url' => 'users/ref.jpg',
+    ]);
+
+    $files = [
+        'users/ref.jpg',
+        'attendance/in.jpg',
+        'attendance/out.jpg',
+        'visits/in.jpg',
+        'leave/att.pdf',
+        'leave/att2.pdf',
+        'requests/att.pdf',
+        'requests/att2.pdf',
+    ];
+    foreach ($files as $path) {
+        Storage::disk('local')->put($path, 'evidence');
+    }
+
+    $attendanceLogId = DB::table('attendance_logs')->insertGetId([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'work_date' => '2026-04-01',
+        'clock_in_status' => 'APPROVED',
+        'clock_in_photo_url' => 'attendance/in.jpg',
+        'clock_out_photo_url' => 'attendance/out.jpg',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $leaveRequestId = DB::table('leave_requests')->insertGetId([
+        'user_id' => $employee->id,
+        'type' => 'ANNUAL',
+        'start_date' => '2026-04-02',
+        'end_date' => '2026-04-02',
+        'total_days' => 1,
+        'reason' => 'Cuti tahunan',
+        'status' => 'APPROVED',
+        'attachment_path' => 'leave/att.pdf',
+        'attachment_paths' => json_encode(['leave/att2.pdf']),
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+    DB::table('leave_request_days')->insert([
+        'leave_request_id' => $leaveRequestId,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-04-02',
+        'day_value' => 1,
+        'status' => 'APPROVED',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'visit_date' => '2026-04-03',
+        'visit_in_photo_url' => 'visits/in.jpg',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    DB::table('attendance_requests')->insert([
+        'user_id' => $employee->id,
+        'work_date' => '2026-04-04',
+        'request_type' => 'CLOCK_IN',
+        'reason' => 'Lupa absen',
+        'status' => 'APPROVED',
+        'attachment_path' => 'requests/att.pdf',
+        'attachment_paths' => json_encode(['requests/att2.pdf']),
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    DB::table('audit_logs')->insert([
+        'actor_id' => $hr->id,
+        'entity' => 'attendance_logs',
+        'record_id' => $attendanceLogId,
+        'action' => 'UPDATE',
+        'created_at' => now('UTC'),
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$employee->id}", [
+            'force' => true,
+            'confirmation' => 'HAPUS',
+        ])
+        ->assertOk()
+        ->assertJsonPath('message', 'Akun karyawan beserta riwayat berhasil dihapus permanen.');
+
+    expect(User::query()->whereKey($employee->id)->exists())->toBeFalse()
+        ->and(DB::table('attendance_logs')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('leave_requests')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('leave_request_days')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('sales_visits')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('attendance_requests')->where('user_id', $employee->id)->exists())->toBeFalse();
+
+    foreach ($files as $path) {
+        Storage::disk('local')->assertMissing($path);
+    }
+
+    $audit = AuditLog::query()
+        ->where('entity', 'users')
+        ->where('record_id', $employee->id)
+        ->where('action', AuditAction::DELETE)
+        ->latest('id')
+        ->first();
+
+    expect($audit)->not->toBeNull()
+        ->and($audit->new_values['force'])->toBeTrue()
+        ->and($audit->new_values['deleted_records']['attendance_logs'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['leave_requests'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['leave_request_days'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['sales_visits'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['attendance_requests'])->toBe(1)
+        ->and(AuditLog::query()
+            ->where('entity', 'attendance_logs')
+            ->where('record_id', $attendanceLogId)
+            ->exists())->toBeTrue();
+});
+
+test('force delete requires confirmation, inactive employee, and non-HR role', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $inactive = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'is_active' => false,
+    ]);
+    $active = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'is_active' => true,
+    ]);
+    $hrTarget = User::factory()->create([
+        'role' => UserRole::HR_ADMIN,
+        'office_location_id' => $office->id,
+        'is_active' => false,
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$inactive->id}", [
+            'force' => true,
+            'confirmation' => 'SALAH',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.confirmation.0', 'Ketik HAPUS untuk mengonfirmasi penghapusan permanen.');
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$active->id}", [
+            'force' => true,
+            'confirmation' => 'HAPUS',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Nonaktifkan (Resign) karyawan terlebih dahulu sebelum menghapus permanen beserta riwayat.',
+        );
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$hrTarget->id}", [
+            'force' => true,
+            'confirmation' => 'HAPUS',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Akun HR Admin tidak dapat dihapus paksa beserta riwayat. Gunakan Nonaktifkan.',
+        );
+
+    expect(User::query()->whereKey($inactive->id)->exists())->toBeTrue()
+        ->and(User::query()->whereKey($active->id)->exists())->toBeTrue()
+        ->and(User::query()->whereKey($hrTarget->id)->exists())->toBeTrue();
 });
