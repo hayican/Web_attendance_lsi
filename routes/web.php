@@ -124,6 +124,9 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::delete('divisions/{division}', [DivisionController::class, 'destroyDivision'])->name('divisions.destroy');
         Route::post('divisions/{division}/deactivate', [DivisionController::class, 'deactivateDivision'])->name('divisions.deactivate');
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
+        Route::post('consent/request', [UserAdminController::class, 'requestConsent'])
+            ->middleware('throttle:10,1')
+            ->name('consent.request');
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');
         Route::delete('users/{user}', [UserAdminController::class, 'destroyUser'])->name('users.destroy');

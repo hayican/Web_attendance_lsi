@@ -16,6 +16,7 @@ use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\ShiftPattern;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
@@ -43,6 +44,79 @@ class UserAdminController extends Controller
         private readonly LoginThrottleService $loginThrottle,
         private readonly ImageEvidenceService $imageEvidence,
     ) {}
+
+    public function requestConsent(Request $request): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'scope' => ['required', Rule::in(['all', 'user'])],
+            'user_id' => ['required_if:scope,user', 'integer', Rule::exists('users', 'id')],
+        ]);
+
+        $scope = (string) $validated['scope'];
+
+        if ($scope === 'user') {
+            /** @var User $target */
+            $target = User::query()->findOrFail((int) $validated['user_id']);
+
+            if ($target->id === $actor->id) {
+                abort(403, 'Tidak dapat mengirim permintaan perizinan ke akun sendiri.');
+            }
+
+            if (! $target->is_active) {
+                throw ValidationException::withMessages([
+                    'user_id' => ['Karyawan nonaktif tidak dapat dikirimi permintaan perizinan.'],
+                ]);
+            }
+
+            $targets = collect([$target]);
+        } else {
+            $targets = User::query()
+                ->where('is_active', true)
+                ->where('id', '!=', $actor->id)
+                ->get();
+        }
+
+        $targetIds = $targets->pluck('id')->all();
+        $affectedCount = $targets->count();
+        $subjectId = $scope === 'user' ? (int) $validated['user_id'] : null;
+
+        DB::transaction(function () use ($targetIds, $actor, $scope, $affectedCount, $subjectId): void {
+            User::query()->whereIn('id', $targetIds)->update(['consent_accepted_at' => null]);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $subjectId ?? 0,
+                action: AuditAction::UPDATE,
+                oldValues: null,
+                newValues: [
+                    'action' => 'request_consent',
+                    'scope' => $scope,
+                    'affected_count' => $affectedCount,
+                    'subject_type' => 'User',
+                    'subject_id' => $subjectId,
+                ],
+                reason: 'Minta persetujuan ulang data pribadi',
+            );
+        });
+
+        foreach ($targets as $targetUser) {
+            $targetUser->notify(new StatusChangedNotification(
+                title: 'Permintaan Persetujuan Data Pribadi',
+                message: 'HR meminta Anda meninjau dan menyetujui ulang kebijakan persetujuan data pribadi.',
+                url: route('consent.show'),
+            ));
+        }
+
+        $message = 'Permintaan perizinan berhasil dikirim ke '.$affectedCount.' karyawan aktif.';
+
+        return $request->expectsJson()
+            ? response()->json(['ok' => true, 'affected_count' => $affectedCount, 'message' => $message])
+            : back()->with('success', $message);
+    }
 
     public function storeUser(Request $request): JsonResponse
     {
