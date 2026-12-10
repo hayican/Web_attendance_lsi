@@ -50,9 +50,15 @@
         type EmployeeProfileDetail,
         type EmployeeRole,
     } from '@/components/admin/employeeProfileHelpers';
+    import {
+        Avatar,
+        AvatarFallback,
+        AvatarImage,
+    } from '@/components/ui/avatar';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import { getInitials } from '@/lib/initials';
     import type {
         EligibleGantiHariOrigin,
         LeaveBalanceItem,
@@ -83,6 +89,8 @@
         contract_end_date: string | null;
         contract_alert: ContractAlertStatus;
         leave_balances?: LeaveBalanceItem[];
+        reference_photo_signed_url?: string | null;
+        reference_photo_url?: string | null;
     };
 
     type DirectoryFilters = {
@@ -181,7 +189,16 @@
     let supportLoading = $state(false);
     let supportCurrentYear = $state<number>(new Date().getFullYear());
     let supportShifts = $state<ShiftItem[]>([]);
-    let supportAllUsers = $state<Array<{ id: number; nik: string; name: string; join_date: string; leave_balances?: LeaveBalanceItem[] }>>([]);
+    let supportAllUsers = $state<
+        Array<{
+            id: number;
+            nik: string;
+            name: string;
+            join_date: string;
+            leave_balances?: LeaveBalanceItem[];
+            reference_photo_signed_url?: string | null;
+        }>
+    >([]);
     let supportEligibleOrigins = $state<EligibleGantiHariOrigin[]>([]);
     let supportUpcomingGantiHari = $state<UpcomingGantiHariItem[]>([]);
 
@@ -440,6 +457,7 @@
                     name: u.name,
                     join_date: u.join_date,
                     leave_balances: u.leave_balances,
+                    reference_photo_signed_url: u.reference_photo_signed_url ?? null,
                 }));
             }
             if (Array.isArray(p.eligibleGantiHariOrigins)) {
@@ -454,6 +472,29 @@
         } finally {
             supportLoading = false;
         }
+    }
+
+    $effect(() => {
+        if (
+            !supportLoaded &&
+            !supportLoading &&
+            users.some(
+                (u) =>
+                    u.reference_photo_signed_url === undefined &&
+                    u.reference_photo_url === undefined,
+            )
+        ) {
+            void ensureMasterDataSupport();
+        }
+    });
+
+    function photoUrlForUser(user: DirectoryUser): string | null {
+        if (user.reference_photo_signed_url) return user.reference_photo_signed_url;
+        if (user.reference_photo_url) return user.reference_photo_url;
+        return (
+            supportAllUsers.find((u) => u.id === user.id)
+                ?.reference_photo_signed_url ?? null
+        );
     }
 
     async function handleUnlockUser(u: DirectoryUser): Promise<void> {
@@ -974,21 +1015,17 @@
         </select>
 
         <div class="ml-auto flex items-center gap-2">
-            {#if activeFilterCount > 0}
-                <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                    {activeFilterCount} filter aktif
-                </span>
-                <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                    onclick={resetFilters}
-                >
-                    <RotateCcw class="mr-1 size-3" />
-                    Reset Filter
-                </Button>
-            {/if}
+            <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={activeFilterCount === 0 && searchQuery.trim() === ''}
+                class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                onclick={resetFilters}
+            >
+                <RotateCcw class="mr-1 size-3" />
+                Reset Filter
+            </Button>
             <Button
                 type="submit"
                 size="sm"
@@ -1028,20 +1065,33 @@
                 <tbody class="divide-y divide-border">
                     {#each users as u (u.id)}
                         {@const alertMeta = contractAlertMeta(u.contract_alert)}
+                        {@const photoUrl = photoUrlForUser(u)}
                         <tr
                             class="cursor-pointer transition-colors hover:bg-muted/40"
                             onclick={() => openDetail(u)}
                         >
                             <td class="px-3 py-2.5">
-                                <p class="font-medium text-foreground">
-                                    <span class="font-mono text-xs tabular-nums text-muted-foreground">
-                                        {u.nik}
-                                    </span>
-                                    — {u.name}
-                                </p>
-                                <p class="text-[11px] text-muted-foreground">
-                                    {u.email}{u.phone ? ` · ${u.phone}` : ''}
-                                </p>
+                                <div class="flex items-center gap-3">
+                                    <Avatar class="size-9 shrink-0 border border-border/60">
+                                        {#if photoUrl}
+                                            <AvatarImage src={photoUrl} alt={u.name} />
+                                        {/if}
+                                        <AvatarFallback class="bg-primary/10 text-xs font-semibold text-primary">
+                                            {getInitials(u.name)}
+                                        </AvatarFallback>
+                                    </Avatar>
+                                    <div class="min-w-0">
+                                        <p class="font-medium text-foreground">
+                                            <span class="font-mono text-xs tabular-nums text-muted-foreground">
+                                                {u.nik}
+                                            </span>
+                                            — {u.name}
+                                        </p>
+                                        <p class="text-[11px] text-muted-foreground">
+                                            {u.email}{u.phone ? ` · ${u.phone}` : ''}
+                                        </p>
+                                    </div>
+                                </div>
                             </td>
                             <td class="px-3 py-2.5 text-xs text-foreground">
                                 {u.division_name ?? '—'}

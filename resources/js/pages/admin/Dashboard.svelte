@@ -1144,25 +1144,6 @@
                 />
             </div>
 
-            <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-                {#each [
-                    { val: '', label: 'Semua' },
-                    { val: 'Hadir', label: 'Hadir' },
-                    { val: 'Terlambat', label: 'Terlambat' },
-                    { val: 'Alpa', label: 'Alpa' },
-                ] as pill (pill.val)}
-                    <button
-                        type="button"
-                        onclick={() => (filterStatus = pill.val)}
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterStatus === pill.val
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                    >
-                        {pill.label}
-                    </button>
-                {/each}
-            </div>
-
             <Input
                 type="date"
                 bind:value={filterDate}
@@ -1239,30 +1220,26 @@
                 <option value="MANUAL_HR">Manual HR</option>
             </select>
 
-            {#if activeFilterCount > 0}
-                <div class="ml-auto flex items-center gap-2">
-                    <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                        {activeFilterCount} filter aktif
-                    </span>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                        onclick={() => {
-                            recapSearch = '';
-                            filterBranch = '';
-                            filterRole = '';
-                            filterStatus = '';
-                            filterFlag = '';
-                            filterSource = '';
-                        }}
-                    >
-                        <RotateCcw class="mr-1 size-3" />
-                        Reset Filter
-                    </Button>
-                </div>
-            {/if}
+            <div class="ml-auto flex items-center">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={activeFilterCount === 0}
+                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                    onclick={() => {
+                        recapSearch = '';
+                        filterBranch = '';
+                        filterRole = '';
+                        filterStatus = '';
+                        filterFlag = '';
+                        filterSource = '';
+                    }}
+                >
+                    <RotateCcw class="mr-1 size-3" />
+                    Reset Filter
+                </Button>
+            </div>
         </div>
 
         {#if !filterDate}
