@@ -121,7 +121,7 @@ class SalesVisitController extends Controller
 
         if ((float) $validated['accuracy_m'] > 50.0) {
             throw ValidationException::withMessages([
-                'accuracy_m' => ['Akurasi GPS untuk pengajuan toko baru (NOO) wajib <= 50m. Silakan cari area terbuka dan muat ulang GPS.'],
+                'accuracy_m' => ['Akurasi GPS untuk pengajuan Toko Baru wajib <= 50m. Silakan cari area terbuka dan muat ulang GPS.'],
             ]);
         }
 
@@ -143,7 +143,7 @@ class SalesVisitController extends Controller
 
             if ($todayNooCount >= 5) {
                 throw ValidationException::withMessages([
-                    'noo' => ['Batas pengajuan toko baru (NOO) maksimal 5 toko per hari.'],
+                    'noo' => ['Batas pengajuan Toko Baru maksimal 5 toko per hari.'],
                 ]);
             }
 
@@ -197,7 +197,7 @@ class SalesVisitController extends Controller
 
         StatusChangedNotification::notifyHrAdmins(
             $user->id,
-            'Pengajuan Toko Baru (NOO)',
+            'Pengajuan Toko Baru',
             "{$user->name} mengajukan toko baru: {$result['outlet']->name}.",
             '/admin/master-data?tab=outlets',
         );
@@ -279,7 +279,7 @@ class SalesVisitController extends Controller
         }
         if ($outlet->status === LocationStatus::PENDING_VERIFICATION && $outlet->created_by !== $user->id) {
             throw ValidationException::withMessages([
-                'outlet_location_id' => ['Toko NOO masih menunggu verifikasi HR dan hanya dapat dikunjungi pengajunya.'],
+                'outlet_location_id' => ['Toko Baru masih menunggu verifikasi HR dan hanya dapat dikunjungi pengajunya.'],
             ]);
         }
 

@@ -99,7 +99,7 @@ test('inactive user cannot login and is logged out on active request', function 
         'email' => 'OFF300',
         'password' => 'password',
     ])->assertSessionHasErrors([
-        'nik' => 'Akun Anda sudah dinonaktifkan. Hubungi HR.',
+        'email' => 'Akun Anda sudah dinonaktifkan. Hubungi HR.',
     ]);
 
     $this->assertGuest();
@@ -154,6 +154,15 @@ test('user without consent is redirected to UU PDP consent page and decline logs
         ->assertRedirect('/attendance/office');
 
     expect($user->fresh()?->consent_accepted_at)->not->toBeNull();
+
+    $this->actingAs($user->fresh())
+        ->get('/consent')
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('auth/Consent')
+            ->where('readOnly', true)
+            ->where('consentedAt', $user->fresh()?->consent_accepted_at?->toIso8601String())
+        );
 });
 
 test('role middleware allows unified employees on attendance routes and blocks admin', function () {

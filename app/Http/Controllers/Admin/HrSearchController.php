@@ -62,7 +62,7 @@ class HrSearchController extends Controller
                 'organization' => $user->organization,
                 'job_position' => $user->job_position,
                 'is_active' => $user->is_active,
-                'href' => '/admin/master-data?tab=users&q='.rawurlencode($user->nik),
+                'href' => '/admin/employees?search='.rawurlencode($user->nik),
             ])
             ->values();
 

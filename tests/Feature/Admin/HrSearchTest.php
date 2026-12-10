@@ -112,6 +112,9 @@ test('HR search finds users, outlets, shifts, patterns, holidays, categories, an
     $outletResult = collect($results['locations'])->firstWhere('code', 'OUT-FIND');
     expect($outletResult['href'])->toBe('/admin/master-data?tab=outlets&q=OUT-FIND');
 
+    $userResult = collect($results['users'])->firstWhere('nik', 'NIK-FIND');
+    expect($userResult['href'])->toBe('/admin/employees?search=NIK-FIND');
+
     $officeResult = collect($results['locations'])->firstWhere('code', 'OFF-FIND');
     expect($officeResult['href'])->toBe('/admin/master-data?tab=offices');
 });
