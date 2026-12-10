@@ -55,6 +55,22 @@ test('profile information is read-only for every role', function () {
         ->and($user->email_verified_at?->toIso8601String())->toBe($originalVerifiedAt?->toIso8601String());
 });
 
+test('profile photo url is shared across authenticated Inertia pages', function () {
+    $withoutPhoto = User::factory()->create(['reference_photo_url' => null]);
+    $withoutPhotoResponse = $this->actingAs($withoutPhoto)->get('/attendance/office')->assertOk();
+    $withoutPhotoProps = $withoutPhotoResponse->original->getData()['page']['props'];
+
+    expect($withoutPhotoProps['profilePhotoUrl'])->toBeNull();
+
+    $withPhoto = User::factory()->create(['reference_photo_url' => 'users/reference-photo.jpg']);
+    $withPhotoResponse = $this->actingAs($withPhoto)->get('/attendance/office')->assertOk();
+    $withPhotoUrl = $withPhotoResponse->original->getData()['page']['props']['profilePhotoUrl'];
+
+    expect($withPhotoUrl)->toBeString()
+        ->and($withPhotoUrl)->toContain('evidence/file')
+        ->and($withPhotoUrl)->toContain('signature=');
+});
+
 test('settings profile and appearance require password change and consent while security remains accessible', function () {
     $mustChangeUser = User::factory()->create([
         'must_change_password' => true,
