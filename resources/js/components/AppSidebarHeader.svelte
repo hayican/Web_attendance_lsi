@@ -3,11 +3,14 @@
     import Bell from '@lucide/svelte/icons/bell';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
+    import Camera from '@lucide/svelte/icons/camera';
+    import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
     import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import Clock from '@lucide/svelte/icons/clock';
     import Compass from '@lucide/svelte/icons/compass';
     import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
     import FileCheck from '@lucide/svelte/icons/file-check';
+    import FileText from '@lucide/svelte/icons/file-text';
     import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
@@ -67,6 +70,31 @@
     let notifError = $state<string | null>(null);
     let profileMenuOpen = $state(false);
     let profileMenuContainerEl = $state<HTMLDivElement | null>(null);
+    let consentModalOpen = $state(false);
+
+    const consentAcceptedAt = $derived(
+        (authUser as { consent_accepted_at?: string | null } | null | undefined)
+            ?.consent_accepted_at ?? null,
+    );
+
+    const formattedConsentDate = $derived.by(() => {
+        if (!consentAcceptedAt) {
+            return null;
+        }
+        const parsed = new Date(consentAcceptedAt);
+        if (Number.isNaN(parsed.getTime())) {
+            return null;
+        }
+        return new Intl.DateTimeFormat('id-ID', {
+            dateStyle: 'long',
+            timeStyle: 'short',
+        }).format(parsed);
+    });
+
+    function openConsentModal(): void {
+        profileMenuOpen = false;
+        consentModalOpen = true;
+    }
 
     function toggleNotifications(): void {
         profileMenuOpen = false;
@@ -849,11 +877,15 @@
             if (profileMenuOpen) {
                 profileMenuOpen = false;
             }
+            if (consentModalOpen) {
+                consentModalOpen = false;
+            }
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             notifOpen = false;
             profileMenuOpen = false;
+            consentModalOpen = false;
             inputEl?.focus();
             inputEl?.select();
             isOpen = true;
@@ -1329,15 +1361,15 @@
                             <ShieldCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
                             <span>Keamanan</span>
                         </Link>
-                        <Link
-                            href="/consent"
+                        <button
+                            type="button"
                             role="menuitem"
-                            onclick={() => (profileMenuOpen = false)}
-                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            onclick={openConsentModal}
+                            class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
                         >
                             <FileCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
                             <span>Perizinan</span>
-                        </Link>
+                        </button>
                         <Link
                             href="/settings/appearance"
                             role="menuitem"
@@ -1365,3 +1397,121 @@
         </div>
     </div>
 </header>
+
+{#if consentModalOpen}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="consent-modal-title"
+        tabindex="-1"
+        onclick={(event) => {
+            if (event.target === event.currentTarget) {
+                consentModalOpen = false;
+            }
+        }}
+        onkeydown={(event) => {
+            if (event.key === 'Escape') {
+                consentModalOpen = false;
+            }
+        }}
+    >
+        <div
+            class="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl"
+        >
+            <div class="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
+                <div>
+                    <h2 id="consent-modal-title" class="text-base font-semibold text-foreground">
+                        Perizinan &amp; Data Pribadi
+                    </h2>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                        Ringkasan izin data yang digunakan untuk pencatatan kehadiran PT. LSI.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onclick={() => (consentModalOpen = false)}
+                    aria-label="Tutup pop-up perizinan"
+                    class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            <div class="space-y-3.5 px-5 py-4">
+                <div
+                    class="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-xs text-emerald-800 dark:text-emerald-300"
+                >
+                    <CheckCircle2 class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <div>
+                        <p class="font-semibold">Persetujuan sudah aktif</p>
+                        <p class="mt-0.5 leading-relaxed opacity-90">
+                            {#if formattedConsentDate}
+                                Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran pada
+                                <span class="font-medium">{formattedConsentDate}</span>.
+                            {:else}
+                                Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran.
+                            {/if}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="divide-y divide-border/70 rounded-xl border border-border bg-muted/20">
+                    <div class="flex items-start gap-3 px-3.5 py-3">
+                        <span
+                            class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        >
+                            <MapPin class="size-4" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold text-foreground">Lokasi GPS</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Dipakai saat absen kantor atau kunjungan toko.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3 px-3.5 py-3">
+                        <span
+                            class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        >
+                            <Camera class="size-4" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold text-foreground">Foto kamera langsung</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Diambil langsung sebagai bukti kehadiran.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3 px-3.5 py-3">
+                        <span
+                            class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        >
+                            <FileText class="size-4" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold text-foreground">Surat dokter (SKD)</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Hanya saat Anda mengajukan izin sakit.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <p class="text-[11px] leading-relaxed text-muted-foreground">
+                    Data dikelola sesuai UU PDP dan hanya digunakan untuk keperluan absensi serta administrasi HR PT. LSI.
+                </p>
+            </div>
+
+            <div class="flex justify-end border-t border-border/70 bg-muted/20 px-5 py-3">
+                <button
+                    type="button"
+                    onclick={() => (consentModalOpen = false)}
+                    class="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                    Tutup
+                </button>
+            </div>
+        </div>
+    </div>
+{/if}
