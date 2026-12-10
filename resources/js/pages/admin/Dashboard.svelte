@@ -199,7 +199,81 @@
     let gpsState = $state<FreshGpsResult | null>(null);
     let gpsLoading = $state(false);
     let feedback = $state<string | null>(null);
+    let feedbackSuccess = $state<string | null>(null);
     let busy = $state(false);
+
+    let consentModalOpen = $state(false);
+    let consentScope = $state<'all' | 'user'>('all');
+    let consentUserId = $state<number | ''>('');
+    let consentBusy = $state(false);
+    let consentError = $state<string | null>(null);
+
+    const consentEligibleEmployees = $derived(
+        dailyRecap.filter((row) => row.user_id !== currentUserId),
+    );
+
+    function openConsentModal() {
+        consentScope = 'all';
+        consentUserId = '';
+        consentError = null;
+        consentModalOpen = true;
+    }
+
+    async function submitConsentRequest() {
+        if (consentScope === 'user' && !consentUserId) {
+            consentError = 'Pilih karyawan terlebih dahulu.';
+            return;
+        }
+        consentBusy = true;
+        consentError = null;
+        feedback = null;
+        feedbackSuccess = null;
+
+        try {
+            const payload =
+                consentScope === 'user'
+                    ? { scope: 'user', user_id: Number(consentUserId) }
+                    : { scope: 'all' };
+            const res = await fetch('/admin/consent/request', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            if (!res.ok) {
+                const firstErr = data.errors
+                    ? Object.values(data.errors).flat()[0]
+                    : undefined;
+                const msg =
+                    firstErr ||
+                    data.message ||
+                    'Gagal mengirim permintaan perizinan.';
+                consentError = msg;
+                feedback = msg;
+                return;
+            }
+            consentModalOpen = false;
+            feedbackSuccess =
+                data.message ||
+                (consentScope === 'all'
+                    ? 'Permintaan perizinan ulang berhasil dikirim ke semua karyawan aktif.'
+                    : 'Permintaan perizinan ulang berhasil dikirim ke karyawan terpilih.');
+        } catch {
+            const msg = 'Koneksi bermasalah. Gagal mengirim permintaan perizinan.';
+            consentError = msg;
+            feedback = msg;
+        } finally {
+            consentBusy = false;
+        }
+    }
 
     let detailItem = $state<AttendanceDetailItem | null>(null);
     let detailLoading = $state(false);
@@ -793,13 +867,24 @@
             </div>
         </div>
 
-        <Link
-            href="/admin/absen-saya"
-            class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17]"
-        >
-            <MapPin class="size-4" strokeWidth={1.5} />
-            Absen saya
-        </Link>
+        <div class="flex flex-wrap items-center gap-2">
+            <Button
+                type="button"
+                variant="outline"
+                class="h-10 cursor-pointer rounded-[10px] px-3.5 text-xs font-medium"
+                onclick={openConsentModal}
+            >
+                <FileCheck class="mr-1.5 size-4" strokeWidth={1.5} />
+                Minta Perizinan
+            </Button>
+            <Link
+                href="/admin/absen-saya"
+                class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17]"
+            >
+                <MapPin class="size-4" strokeWidth={1.5} />
+                Absen saya
+            </Link>
+        </div>
     </div>
 
     <!-- Export Panel -->
@@ -947,9 +1032,19 @@
 
     {#if feedback}
         <div
+            role="alert"
             class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
         >
             {feedback}
+        </div>
+    {/if}
+
+    {#if feedbackSuccess}
+        <div
+            role="status"
+            class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+        >
+            {feedbackSuccess}
         </div>
     {/if}
 
@@ -1804,6 +1899,104 @@
                     onclick={runBulkApprove}
                 >
                     {busy ? 'Memproses…' : 'Ya, Setujui Semua'}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+<!-- Request Consent Confirmation Modal -->
+{#if consentModalOpen}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="request-consent-title"
+    >
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 id="request-consent-title" class="text-sm font-semibold text-foreground">
+                Kirim Permintaan Perizinan
+            </h3>
+            <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                Karyawan terpilih akan menerima notifikasi dan wajib menyetujui ulang halaman Persetujuan Data Pribadi (GPS, Kamera, SKD) saat membuka aplikasi.
+            </p>
+
+            <div class="mt-3.5 space-y-2.5 text-xs">
+                <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
+                    <input
+                        type="radio"
+                        name="consent_scope"
+                        value="all"
+                        bind:group={consentScope}
+                        class="accent-primary"
+                    />
+                    <span class="font-medium text-foreground">Semua karyawan aktif</span>
+                </label>
+
+                <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
+                    <input
+                        type="radio"
+                        name="consent_scope"
+                        value="user"
+                        bind:group={consentScope}
+                        class="accent-primary"
+                    />
+                    <span class="font-medium text-foreground">Karyawan tertentu</span>
+                </label>
+
+                {#if consentScope === 'user'}
+                    <div class="pt-0.5">
+                        <label class="block text-xs">
+                            <span class="mb-1 block font-medium text-foreground">
+                                Pilih karyawan
+                            </span>
+                            <select
+                                bind:value={consentUserId}
+                                class="h-9 w-full rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
+                            >
+                                <option value="">— Pilih karyawan aktif —</option>
+                                {#each consentEligibleEmployees as emp (emp.user_id)}
+                                    <option value={emp.user_id}>
+                                        {emp.nik} — {emp.name} ({emp.branch})
+                                    </option>
+                                {/each}
+                            </select>
+                        </label>
+                    </div>
+                {/if}
+            </div>
+
+            {#if consentError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {consentError}
+                </div>
+            {/if}
+
+            <div class="mt-4 flex justify-end gap-2">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={consentBusy}
+                    class="h-8 cursor-pointer px-3 text-xs"
+                    onclick={() => {
+                        consentModalOpen = false;
+                        consentError = null;
+                    }}
+                >
+                    Batal
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    disabled={consentBusy || (consentScope === 'user' && !consentUserId)}
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    onclick={() => void submitConsentRequest()}
+                >
+                    {consentBusy ? 'Mengirim…' : 'Kirim Permintaan'}
                 </Button>
             </div>
         </div>

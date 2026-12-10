@@ -19,6 +19,7 @@
     import Check from '@lucide/svelte/icons/check';
     import Copy from '@lucide/svelte/icons/copy';
     import Eye from '@lucide/svelte/icons/eye';
+    import FileCheck from '@lucide/svelte/icons/file-check';
     import KeyRound from '@lucide/svelte/icons/key-round';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
@@ -173,6 +174,7 @@
     let actionSuccess = $state<string | null>(null);
 
     let resetConfirmTarget = $state<DirectoryUser | null>(null);
+    let consentConfirmTarget = $state<DirectoryUser | null>(null);
     let tempPasswordModal = $state<{ user: DirectoryUser; password: string } | null>(null);
     let tempPasswordCopied = $state(false);
     let toggleActiveTarget = $state<DirectoryUser | null>(null);
@@ -638,6 +640,18 @@
                     onclick: () => void openOverrideModal(u),
                 },
                 {
+                    label: 'Minta Perizinan Ulang',
+                    icon: FileCheck,
+                    disabled: !u.is_active,
+                    disabledReason: !u.is_active
+                        ? 'Aktifkan akun terlebih dahulu sebelum meminta perizinan ulang'
+                        : undefined,
+                    onclick: () => {
+                        modalError = null;
+                        consentConfirmTarget = u;
+                    },
+                },
+                {
                     label: 'Reset Kata Sandi',
                     icon: KeyRound,
                     onclick: () => {
@@ -667,15 +681,24 @@
                 },
             );
         } else {
-            items.push({
-                label: 'Hapus Akun',
-                icon: Trash2,
-                variant: 'danger',
-                disabled: true,
-                disabledReason: 'Tidak dapat menghapus akun sendiri',
-                separatorBefore: true,
-                onclick: () => {},
-            });
+            items.push(
+                {
+                    label: 'Minta Perizinan Ulang',
+                    icon: FileCheck,
+                    disabled: true,
+                    disabledReason: 'Tidak dapat meminta perizinan untuk akun sendiri',
+                    onclick: () => {},
+                },
+                {
+                    label: 'Hapus Akun',
+                    icon: Trash2,
+                    variant: 'danger',
+                    disabled: true,
+                    disabledReason: 'Tidak dapat menghapus akun sendiri',
+                    separatorBefore: true,
+                    onclick: () => {},
+                },
+            );
         }
 
         return items;
@@ -741,6 +764,21 @@
         tempPasswordCopied = false;
         tempPasswordModal = { user: target, password: returnedPassword };
         actionSuccess = `Kata sandi ${target.name} berhasil direset.`;
+    }
+
+    async function confirmRequestConsent(): Promise<void> {
+        if (!consentConfirmTarget) return;
+        const target = consentConfirmTarget;
+        const res = await sendUserAction('/admin/consent/request', 'POST', {
+            scope: 'user',
+            user_id: target.id,
+        });
+        if (!res.ok) return;
+        consentConfirmTarget = null;
+        actionSuccess =
+            typeof res.data.message === 'string' && res.data.message
+                ? res.data.message
+                : `Permintaan perizinan ulang berhasil dikirim ke ${target.name}.`;
     }
 
     async function confirmToggleActive(): Promise<void> {
@@ -1414,6 +1452,30 @@
             <div class="mt-4 flex justify-end">
                 <Button size="sm" class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={() => { tempPasswordModal = null; }}>
                     Selesai
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+{#if consentConfirmTarget}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 class="text-sm font-semibold">Minta Perizinan Ulang?</h3>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Karyawan <span class="font-semibold text-foreground">{consentConfirmTarget.name}</span> ({consentConfirmTarget.nik}) akan menerima notifikasi dan wajib menyetujui ulang halaman Persetujuan Data Pribadi (GPS, Kamera, SKD) saat membuka aplikasi.
+            </p>
+            {#if modalError}
+                <div role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
+                    {modalError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button size="sm" variant="outline" disabled={actionBusy} onclick={() => { consentConfirmTarget = null; modalError = null; }}>
+                    Batal
+                </Button>
+                <Button size="sm" disabled={actionBusy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={confirmRequestConsent}>
+                    {actionBusy ? 'Mengirim…' : 'Ya, Kirim Permintaan'}
                 </Button>
             </div>
         </div>
