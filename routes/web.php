@@ -125,6 +125,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');
+        Route::delete('users/{user}', [UserAdminController::class, 'destroyUser'])->name('users.destroy');
         Route::post('users/{user}/reset-password', [UserAdminController::class, 'resetPassword'])->middleware('throttle:20,1')->name('users.reset-password');
         Route::post('users/{user}/unlock', [UserAdminController::class, 'unlockUser'])->name('users.unlock');
         Route::post('users/{user}/leave-balance', [LeaveBalanceAdminController::class, 'adjustLeaveBalance'])->name('users.leave-balance');
@@ -138,6 +139,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
         Route::post('locations', [LocationController::class, 'storeLocation'])->name('locations.store');
         Route::patch('locations/{location}', [LocationController::class, 'updateLocation'])->name('locations.update');
+        Route::delete('locations/{location}', [LocationController::class, 'destroyLocation'])->name('locations.destroy');
         Route::post('locations/outlets/import', [LocationController::class, 'importOutletsCsv'])->middleware('throttle:10,1')->name('locations.outlets.import');
         Route::post('locations/{location}/verify-noo', [LocationController::class, 'verifyNooOutlet'])->name('locations.verify-noo');
         Route::post('locations/{location}/deactivate', [LocationController::class, 'deactivateLocation'])->name('locations.deactivate');

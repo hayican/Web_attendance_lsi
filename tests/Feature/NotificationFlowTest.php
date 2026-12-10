@@ -584,5 +584,5 @@ test('LocationController verifyNooOutlet skips self-notify when creator is actor
     ])->assertOk();
 
     expect($employee->notifications()->count())->toBe(1)
-        ->and($employee->notifications()->first()->data['title'])->toBe('Toko NOO disetujui');
+        ->and($employee->notifications()->first()->data['title'])->toBe('Toko Baru disetujui');
 });

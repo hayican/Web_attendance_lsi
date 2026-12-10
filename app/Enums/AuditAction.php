@@ -7,6 +7,7 @@ enum AuditAction: string
     case CREATE = 'CREATE';
     case UPDATE = 'UPDATE';
     case SOFT_DELETE = 'SOFT_DELETE';
+    case DELETE = 'DELETE';
     case RESET_PASSWORD = 'RESET_PASSWORD';
     case UNLOCK_ACCOUNT = 'UNLOCK_ACCOUNT';
     case CORRECT_STATUS = 'CORRECT_STATUS';
