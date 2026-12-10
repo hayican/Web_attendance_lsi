@@ -112,6 +112,7 @@
             : '';
 
     let search = $state('');
+    let filterDate = $state('');
     let filterKind = $state<'' | 'leave' | 'attendance'>(initialKind);
     let filterStatus = $state('');
     let busy = $state(false);
@@ -168,10 +169,31 @@
         });
     });
 
+    function rowEventBounds(row: UnifiedRow): { start: string; end: string } {
+        if (row.kind === 'leave') {
+            return {
+                start: row.item.start_date.slice(0, 10),
+                end: row.item.end_date.slice(0, 10),
+            };
+        }
+        const date = row.item.work_date.slice(0, 10);
+        return { start: date, end: date };
+    }
+
     const filteredRows = $derived(
         unifiedRows.filter((row) => {
             if (filterKind && row.kind !== filterKind) return false;
             if (filterStatus && row.item.status !== filterStatus) return false;
+            if (filterDate) {
+                const bounds = rowEventBounds(row);
+                if (row.kind === 'leave') {
+                    if (!(bounds.start <= filterDate && filterDate <= bounds.end)) {
+                        return false;
+                    }
+                } else if (bounds.start !== filterDate) {
+                    return false;
+                }
+            }
             if (search.trim()) {
                 const q = search.trim().toLowerCase();
                 const hit =
@@ -186,10 +208,71 @@
     const activeFilterCount = $derived(
         [
             search.trim() !== '',
+            filterDate !== '',
             filterKind !== '',
             filterStatus !== '',
         ].filter(Boolean).length,
     );
+
+    const groupDateFormatter = new Intl.DateTimeFormat('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+    });
+
+    function formatGroupDateLabel(dateStr: string): string {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+            return dateStr;
+        }
+        const parsed = new Date(`${dateStr}T00:00:00Z`);
+        return Number.isNaN(parsed.getTime())
+            ? dateStr
+            : groupDateFormatter.format(parsed);
+    }
+
+    type GroupedRowsBucket = {
+        date: string;
+        label: string;
+        rows: UnifiedRow[];
+        pendingCount: number;
+    };
+
+    const groupedRows = $derived.by<GroupedRowsBucket[]>(() => {
+        const buckets: Record<string, UnifiedRow[]> = {};
+        for (const row of filteredRows) {
+            const groupDate = filterDate
+                ? filterDate
+                : row.kind === 'leave'
+                  ? row.item.start_date.slice(0, 10)
+                  : row.item.work_date.slice(0, 10);
+            if (!buckets[groupDate]) {
+                buckets[groupDate] = [];
+            }
+            buckets[groupDate].push(row);
+        }
+
+        return Object.entries(buckets)
+            .sort(([a], [b]) => b.localeCompare(a))
+            .map(([date, rows]) => {
+                const sorted = [...rows].sort((a, b) => {
+                    const aPending = a.item.status === 'PENDING' ? 0 : 1;
+                    const bPending = b.item.status === 'PENDING' ? 0 : 1;
+                    if (aPending !== bPending) return aPending - bPending;
+                    const dateCmp = b.sortDate.localeCompare(a.sortDate);
+                    if (dateCmp !== 0) return dateCmp;
+                    return b.item.id - a.item.id;
+                });
+                return {
+                    date,
+                    label: formatGroupDateLabel(date),
+                    rows: sorted,
+                    pendingCount: sorted.filter((r) => r.item.status === 'PENDING')
+                        .length,
+                };
+            });
+    });
 
     const summary = $derived({
         pending: unifiedRows.filter((r) => r.item.status === 'PENDING').length,
@@ -622,6 +705,13 @@
             />
         </div>
 
+        <Input
+            type="date"
+            bind:value={filterDate}
+            aria-label="Filter tanggal kejadian"
+            class="h-8 w-36 rounded-lg bg-background text-xs tabular-nums"
+        />
+
         <select
             bind:value={filterKind}
             aria-label="Filter jenis pengajuan"
@@ -654,6 +744,7 @@
                 class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
                 onclick={() => {
                     search = '';
+                    filterDate = '';
                     filterKind = '';
                     filterStatus = '';
                 }}
@@ -694,8 +785,30 @@
                 <tbody
                     class="divide-y divide-border text-[13px] text-foreground"
                 >
-                    {#each filteredRows as row (`${row.kind}-${row.item.id}`)}
-                        {@const isSelf = row.item.user_id === currentUserId}
+                    {#each groupedRows as group (group.date)}
+                        <tr class="bg-muted/50">
+                            <td colspan="6" class="px-3 py-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="text-xs font-semibold text-foreground">
+                                            {group.label}
+                                        </span>
+                                        <span class="text-[11px] tabular-nums text-muted-foreground">
+                                            {group.rows.length} pengajuan
+                                        </span>
+                                    </div>
+                                    {#if group.pendingCount > 0}
+                                        <span
+                                            class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                                        >
+                                            {group.pendingCount} menunggu
+                                        </span>
+                                    {/if}
+                                </div>
+                            </td>
+                        </tr>
+                        {#each group.rows as row (`${row.kind}-${row.item.id}`)}
+                            {@const isSelf = row.item.user_id === currentUserId}
                         {@const statusHint = getStatusHint(row.item.status)}
                         <tr class="align-top hover:bg-muted/40">
                             <td class="px-2.5 py-2 whitespace-nowrap">
@@ -903,6 +1016,7 @@
                                 {/if}
                             </td>
                         </tr>
+                        {/each}
                     {/each}
                 </tbody>
             </table>
