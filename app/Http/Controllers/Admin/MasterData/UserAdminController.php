@@ -123,11 +123,13 @@ class UserAdminController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
+        $this->normalizePhoneAndBank($request);
+
         $validated = $request->validate([
             'nik' => ['required', 'string', 'max:50', 'unique:users,nik'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:30'],
+            'phone' => ['required', 'string', 'regex:/^08[0-9]{8,11}$/'],
             'nik_ktp' => ['required', 'digits:16', 'unique:users,nik_ktp'],
             'birth_date' => ['required', 'date', 'before:today'],
             'marital_status' => ['required', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
@@ -151,12 +153,17 @@ class UserAdminController extends Controller
             'join_date' => ['required', 'date'],
             'employment_status' => ['required', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['nullable', 'date', 'required_if:employment_status,KONTRAK', 'after_or_equal:join_date'],
-            'bank_account_number' => ['required', 'string', 'max:50'],
+            'bank_account_number' => ['required', 'string', 'digits_between:8,20'],
             'bank_name' => ['nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
             'division_id' => ['nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
+        ], [
+            'phone.required' => 'Nomor HP wajib diisi.',
+            'phone.regex' => 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.',
+            'bank_account_number.required' => 'Nomor rekening bank wajib diisi.',
+            'bank_account_number.digits_between' => 'Nomor rekening bank harus terdiri dari 8–20 digit angka.',
         ]);
 
         $role = UserRole::from((string) $validated['role']);
@@ -232,9 +239,11 @@ class UserAdminController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
+        $this->normalizePhoneAndBank($request);
+
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'phone' => ['sometimes', 'nullable', 'string', 'regex:/^08[0-9]{8,11}$/'],
             'nik_ktp' => ['sometimes', 'nullable', 'digits:16', Rule::unique('users', 'nik_ktp')->ignore($user->id)],
             'birth_date' => ['sometimes', 'nullable', 'date', 'before:today'],
             'marital_status' => ['sometimes', 'nullable', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
@@ -258,12 +267,15 @@ class UserAdminController extends Controller
             'is_active' => ['sometimes', 'boolean'],
             'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['sometimes', 'nullable', 'date'],
-            'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'bank_account_number' => ['sometimes', 'nullable', 'string', 'digits_between:8,20'],
             'bank_name' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(array_values(array_unique([...config('banks.list'), $user->bank_name])))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
             'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $user->division_id))],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
+        ], [
+            'phone.regex' => 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.',
+            'bank_account_number.digits_between' => 'Nomor rekening bank harus terdiri dari 8–20 digit angka.',
         ]);
 
         $isSelf = $user->id === $actor->id;
@@ -654,6 +666,28 @@ class UserAdminController extends Controller
         return $request->expectsJson()
             ? response()->json(['message' => $message])
             : back()->with('success', $message);
+    }
+
+    private function normalizePhoneAndBank(Request $request): void
+    {
+        if ($request->filled('phone')) {
+            $request->merge(['phone' => $this->normalizePhoneNumber((string) $request->input('phone'))]);
+        }
+
+        if ($request->filled('bank_account_number')) {
+            $request->merge(['bank_account_number' => trim((string) $request->input('bank_account_number'))]);
+        }
+    }
+
+    private function normalizePhoneNumber(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        if (str_starts_with($digits, '62')) {
+            $digits = '0'.substr($digits, 2);
+        }
+
+        return $digits;
     }
 
     private function hasRestrictedUserReferences(User $user): bool
