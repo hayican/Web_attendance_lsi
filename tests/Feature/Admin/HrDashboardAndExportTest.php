@@ -2900,3 +2900,166 @@ test('sales visit export filters by office and division and sorts by employee', 
 
     CarbonImmutable::setTestNow();
 });
+
+test('office attendance preview returns truncated JSON without writing audit', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2023-01-01']);
+    User::factory()->create([
+        'nik' => 'PRV01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'join_date' => '2023-01-01',
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->getJson('/admin/exports/office-attendance?start_date=2026-11-01&end_date=2026-11-30&preview=1&confirm_pending=1')
+        ->assertOk();
+
+    expect($response->json('headers'))->toHaveCount(22)
+        ->and($response->json('headers.0'))->toBe('Tanggal')
+        ->and($response->json('total_rows'))->toBe(60)
+        ->and($response->json('truncated'))->toBeTrue()
+        ->and($response->json('warning'))->toBeNull()
+        ->and($response->json('rows'))->toHaveCount(20)
+        ->and(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(0);
+
+    $download = $this->actingAs($hr)
+        ->get('/admin/exports/office-attendance?start_date=2026-11-01&end_date=2026-11-30&format=csv&confirm_pending=1')
+        ->assertOk();
+
+    expect(array_slice(exportRows($download->streamedContent()), 0, 20))->toBe($response->json('rows'));
+
+    CarbonImmutable::setTestNow();
+});
+
+test('office attendance preview reports pending warning instead of 409 and writes no audit', function () {
+    $office = Location::factory()->create(['timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    LeaveRequest::query()->create([
+        'user_id' => $hr->id,
+        'type' => LeaveType::IZIN,
+        'start_date' => '2026-11-23',
+        'end_date' => '2026-11-23',
+        'total_days' => 1.0,
+        'reason' => 'Pending',
+        'status' => LeaveStatus::PENDING,
+    ]);
+    AttendanceLog::query()->create([
+        'user_id' => $hr->id,
+        'location_id' => $office->id,
+        'source' => AttendanceSource::APP,
+        'work_date' => '2026-11-23',
+        'attempt_no' => 1,
+        'is_active_attempt' => 1,
+        'clock_in_at' => CarbonImmutable::parse('2026-11-23 08:00:00', 'Asia/Jakarta')->utc(),
+        'clock_in_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $this->actingAs($hr)
+        ->getJson('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&preview=1')
+        ->assertOk()
+        ->assertJsonPath('warning', fn ($warning): bool => is_string($warning) && str_contains($warning, 'PENDING'))
+        ->assertJsonPath('truncated', false);
+
+    expect(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(0);
+});
+
+test('office attendance preview applies same sort and filter as download', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
+
+    $alpha = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Alpha', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $beta = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Beta', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $alpha->id, 'join_date' => '2023-01-01']);
+    User::factory()->create([
+        'nik' => 'AAA01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $beta->id,
+        'join_date' => '2023-01-01',
+    ]);
+    User::factory()->create([
+        'nik' => 'BBB01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $alpha->id,
+        'join_date' => '2023-01-01',
+    ]);
+
+    $preview = $this->actingAs($hr)
+        ->getJson('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-21&preview=1&sort_by=branch&office_location_id='.$alpha->id)
+        ->assertOk();
+
+    $pairs = collect($preview->json('rows'))
+        ->filter(fn (array $row): bool => in_array($row[1], ['AAA01', 'BBB01'], true))
+        ->map(fn (array $row): string => $row[0].'|'.$row[1])
+        ->values()
+        ->all();
+
+    expect($pairs)->toBe(['2026-11-20|BBB01', '2026-11-21|BBB01'])
+        ->and($preview->json('total_rows'))->toBe(4);
+
+    $download = $this->actingAs($hr)
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-21&format=csv&sort_by=branch&office_location_id='.$alpha->id)
+        ->assertOk();
+
+    expect(exportRows($download->streamedContent()))->toBe($preview->json('rows'));
+
+    CarbonImmutable::setTestNow();
+});
+
+test('sales visit preview returns JSON, applies filters, and skips audit and 409', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Alpha', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id, 'join_date' => '2023-01-01']);
+    $employee = User::factory()->create([
+        'nik' => 'PRVS1',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'join_date' => '2023-01-01',
+    ]);
+    SalesVisit::query()->create([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-11-20',
+        'visit_in_at' => CarbonImmutable::parse('2026-11-20 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_out_at' => CarbonImmutable::parse('2026-11-20 10:00:00', 'Asia/Jakarta')->utc(),
+        'duration_minutes' => 60,
+        'visit_status' => VisitStatus::COMPLETED,
+        'verification_status' => VerificationStatus::AUTO_APPROVED,
+    ]);
+    SalesVisit::query()->create([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'source' => AttendanceSource::APP,
+        'visit_date' => '2026-11-21',
+        'visit_in_at' => CarbonImmutable::parse('2026-11-21 09:00:00', 'Asia/Jakarta')->utc(),
+        'visit_out_at' => CarbonImmutable::parse('2026-11-21 10:00:00', 'Asia/Jakarta')->utc(),
+        'duration_minutes' => 60,
+        'visit_status' => VisitStatus::IN_PROGRESS,
+        'verification_status' => VerificationStatus::PENDING_REVIEW,
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->getJson('/admin/exports/sales-visits?start_date=2026-11-20&end_date=2026-11-21&preview=1')
+        ->assertOk();
+
+    expect($response->json('headers'))->toHaveCount(18)
+        ->and($response->json('total_rows'))->toBe(2)
+        ->and($response->json('truncated'))->toBeFalse()
+        ->and($response->json('warning'))->toContain('IN_PROGRESS')
+        ->and($response->json('rows.0.3'))->toBe('PRVS1')
+        ->and($response->json('rows.0.2'))->toBe('Clock In')
+        ->and(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(0);
+
+    $download = $this->actingAs($hr)
+        ->get('/admin/exports/sales-visits?start_date=2026-11-20&end_date=2026-11-21&format=csv&confirm_pending=1')
+        ->assertOk();
+
+    expect(exportRows($download->streamedContent()))->toBe($response->json('rows'));
+
+    CarbonImmutable::setTestNow();
+});

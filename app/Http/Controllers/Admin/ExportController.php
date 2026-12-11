@@ -190,6 +190,9 @@ class ExportController extends Controller
             }
         }
 
+        $preview = $request->boolean('preview');
+        $warning = null;
+
         if (! $request->boolean('confirm_pending')) {
             $pendingCount = LeaveRequest::query()
                 ->where('status', LeaveStatus::PENDING)
@@ -220,13 +223,19 @@ class ExportController extends Controller
                     $parts[] = 'rentang menyertakan hari ini yang jendela absennya masih terbuka';
                 }
 
-                return response()->json([
-                    'requires_pending_confirmation' => true,
-                    'pending_count' => $pendingCount,
-                    'pending_attendance_count' => $pendingAttendanceCount,
-                    'today_window_open' => $todayWindowOpen,
-                    'message' => 'Masih ada '.implode(' dan ', $parts).' di periode ini. Data terkait akan diekspor sesuai status saat ini. Tetap export?',
-                ], 409);
+                $message = 'Masih ada '.implode(' dan ', $parts).' di periode ini. Data terkait akan diekspor sesuai status saat ini.';
+
+                if ($preview) {
+                    $warning = $message;
+                } else {
+                    return response()->json([
+                        'requires_pending_confirmation' => true,
+                        'pending_count' => $pendingCount,
+                        'pending_attendance_count' => $pendingAttendanceCount,
+                        'today_window_open' => $todayWindowOpen,
+                        'message' => $message.' Tetap export?',
+                    ], 409);
+                }
             }
         }
 
@@ -477,8 +486,17 @@ class ExportController extends Controller
                 $cursor = $cursor->addDay();
             }
         }
-
         $rows = $this->sortRowsByMode($rows, $rowSortKeys, $filters['sort_by']);
+
+        if ($preview) {
+            return response()->json([
+                'headers' => $headers,
+                'rows' => $this->sanitizeRows(array_slice($rows, 0, 20)),
+                'total_rows' => count($rows),
+                'truncated' => count($rows) > 20,
+                'warning' => $warning,
+            ]);
+        }
 
         $this->audit->log(
             actorId: $actor->id,
@@ -540,6 +558,9 @@ class ExportController extends Controller
             fn (SalesVisit $visit): string => $visit->visit_date->toDateString()
         );
 
+        $preview = $request->boolean('preview');
+        $warning = null;
+
         if (! $request->boolean('confirm_pending')) {
             $pendingLeaveCount = LeaveRequest::query()
                 ->where('status', LeaveStatus::PENDING)
@@ -578,19 +599,25 @@ class ExportController extends Controller
                     $parts[] = "{$pendingInProgressCount} kunjungan sales IN_PROGRESS";
                 }
 
-                return response()->json([
-                    'requires_pending_confirmation' => true,
-                    'pending_count' => $pendingLeaveCount,
-                    'pending_leave_count' => $pendingLeaveCount,
-                    'pending_sales_visit_count' => $pendingReviewCount,
-                    'pending_sales_in_progress_count' => $pendingInProgressCount,
-                    'pending_items' => [
-                        'leave' => $pendingLeaveCount,
-                        'visit_pending_review' => $pendingReviewCount,
-                        'visit_in_progress' => $pendingInProgressCount,
-                    ],
-                    'message' => 'Masih ada '.implode(' dan ', $parts).' di periode ini. Tanggal terkait dilewati dari baris payroll sampai data ditinjau. Tetap export?',
-                ], 409);
+                $message = 'Masih ada '.implode(' dan ', $parts).' di periode ini. Tanggal terkait dilewati dari baris payroll sampai data ditinjau.';
+
+                if ($preview) {
+                    $warning = $message;
+                } else {
+                    return response()->json([
+                        'requires_pending_confirmation' => true,
+                        'pending_count' => $pendingLeaveCount,
+                        'pending_leave_count' => $pendingLeaveCount,
+                        'pending_sales_visit_count' => $pendingReviewCount,
+                        'pending_sales_in_progress_count' => $pendingInProgressCount,
+                        'pending_items' => [
+                            'leave' => $pendingLeaveCount,
+                            'visit_pending_review' => $pendingReviewCount,
+                            'visit_in_progress' => $pendingInProgressCount,
+                        ],
+                        'message' => $message.' Tetap export?',
+                    ], 409);
+                }
             }
         }
 
@@ -659,6 +686,16 @@ class ExportController extends Controller
         }
 
         $rows = $this->sortRowsByMode($rows, $rowSortKeys, $filters['sort_by']);
+
+        if ($preview) {
+            return response()->json([
+                'headers' => $headers,
+                'rows' => $this->sanitizeRows(array_slice($rows, 0, 20)),
+                'total_rows' => count($rows),
+                'truncated' => count($rows) > 20,
+                'warning' => $warning,
+            ]);
+        }
 
         $this->audit->log(
             actorId: $actor->id,
