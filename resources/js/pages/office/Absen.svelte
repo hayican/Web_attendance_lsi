@@ -1064,18 +1064,26 @@
     at: string | null,
     status: VerificationStatus | null,
     flags: string[],
+    durationBadge: string | null = null,
 )}
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="w-12 text-xs text-muted-foreground">{label}</span>
-        <span class="text-xs font-medium tabular-nums text-foreground">
-            {formatTime(at)}
-        </span>
-        {#if status}
-            {@const meta = verificationMeta(status)}
-            <span class={meta.className}>{meta.label}</span>
-        {/if}
-        {#if flags.length > 0}
-            <div class="flex w-full flex-wrap gap-1 pl-14">
+    <div class="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-muted-foreground">{label}</span>
+            <span class="text-xs font-semibold tabular-nums text-foreground">
+                {formatTime(at)}
+            </span>
+        </div>
+        {#if status || durationBadge !== null || flags.length > 0}
+            <div class="flex flex-wrap items-center gap-1.5">
+                {#if status}
+                    {@const meta = verificationMeta(status)}
+                    <span class={meta.className}>{meta.label}</span>
+                {/if}
+                {#if durationBadge !== null}
+                    <span class={`${badgeBase} ${toneWarning}`}>
+                        {durationBadge}
+                    </span>
+                {/if}
                 {#each flags as flag (flag)}
                     <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
                 {/each}
@@ -1253,12 +1261,15 @@
                         Catatan hari ini (Percobaan #{activeLog.attempt_no})
                     </p>
                     <div class="rounded-xl bg-card p-3 text-foreground">
-                        <div class="space-y-2">
+                        <div class="divide-y divide-border/70">
                             {@render phaseRow(
                                 'Masuk',
                                 activeLog.clock_in_at,
                                 activeLog.clock_in_status,
                                 activeLog.clock_in_anomaly_flags,
+                                activeLog.late_minutes > 0
+                                    ? `Terlambat ${activeLog.late_minutes} menit`
+                                    : null,
                             )}
                             {#if activeLog.clock_out_at !== null || activeLog.clock_out_status !== null}
                                 {@render phaseRow(
@@ -1266,21 +1277,10 @@
                                     activeLog.clock_out_at,
                                     activeLog.clock_out_status,
                                     activeLog.clock_out_anomaly_flags,
+                                    activeLog.early_leave_minutes > 0
+                                        ? `Pulang awal ${activeLog.early_leave_minutes} menit`
+                                        : null,
                                 )}
-                            {/if}
-                            {#if activeLog.late_minutes > 0 || activeLog.early_leave_minutes > 0}
-                                <div class="flex flex-wrap gap-1.5 pt-0.5">
-                                    {#if activeLog.late_minutes > 0}
-                                        <span class={`${badgeBase} ${toneWarning}`}>
-                                            Terlambat {activeLog.late_minutes} menit
-                                        </span>
-                                    {/if}
-                                    {#if activeLog.early_leave_minutes > 0}
-                                        <span class={`${badgeBase} ${toneWarning}`}>
-                                            Pulang awal {activeLog.early_leave_minutes} menit
-                                        </span>
-                                    {/if}
-                                </div>
                             {/if}
                         </div>
                     </div>
@@ -1288,7 +1288,7 @@
             {:else if rejectedLog !== null}
                 <div class="mt-3 border-t border-white/15 pt-3">
                     <div class="rounded-xl bg-card p-3 text-foreground">
-                        <div class="space-y-2">
+                        <div class="divide-y divide-border/70">
                             {@render phaseRow(
                                 'Masuk',
                                 rejectedLog.clock_in_at,
