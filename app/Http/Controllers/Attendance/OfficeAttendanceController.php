@@ -218,6 +218,7 @@ class OfficeAttendanceController extends Controller
             'activeLog' => $activeLog !== null ? $this->summarizeAttendanceLog($activeLog) : null,
             'rejectedLog' => $rejectedLog !== null ? $this->summarizeAttendanceLog($rejectedLog) : null,
             'canRetryRejected' => $canRetryRejected,
+            'isRetryClockIn' => $canRetryRejected,
             'recentLogs' => $recentLogs,
             'activeTab' => $activeTab,
             'visitData' => [

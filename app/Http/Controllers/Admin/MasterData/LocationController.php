@@ -134,6 +134,14 @@ class LocationController extends Controller
                 }
                 $validated['code'] = $trimmedCode !== '' ? strtoupper($trimmedCode) : null;
             }
+            $prospectiveStatus = $validated['status'] ?? $locked->status->value;
+            if ($locked->type === LocationType::OUTLET && $prospectiveStatus === LocationStatus::ACTIVE->value) {
+                if (array_key_exists('code', $validated) && $validated['code'] === null) {
+                    $validated['code'] = $locked->code ?? $this->generateOutletCode();
+                } elseif (! array_key_exists('code', $validated) && $locked->code === null) {
+                    $validated['code'] = $this->generateOutletCode();
+                }
+            }
             if (isset($validated['work_days'])) {
                 $validated['work_days'] = array_values(array_unique(array_map('intval', $validated['work_days'])));
             }
