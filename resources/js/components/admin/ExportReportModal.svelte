@@ -52,6 +52,7 @@
     let officeLocationId = $state('');
     let divisionId = $state('');
     let sortBy = $state<ExportSortBy>('date');
+    let includeUnverified = $state(false);
 
     let busy = $state(false);
     let errorMessage = $state<string | null>(null);
@@ -88,6 +89,7 @@
                 officeLocationId = '';
                 divisionId = '';
                 sortBy = 'date';
+                includeUnverified = false;
                 errorMessage = null;
                 pendingConfirm = null;
                 previewError = null;
@@ -104,6 +106,7 @@
         officeId: string,
         divId: string,
         sort: ExportSortBy,
+        includeUnv: boolean,
     ): string {
         const basePath =
             type === 'sales'
@@ -120,6 +123,9 @@
         }
         if (divId !== '') {
             params.set('division_id', divId);
+        }
+        if (type === 'sales' && includeUnv) {
+            params.set('include_unverified', '1');
         }
         return `${basePath}?${params.toString()}`;
     }
@@ -185,6 +191,7 @@
         const officeId = officeLocationId;
         const divId = divisionId;
         const sort = sortBy;
+        const includeUnv = includeUnverified;
         const retryNonce = previewRetryNonce;
 
         cancelPendingPreview();
@@ -200,7 +207,15 @@
             return;
         }
 
-        const url = buildPreviewUrl(type, start, end, officeId, divId, sort);
+        const url = buildPreviewUrl(
+            type,
+            start,
+            end,
+            officeId,
+            divId,
+            sort,
+            includeUnv,
+        );
         previewLoading = true;
         previewError = null;
 
@@ -241,6 +256,9 @@
         }
         if (divisionId !== '') {
             params.set('division_id', divisionId);
+        }
+        if (reportType === 'sales' && includeUnverified) {
+            params.set('include_unverified', '1');
         }
         if (confirmPending) {
             params.set('confirm_pending', '1');
@@ -562,6 +580,24 @@
                         </select>
                     </div>
                 </div>
+
+                {#if reportType === 'sales'}
+                    <label class="flex cursor-pointer items-start gap-2 text-xs text-foreground">
+                        <input
+                            type="checkbox"
+                            bind:checked={includeUnverified}
+                            disabled={busy}
+                            onchange={clearPendingState}
+                            class="mt-0.5 size-4 accent-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        />
+                        <span>
+                            Sertakan kunjungan perlu cek / ditolak
+                            <span class="block text-[11px] text-muted-foreground">
+                                Secara bawaan hanya kunjungan yang sudah disetujui yang diekspor.
+                            </span>
+                        </span>
+                    </label>
+                {/if}
 
                 <div class="space-y-2.5 border-t border-border pt-4">
                     <div class="flex flex-wrap items-center justify-between gap-2">
