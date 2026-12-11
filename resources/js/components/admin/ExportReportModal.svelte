@@ -17,7 +17,7 @@
 
     export type ExportReportType = 'office' | 'sales';
     export type ExportFormat = 'xlsx' | 'csv';
-    export type ExportSortBy = 'date' | 'employee' | 'branch' | 'division';
+    export type ExportSortBy = 'date' | 'employee';
 
     type ExportPreviewData = {
         headers: string[];
@@ -565,19 +565,14 @@
                             onchange={clearPendingState}
                             class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            <option value="date">
-                                Tanggal (Hari dulu, lalu Karyawan)
-                            </option>
-                            <option value="employee">
-                                Karyawan (Per NIK, lalu Tanggal)
-                            </option>
-                            <option value="branch">
-                                Cabang (Per Cabang, lalu Tanggal)
-                            </option>
-                            <option value="division">
-                                Divisi (Per Divisi, lalu Tanggal)
-                            </option>
+                            <option value="date">Tanggal</option>
+                            <option value="employee">Karyawan</option>
                         </select>
+                        <p class="mt-1 text-[11px] text-muted-foreground">
+                            {sortBy === 'employee'
+                                ? 'Per NIK, lalu tanggal'
+                                : 'Hari dulu, lalu karyawan'}
+                        </p>
                     </div>
                 </div>
 
