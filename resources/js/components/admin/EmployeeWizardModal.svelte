@@ -12,6 +12,7 @@
     import FileDropzone from '@/components/ui/FileDropzone.svelte';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import { todayIsoDate } from '@/lib/timezone';
     import { notify } from '@/lib/statusNotify.svelte';
     import {
         DEFAULT_EMPLOYEE_OPTIONS,
@@ -112,7 +113,7 @@
         nik = '';
         role = 'EMPLOYEE';
         officeLocationId = offices[0]?.id ?? 0;
-        joinDate = new Date().toISOString().slice(0, 10);
+        joinDate = todayIsoDate();
         employmentStatus = resolvedOptions.employment_status[0] ?? 'KONTRAK';
         contractEndDate = '';
         bankName = '';
@@ -156,7 +157,7 @@
             return 'NIK KTP wajib tepat 16 digit angka.';
         }
         if (!birthDate) return 'Tanggal lahir wajib diisi.';
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = todayIsoDate();
         if (birthDate >= todayStr) return 'Tanggal lahir harus sebelum hari ini.';
         if (!maritalStatus) return 'Status pernikahan wajib dipilih.';
         if (!religion) return 'Agama wajib dipilih.';

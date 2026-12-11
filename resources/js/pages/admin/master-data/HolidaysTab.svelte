@@ -5,6 +5,7 @@
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import { todayIsoDate } from '@/lib/timezone';
     import {
         BADGE_BASE,
         type HolidayItem,
@@ -78,7 +79,7 @@
 
     function openHolidayModal(h: HolidayItem | null) {
         editingHoliday = h;
-        hDate = h ? h.holiday_date.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        hDate = h ? h.holiday_date.slice(0, 10) : todayIsoDate();
         hType = h?.holiday_type ?? 'NATIONAL';
         hLocationId = h?.location_id ?? activeOffices[0]?.id ?? '';
         hDesc = h?.description ?? '';

@@ -60,6 +60,7 @@
     import { Input } from '@/components/ui/input';
     import { readXsrfToken } from '@/lib/gpsClient';
     import { getInitials } from '@/lib/initials';
+    import { todayIsoDate } from '@/lib/timezone';
     import type {
         EligibleGantiHariOrigin,
         LeaveBalanceItem,
@@ -377,7 +378,7 @@
                 const oneYearDate = joinDateStr
                     ? `${Number(joinDateStr.slice(0, 4)) + 1}${joinDateStr.slice(4)}`
                     : '';
-                const todayStr = new Date().toISOString().slice(0, 10);
+                const todayStr = todayIsoDate();
                 const refDate = yearNum === resolvedCurrentYear ? todayStr : `${yearNum}-12-31`;
                 const ineligibleTenure =
                     !invalidAdj && adjNum > 0 && oneYearDate !== '' && oneYearDate > refDate;
@@ -563,7 +564,7 @@
     async function openOverrideModal(u: DirectoryUser): Promise<void> {
         modalError = null;
         overrideTarget = u;
-        ovDate = new Date().toISOString().slice(0, 10);
+        ovDate = todayIsoDate();
         ovDayOff = false;
         ovReplacementDate = '';
         ovNotes = '';
@@ -901,6 +902,33 @@
                 detailLoading = false;
             }
         }
+    }
+
+    function directoryRowFromDetail(detail: EmployeeProfileDetail): DirectoryUser {
+        const existing = users.find((u) => u.id === detail.id);
+        if (existing) return existing;
+        return {
+            id: detail.id,
+            nik: detail.nik,
+            name: detail.name,
+            email: detail.email,
+            phone: detail.phone,
+            nik_ktp_masked: null,
+            bank_account_number_masked: null,
+            bank_name: detail.bank_name,
+            role: detail.role,
+            office_location_id: detail.office_location_id,
+            office_location_name: detail.office_location_name,
+            default_shift_pattern_id: detail.default_shift_pattern_id,
+            default_shift_pattern_name: detail.default_shift_pattern_name,
+            division_id: detail.division_id,
+            division_name: detail.division_name,
+            employment_status: detail.employment_status,
+            is_active: detail.is_active,
+            join_date: detail.join_date,
+            contract_end_date: detail.contract_end_date,
+            contract_alert: null,
+        };
     }
 
     onDestroy(() => {
@@ -1366,25 +1394,85 @@
                 </div>
             {/if}
 
-            <div class="mt-5 flex justify-end gap-2 border-t border-border pt-3">
-                <Button type="button" size="sm" variant="outline" onclick={closeDetail}>
-                    Tutup
-                </Button>
-                {#if detailUser}
-                    <Button
-                        type="button"
-                        size="sm"
-                        class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
-                        onclick={() => {
-                            const id = detailUser?.id ?? null;
-                            closeDetail();
-                            editUserId = id;
-                        }}
-                    >
-                        <Pencil class="mr-1.5 size-3.5" />
-                        Edit Karyawan
-                    </Button>
+            <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                {#if detailUser && detailUser.id !== currentUserId}
+                    {@const targetRow = directoryRowFromDetail(detailUser)}
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={actionBusy}
+                            onclick={() => {
+                                closeDetail();
+                                void handleUnlockUser(targetRow);
+                            }}
+                        >
+                            <Unlock class="mr-1 size-3.5" />
+                            Buka Kunci
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={actionBusy}
+                            onclick={() => {
+                                closeDetail();
+                                void openBalanceModal(targetRow);
+                            }}
+                        >
+                            <CalendarCheck class="mr-1 size-3.5" />
+                            Saldo Cuti
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={actionBusy}
+                            onclick={() => {
+                                closeDetail();
+                                void openOverrideModal(targetRow);
+                            }}
+                        >
+                            <CalendarDays class="mr-1 size-3.5" />
+                            Jadwal / Ganti Hari
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={actionBusy}
+                            onclick={() => {
+                                closeDetail();
+                                modalError = null;
+                                resetConfirmTarget = targetRow;
+                            }}
+                        >
+                            <KeyRound class="mr-1 size-3.5" />
+                            Reset Sandi
+                        </Button>
+                    </div>
                 {/if}
+                <div class="ml-auto flex items-center gap-2">
+                    <Button type="button" size="sm" variant="outline" onclick={closeDetail}>
+                        Tutup
+                    </Button>
+                    {#if detailUser}
+                        <Button
+                            type="button"
+                            size="sm"
+                            class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
+                            onclick={() => {
+                                const id = detailUser?.id ?? null;
+                                closeDetail();
+                                editUserId = id;
+                            }}
+                        >
+                            <Pencil class="mr-1.5 size-3.5" />
+                            Edit Karyawan
+                        </Button>
+                    {/if}
+                </div>
             </div>
         </div>
     </div>
@@ -1597,7 +1685,7 @@
                 <div class="mt-2 grid grid-cols-3 gap-1 rounded border border-border bg-muted/40 p-2 font-mono text-[11px] tabular-nums text-foreground">
                     <span>Jatah: {curBal.base_quota}</span>
                     <span>Prorata: {Number(curBal.prorated_deduction) > 0 ? `-${curBal.prorated_deduction}` : '0'}</span>
-                    <span>Cuti Bersama: -{curBal.collective_leave_deduction}</span>
+                    <span>Cuti Bersama: {Number(curBal.collective_leave_deduction) > 0 ? `-${curBal.collective_leave_deduction}` : '0'}</span>
                     <span>Terpakai: {curBal.used_days}</span>
                     <span>Menunggu: {curBal.pending_days}</span>
                     <span>Penyesuaian: {curBal.adjustment_days}</span>

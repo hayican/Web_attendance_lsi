@@ -27,6 +27,7 @@
             address: string;
             timezone: string;
             radius_m: number;
+            status?: string;
         } | null;
     };
 
@@ -105,6 +106,7 @@
         refreshingGps,
         nowMs,
         onRefreshGps,
+        onInvalidateGpsToken = () => {},
         onSwitchToAbsensi,
     }: {
         visitData: VisitDataProp;
@@ -117,6 +119,7 @@
         refreshingGps: boolean;
         nowMs: number;
         onRefreshGps: () => Promise<void>;
+        onInvalidateGpsToken?: () => void;
         onSwitchToAbsensi: () => void;
     } = $props();
 
@@ -332,9 +335,34 @@
             nowMs - visitInStartMs <= 5 * 60 * 1000,
     );
 
+    const GPS_TOKEN_TTL_SECONDS = 600;
+
     const gpsUnavailable = $derived(
         gps?.status === 'PERMISSION_DENIED' ||
             gps?.status === 'GPS_UNAVAILABLE',
+    );
+
+    const gpsTokenAgeSeconds = $derived.by(() => {
+        if (!gps?.gpsSessionToken || !gps.issuedAt) return null;
+        return Math.max(0, Math.floor(nowMs / 1000) - gps.issuedAt);
+    });
+
+    const isGpsTokenExpired = $derived(
+        gpsTokenAgeSeconds !== null &&
+            gpsTokenAgeSeconds >= GPS_TOKEN_TTL_SECONDS,
+    );
+
+    const isGpsTokenMissing = $derived(
+        gps === null ||
+            gps.lat === null ||
+            gps.lng === null ||
+            gps.gpsSessionToken === null,
+    );
+
+    const needsGpsRefresh = $derived(
+        !refreshingGps &&
+            !gpsUnavailable &&
+            (isGpsTokenMissing || isGpsTokenExpired),
     );
 
     const visitActionBlocked = $derived(inAppWarning || gpsUnavailable);
@@ -409,6 +437,12 @@
 
     const outletLocationMeta = $derived.by<{ label: string; className: string }>(
         () => {
+            if (refreshingGps) {
+                return {
+                    label: 'Memuat ulang lokasi & sesi GPS…',
+                    className: 'text-muted-foreground',
+                };
+            }
             if (gps === null) {
                 return {
                     label: 'Menunggu lokasi GPS…',
@@ -431,6 +465,12 @@
                 return {
                     label: 'Menunggu lokasi GPS…',
                     className: 'text-muted-foreground',
+                };
+            }
+            if (gps.gpsSessionToken === null || isGpsTokenExpired) {
+                return {
+                    label: 'Sesi GPS kedaluwarsa atau perlu dimuat ulang. Tekan Muat ulang GPS.',
+                    className: 'font-medium text-amber-800 dark:text-amber-300',
                 };
             }
             if (selectedOutlet === null) {
@@ -479,6 +519,16 @@
         return [hours, minutes, seconds]
             .map((part) => String(part).padStart(2, '0'))
             .join(':');
+    }
+
+    function outletCodeLabel(
+        code: string | null | undefined,
+        status?: string | null,
+    ): string | null {
+        const trimmed = code?.trim();
+        if (trimmed) return trimmed;
+        if (status === 'PENDING_VERIFICATION') return 'Toko baru';
+        return null;
     }
 
     function outletStatusLabel(status: string): string {
@@ -623,7 +673,17 @@
 
     async function refreshGpsAndOutlets() {
         await onRefreshGps();
-        await loadOutlets();
+        if (
+            gps !== null &&
+            gps.gpsSessionToken !== null &&
+            !isGpsTokenExpired &&
+            feedback?.type === 'error'
+        ) {
+            feedback = null;
+        }
+        if (activeVisit === null) {
+            await loadOutlets();
+        }
     }
 
     onMount(() => {
@@ -637,6 +697,10 @@
             return;
         }
         feedback = null;
+        if (isGpsTokenMissing || isGpsTokenExpired) {
+            onInvalidateGpsToken();
+            void onRefreshGps();
+        }
         visitInSheetOpen = true;
     }
 
@@ -644,6 +708,8 @@
         if (!canVisitOut) return;
         feedback = null;
         visitOutNotesError = null;
+        onInvalidateGpsToken();
+        void onRefreshGps();
         visitOutSheetOpen = true;
     }
 
@@ -775,24 +841,21 @@
         feedback = null;
 
         try {
-            if (
-                gps === null ||
-                gps.gpsSessionToken === null ||
-                gps.lat === null ||
-                gps.lng === null
-            ) {
-                await onRefreshGps();
-            }
             const fresh = gps;
             if (
                 fresh === null ||
                 fresh.gpsSessionToken === null ||
                 fresh.lat === null ||
-                fresh.lng === null
+                fresh.lng === null ||
+                isGpsTokenExpired
             ) {
+                if (isGpsTokenExpired) {
+                    onInvalidateGpsToken();
+                }
                 feedback = {
                     type: 'error',
-                    message: 'Lokasi GPS belum siap. Muat ulang GPS.',
+                    message:
+                        'Sesi GPS belum siap atau sudah kedaluwarsa. Tekan Muat ulang GPS lalu coba kirim lagi.',
                 };
                 return;
             }
@@ -826,14 +889,15 @@
             const data = await readJson(res);
 
             if (!res.ok) {
+                pendingVisitInKey = null;
                 const msg = requestErrorMessage(res, data, 'Visit In gagal.');
                 if (
                     res.status === 403 ||
                     (res.status === 422 &&
                         (Boolean(data.errors?.gps_session_token) ||
-                            /gps|sesi|token/i.test(msg)))
+                            /gps|sesi|kedaluwarsa|token/i.test(msg)))
                 ) {
-                    void onRefreshGps();
+                    onInvalidateGpsToken();
                 }
                 feedback = {
                     type: 'error',
@@ -848,11 +912,11 @@
             visitInNotes = '';
             selectedOutlet = null;
             visitInSheetOpen = false;
+            onInvalidateGpsToken();
             feedback = {
                 type: 'success',
                 message: 'Visit In berhasil dicatat.',
             };
-            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -893,24 +957,21 @@
         feedback = null;
 
         try {
-            if (
-                gps === null ||
-                gps.gpsSessionToken === null ||
-                gps.lat === null ||
-                gps.lng === null
-            ) {
-                await onRefreshGps();
-            }
             const fresh = gps;
             if (
                 fresh === null ||
                 fresh.gpsSessionToken === null ||
                 fresh.lat === null ||
-                fresh.lng === null
+                fresh.lng === null ||
+                isGpsTokenExpired
             ) {
+                if (isGpsTokenExpired) {
+                    onInvalidateGpsToken();
+                }
                 feedback = {
                     type: 'error',
-                    message: 'Lokasi GPS belum siap. Muat ulang GPS.',
+                    message:
+                        'Sesi GPS belum siap atau sudah kedaluwarsa. Tekan Muat ulang GPS lalu coba kirim lagi.',
                 };
                 return;
             }
@@ -950,9 +1011,9 @@
                     res.status === 403 ||
                     (res.status === 422 &&
                         (Boolean(data.errors?.gps_session_token) ||
-                            /gps|sesi|token/i.test(msg)))
+                            /gps|sesi|kedaluwarsa|token/i.test(msg)))
                 ) {
-                    void onRefreshGps();
+                    onInvalidateGpsToken();
                 }
                 visitOutNotesError = serverNotesErr;
                 feedback = {
@@ -968,11 +1029,11 @@
             selectedCategoryIds = [];
             clearVisitOutDraft(completedVisitId);
             visitOutSheetOpen = false;
+            onInvalidateGpsToken();
             feedback = {
                 type: 'success',
                 message: 'Visit Out berhasil dicatat.',
             };
-            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -1062,7 +1123,9 @@
                 type="button"
                 size="sm"
                 variant="outline"
-                class="h-11 cursor-pointer rounded-[10px] bg-card active:scale-95"
+                class="h-11 cursor-pointer rounded-[10px] active:scale-95 {needsGpsRefresh
+                    ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
+                    : 'bg-card'}"
                 disabled={refreshingGps || outletsLoading || submitting}
                 onclick={refreshGpsAndOutlets}
             >
@@ -1070,7 +1133,7 @@
                     class="size-3.5 {refreshingGps ? 'animate-spin' : ''}"
                     strokeWidth={1.5}
                 />
-                Muat ulang
+                {refreshingGps ? 'Memuat…' : 'Muat ulang'}
             </Button>
         </div>
         <div class="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -1112,7 +1175,15 @@
                             {activeVisit.outlet_location?.name ?? 'Toko'}
                         </p>
                         <p class="mt-0.5 text-xs text-white/75">
-                            {activeVisit.outlet_location?.code ?? 'Toko baru'}{#if activeVisit.outlet_location?.address}, {activeVisit.outlet_location.address}{/if}
+                            {[
+                                outletCodeLabel(
+                                    activeVisit.outlet_location?.code,
+                                    activeVisit.outlet_location?.status,
+                                ),
+                                activeVisit.outlet_location?.address,
+                            ]
+                                .filter(Boolean)
+                                .join(', ') || 'Toko'}
                         </p>
                     </div>
                     <div class="flex shrink-0 flex-col items-end gap-1">
@@ -1192,7 +1263,15 @@
                         </p>
                         {#if selectedOutlet.address}
                             <p class="mt-0.5 text-xs text-white/75">
-                                {selectedOutlet.code ?? 'Toko baru'}, {selectedOutlet.address}
+                                {[
+                                    outletCodeLabel(
+                                        selectedOutlet.code,
+                                        selectedOutlet.status,
+                                    ),
+                                    selectedOutlet.address,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                             </p>
                         {/if}
                     </div>
@@ -1405,6 +1484,7 @@
                                 outlet.distance_m !== null
                                     ? outlet.distance_m <= outlet.radius_m
                                     : null}
+                            {@const codeText = outletCodeLabel(outlet.code, outlet.status)}
                             <button
                                 type="button"
                                 class="w-full cursor-pointer rounded-xl border p-3 text-left transition-colors {isSelected
@@ -1435,7 +1515,7 @@
                                     {/if}
                                 </div>
                                 <p class="mt-0.5 text-xs text-muted-foreground">
-                                    {outlet.code ?? 'Toko baru'}, radius
+                                    {#if codeText}{codeText}, {/if}radius
                                     <span class="tabular-nums">{outlet.radius_m} m</span>,
                                     {outletStatusLabel(outlet.status)}
                                 </p>
@@ -1518,7 +1598,15 @@
                         </div>
                         {#if selectedOutlet.address}
                             <p class="text-xs text-muted-foreground">
-                                {selectedOutlet.code ?? 'Toko baru'}, {selectedOutlet.address}
+                                {[
+                                    outletCodeLabel(
+                                        selectedOutlet.code,
+                                        selectedOutlet.status,
+                                    ),
+                                    selectedOutlet.address,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                             </p>
                         {/if}
                     {/if}
@@ -1729,7 +1817,15 @@
                         </p>
                         {#if activeVisit.outlet_location?.address}
                             <p class="text-xs text-muted-foreground">
-                                {activeVisit.outlet_location.code ?? 'Toko baru'}, {activeVisit.outlet_location.address}
+                                {[
+                                    outletCodeLabel(
+                                        activeVisit.outlet_location.code,
+                                        activeVisit.outlet_location.status,
+                                    ),
+                                    activeVisit.outlet_location.address,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                             </p>
                         {/if}
                     </div>
@@ -1752,11 +1848,15 @@
                     {@render gpsBox(
                         activeOutletRadius,
                         null,
-                        visitOutPoorAccuracy
-                            ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
+                        refreshingGps
+                            ? { label: 'Memuat ulang lokasi & sesi GPS…', className: 'text-muted-foreground' }
                             : gpsUnavailable
                               ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700 dark:text-red-400' }
-                              : { label: 'Sinyal GPS siap. Jika di luar radius toko, catatan wajib minimal 10 karakter.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
+                              : isGpsTokenMissing || isGpsTokenExpired
+                                ? { label: 'Sesi GPS kedaluwarsa atau belum siap. Tekan Muat ulang GPS.', className: 'font-medium text-amber-800 dark:text-amber-300' }
+                                : visitOutPoorAccuracy
+                                  ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
+                                  : { label: 'Sinyal GPS siap. Jika di luar radius toko, catatan wajib minimal 10 karakter.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
                     )}
 
                     <div>

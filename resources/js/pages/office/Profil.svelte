@@ -28,11 +28,7 @@
     import AppearanceTabs from '@/components/AppearanceTabs.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import TextLink from '@/components/TextLink.svelte';
-    import {
-        employmentStatusLabel,
-        maritalStatusLabel,
-        religionLabel,
-    } from '@/components/admin/employeeProfileHelpers';
+    import { employmentStatusLabel } from '@/components/admin/employeeProfileHelpers';
     import {
         Avatar,
         AvatarFallback,
@@ -57,24 +53,12 @@
     import { send } from '@/routes/verification';
 
     type EmployeeProfileProp = {
-        nik?: string | null;
-        name?: string | null;
         email?: string | null;
         phone?: string | null;
-        nik_ktp?: string | null;
-        birth_date?: string | null;
-        marital_status?: string | null;
-        religion?: string | null;
-        ktp_address?: string | null;
-        current_address?: string | null;
-        join_date?: string | null;
         employment_status?: string | null;
         contract_end_date?: string | null;
-        bank_account_number?: string | null;
-        bank_name?: string | null;
         organization?: string | null;
         job_position?: string | null;
-        division_id?: number | null;
         division_name?: string | null;
     };
 
@@ -325,19 +309,13 @@
 
     <section class="overflow-hidden rounded-2xl border border-border bg-card">
         <div class="border-b border-border px-4 py-3">
-            <h2 class="text-base font-medium text-foreground">Data Pribadi &amp; Informasi Akun</h2>
+            <h2 class="text-base font-medium text-foreground">Informasi Akun</h2>
             <p class="mt-0.5 text-xs text-muted-foreground">
                 Data berikut dikelola secara terpusat oleh HR Admin (hanya lihat).
             </p>
         </div>
 
         <dl class="grid grid-cols-1 gap-x-4 gap-y-3 px-4 py-3.5 text-xs sm:grid-cols-2">
-            <div>
-                <dt class="text-muted-foreground">Nama Lengkap</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {profile?.name ?? user.name}
-                </dd>
-            </div>
             <div>
                 <dt class="text-muted-foreground">Email</dt>
                 <dd class="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium break-all text-foreground">
@@ -352,92 +330,6 @@
                 </dd>
             </div>
             <div>
-                <dt class="text-muted-foreground">Peran</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {roleLabel(user.role)}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Cabang</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {office?.name ?? '—'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Zona Waktu</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {timezoneLabel(office?.timezone, '—')}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">ID Karyawan (NIK)</dt>
-                <dd class="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                    {profile?.nik ?? user.nik ?? '—'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">No. Telepon / HP</dt>
-                <dd class="mt-0.5 font-medium tabular-nums text-foreground">
-                    {profile?.phone ?? '—'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">NIK KTP</dt>
-                <dd class="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                    {profile?.nik_ktp ?? '—'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Tanggal Lahir</dt>
-                <dd class="mt-0.5 font-medium tabular-nums text-foreground">
-                    {formatDate(profile?.birth_date)}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Status Pernikahan</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {maritalStatusLabel(profile?.marital_status)}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Agama</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {religionLabel(profile?.religion)}
-                </dd>
-            </div>
-            <div class="sm:col-span-2">
-                <dt class="text-muted-foreground">Alamat KTP</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {profile?.ktp_address ?? '—'}
-                </dd>
-            </div>
-            <div class="sm:col-span-2">
-                <dt class="text-muted-foreground">Alamat Domisili Saat Ini</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {profile?.current_address ?? '—'}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Status Kerja</dt>
-                <dd class="mt-0.5 font-medium text-foreground">
-                    {employmentStatusLabel(profile?.employment_status ?? user.employment_status)}
-                </dd>
-            </div>
-            <div>
-                <dt class="text-muted-foreground">Tanggal Bergabung</dt>
-                <dd class="mt-0.5 font-medium tabular-nums text-foreground">
-                    {formatDate(profile?.join_date ?? user.join_date)}
-                </dd>
-            </div>
-            {#if profile?.employment_status === 'KONTRAK' || profile?.contract_end_date}
-                <div>
-                    <dt class="text-muted-foreground">Berakhir Kontrak</dt>
-                    <dd class="mt-0.5 font-medium tabular-nums text-foreground">
-                        {formatDate(profile?.contract_end_date)}
-                    </dd>
-                </div>
-            {/if}
-            <div>
                 <dt class="text-muted-foreground">Divisi</dt>
                 <dd class="mt-0.5 font-medium text-foreground">
                     {profile?.division_name ?? profile?.organization ?? '—'}
@@ -450,15 +342,29 @@
                 </dd>
             </div>
             <div>
-                <dt class="text-muted-foreground">Nama Bank</dt>
+                <dt class="text-muted-foreground">Status Kerja</dt>
                 <dd class="mt-0.5 font-medium text-foreground">
-                    {profile?.bank_name ?? '—'}
+                    {employmentStatusLabel(profile?.employment_status ?? user.employment_status)}
+                </dd>
+            </div>
+            {#if profile?.employment_status === 'KONTRAK' || profile?.contract_end_date}
+                <div>
+                    <dt class="text-muted-foreground">Berakhir Kontrak</dt>
+                    <dd class="mt-0.5 font-medium tabular-nums text-foreground">
+                        {formatDate(profile?.contract_end_date)}
+                    </dd>
+                </div>
+            {/if}
+            <div>
+                <dt class="text-muted-foreground">Zona Waktu</dt>
+                <dd class="mt-0.5 font-medium text-foreground">
+                    {timezoneLabel(office?.timezone, '—')}
                 </dd>
             </div>
             <div>
-                <dt class="text-muted-foreground">Nomor Rekening Bank</dt>
-                <dd class="mt-0.5 font-mono font-medium tabular-nums text-foreground">
-                    {profile?.bank_account_number ?? '—'}
+                <dt class="text-muted-foreground">No. Telepon / HP</dt>
+                <dd class="mt-0.5 font-medium tabular-nums text-foreground">
+                    {profile?.phone ?? '—'}
                 </dd>
             </div>
         </dl>

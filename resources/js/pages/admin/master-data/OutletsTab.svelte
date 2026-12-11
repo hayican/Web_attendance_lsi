@@ -267,7 +267,11 @@
                         {@const statusHint = getStatusHint(loc.status)}
                         <tr class="hover:bg-muted/40">
                             <td class="px-2.5 py-2 font-mono text-xs font-semibold tabular-nums">
-                                {loc.code ?? 'Toko Baru'}
+                                {loc.code?.trim()
+                                    ? loc.code
+                                    : loc.status === 'PENDING_VERIFICATION'
+                                      ? 'Toko Baru'
+                                      : '-'}
                             </td>
                             <td class="px-2.5 py-2">
                                 <p class="font-medium">{loc.name}</p>

@@ -188,7 +188,8 @@
     }
 
     function formatDays(value: string | number): string {
-        const days = Number(value);
+        const raw = Number(value);
+        const days = Number.isFinite(raw) ? (Math.abs(raw) < 0.05 ? 0 : raw) : 0;
 
         return Number.isInteger(days) ? String(days) : days.toFixed(1);
     }
@@ -367,6 +368,7 @@
     }
 
     function openForm() {
+        isAttendanceForm = false;
         formOpen = true;
         pageFeedback = null;
         serverWarnings = [];
@@ -546,12 +548,12 @@
         type: AttendanceRequestType | null;
     } {
         const params = new URL(url, 'http://localhost').searchParams;
-        const rawDate = initialDate ?? params.get('date');
+        const rawDate = initialDate || params.get('date');
         const dateParam = rawDate ? rawDate.slice(0, 10) : null;
         const validType = normalizeRequestType(
-            initialType ?? params.get('type'),
+            initialType || params.get('type'),
         );
-        const rawTab = initialTab ?? params.get('tab');
+        const rawTab = initialTab || params.get('tab');
         const tab: ActiveTab =
             rawTab === 'absensi' || dateParam !== null ? 'absensi' : 'cuti';
 
@@ -1064,7 +1066,9 @@
             Prorata {Number(balance.prorated_deduction) > 0
                 ? `-${formatDays(balance.prorated_deduction)}`
                 : '0'}, Cuti bersama
-            -{formatDays(balance.collective_leave_deduction)}{#if balance.adjustment_days !== 0},
+            {Number(balance.collective_leave_deduction) > 0
+                ? `-${formatDays(balance.collective_leave_deduction)}`
+                : '0'}{#if balance.adjustment_days !== 0},
                 Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
                     balance.adjustment_days,
                 )}{/if}
@@ -1209,8 +1213,10 @@
                                     Ditinjau oleh {item.reviewer.name}
                                 {:else if item.status === 'CANCELLED'}
                                     Dibatalkan oleh karyawan
-                                {:else}
+                                {:else if item.status === 'PENDING'}
                                     Menunggu cek HR
+                                {:else}
+                                    {statusInfo.label}
                                 {/if}
                             </span>
 
@@ -1344,8 +1350,10 @@
                                     Ditinjau oleh {item.reviewer.name}
                                 {:else if item.status === 'CANCELLED'}
                                     Dibatalkan oleh karyawan
-                                {:else}
+                                {:else if item.status === 'PENDING'}
                                     Menunggu cek HR
+                                {:else}
+                                    {statusInfo.label}
                                 {/if}
                             </span>
 

@@ -455,7 +455,7 @@
 
         refreshingGps = true;
         if (gps !== null) {
-            gps = { ...gps, gpsSessionToken: null };
+            gps = { ...gps, gpsSessionToken: null, issuedAt: null };
         }
         const startedAt = Date.now();
 
@@ -706,7 +706,11 @@
         }
 
         if (latePermission) {
-            return 'Tulis alasan izin masuk siang (min. 10 karakter)...';
+            return 'Tulis alasan izin masuk siang (minimal 10 karakter)...';
+        }
+
+        if (isRetry || clockOutRetryAfterEnd) {
+            return 'Tulis alasan absen ulang (minimal 10 karakter)...';
         }
 
         return 'Tulis catatan tambahan (opsional)...';
@@ -991,7 +995,7 @@
                             /gps|sesi|token/i.test(errMsg)))
                 ) {
                     if (gps !== null) {
-                        gps = { ...gps, gpsSessionToken: null };
+                        gps = { ...gps, gpsSessionToken: null, issuedAt: null };
                     }
                     void refreshGps(false);
                 }
@@ -1011,7 +1015,7 @@
             sheetOpen = false;
             feedback = null;
             if (gps !== null) {
-                gps = { ...gps, gpsSessionToken: null };
+                gps = { ...gps, gpsSessionToken: null, issuedAt: null };
             }
             void refreshGps(false);
             notify.success(
@@ -1141,6 +1145,11 @@
             {refreshingGps}
             {nowMs}
             onRefreshGps={() => refreshGps(true)}
+            onInvalidateGpsToken={() => {
+                if (gps !== null) {
+                    gps = { ...gps, gpsSessionToken: null, issuedAt: null };
+                }
+            }}
             onSwitchToAbsensi={() => {
                 currentTab = 'absensi';
             }}
@@ -1796,7 +1805,7 @@
                                         ? 'text-emerald-700 dark:text-emerald-400'
                                         : 'text-red-600 dark:text-red-400'}"
                                 >
-                                    Wajib ({notes.trim().length}/10 karakter)
+                                    Wajib (minimal 10 karakter) · {notes.trim().length}/10
                                 </span>
                             {:else}
                                 <span class="text-xs text-muted-foreground">Opsional</span>
@@ -1807,9 +1816,17 @@
                             bind:value={notes}
                             rows="2"
                             maxlength="500"
+                            aria-invalid={requiresNotes && notes.trim().length > 0 && notes.trim().length < 10}
                             placeholder={notesPlaceholder}
-                            class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                            class="mt-1.5 w-full rounded-[10px] border bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none {requiresNotes && notes.trim().length > 0 && notes.trim().length < 10
+                                ? 'border-red-500 dark:border-red-500'
+                                : 'border-input'}"
                         ></textarea>
+                        {#if requiresNotes && notes.trim().length > 0 && notes.trim().length < 10}
+                            <p role="alert" class="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                Catatan wajib diisi minimal 10 karakter sebelum mengirim absensi.
+                            </p>
+                        {/if}
                         {#if notesReasons.length > 0}
                             <ul
                                 class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-800 dark:text-amber-300"
