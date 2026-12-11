@@ -137,7 +137,7 @@
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
     const toneFraud =
         'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
@@ -1377,7 +1377,9 @@
                 class="relative flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-[10px] border border-white/15 bg-white/10 text-xs font-medium text-white select-none touch-manipulation transition-colors hover:bg-white/20 active:scale-95 disabled:opacity-60 {holdingGps
                     ? 'ring-2 ring-highlight/80'
                     : ''} {refreshingGps ? 'px-3' : 'min-w-11'}"
-                aria-label="Muat ulang GPS (tahan 3 detik untuk cek izin)"
+                aria-label={refreshingGps
+                    ? 'Memuat… Muat ulang GPS'
+                    : 'Muat ulang GPS (tahan 3 detik untuk cek izin)'}
                 disabled={refreshingGps || submitting}
                 onpointerdown={startGpsHold}
                 onpointerup={clearHoldTimer}
@@ -1710,7 +1712,7 @@
                             <p
                                 class="flex items-center gap-1.5 text-xs font-medium text-foreground"
                             >
-                                <MapPin class="size-4 text-primary" strokeWidth={1.5} />
+                                <MapPin class="size-4 text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                                 Lokasi GPS
                             </p>
                             <Button

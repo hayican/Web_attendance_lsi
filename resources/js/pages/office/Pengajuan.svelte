@@ -143,8 +143,8 @@
         'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
-    const toneBrand = 'border-primary/30 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
+    const toneBrand = 'border-primary/30 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     function typeMeta(type: LeaveType): { label: string; className: string } {
@@ -1185,7 +1185,7 @@
                                         href={url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        class="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                                        class="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]"
                                     >
                                         <Paperclip class="size-3.5" strokeWidth={1.5} />
                                         {attachmentLinksOf(item).length > 1
@@ -1320,7 +1320,7 @@
                                 href={item.attachment_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]"
                             >
                                 <Paperclip class="size-3.5" strokeWidth={1.5} />
                                 {item.type === 'SAKIT'
@@ -1680,7 +1680,7 @@
                         </span>
                         — {selectedAttDay.label}
                         {#if selectedAttDay.shift_start && selectedAttDay.shift_end}
-                            <span class="ml-1 font-medium text-primary tabular-nums">
+                            <span class="ml-1 font-medium text-primary tabular-nums dark:text-[#e8b882]">
                                 (Shift {selectedAttDay.shift_code ?? ''}: {selectedAttDay.shift_start}–{selectedAttDay.shift_end})
                             </span>
                         {/if}

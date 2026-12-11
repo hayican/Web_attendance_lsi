@@ -102,7 +102,7 @@
                     : 'text-muted-foreground hover:text-foreground'}"
             >
                 <option.icon
-                    class="size-4 {active ? 'text-primary' : ''}"
+                    class="size-4 {active ? 'text-primary dark:text-[#e8b882]' : ''}"
                     strokeWidth={1.75}
                 />
                 <span>{option.label}</span>

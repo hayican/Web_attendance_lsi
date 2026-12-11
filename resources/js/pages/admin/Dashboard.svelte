@@ -422,7 +422,7 @@
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-primary bg-muted border-primary/25`;
+            return `${badgeBase} text-primary bg-muted border-primary/25 dark:text-[#e8b882] dark:border-[#e8b882]/30`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
             return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
@@ -821,7 +821,7 @@
                     </span>
                 {/each}
             </div>
-            <Link href="/admin/master-data" class="text-xs font-medium text-primary underline-offset-2 hover:underline">
+            <Link href="/admin/master-data" class="text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]">
                 Kelola hari libur
             </Link>
         </div>
@@ -836,7 +836,7 @@
             <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span class="tabular-nums">Periode: {selectedDate}</span>
                 <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-foreground">
-                    <MapPin class="size-3.5 text-primary" strokeWidth={1.5} />
+                    <MapPin class="size-3.5 text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                     {#if gpsLoading}
                         Mengambil GPS…
                     {:else if gpsState?.lat !== null && gpsState?.lng !== null && gpsState}
@@ -848,8 +848,9 @@
                     {/if}
                     <button
                         type="button"
+                        aria-label="Muat ulang GPS"
                         title="Muat ulang GPS"
-                        class="ml-0.5 cursor-pointer text-muted-foreground transition-colors hover:text-primary"
+                        class="ml-0.5 cursor-pointer text-muted-foreground transition-colors hover:text-primary dark:hover:text-[#e8b882]"
                         disabled={gpsLoading}
                         onclick={refreshAdminGps}
                     >
@@ -886,12 +887,14 @@
             <Input
                 type="date"
                 bind:value={exportStart}
+                aria-label="Tanggal mulai ekspor"
                 class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
             />
             <span class="text-xs text-muted-foreground">–</span>
             <Input
                 type="date"
                 bind:value={exportEnd}
+                aria-label="Tanggal selesai ekspor"
                 class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
             />
             <select
@@ -1013,7 +1016,7 @@
             </div>
             <div class="rounded-2xl border border-border bg-card p-4">
                 <p class="text-xs text-muted-foreground">Antrean review</p>
-                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-primary">
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-primary dark:text-[#e8b882]">
                     {kpi.review}
                 </p>
             </div>
@@ -1197,6 +1200,7 @@
                 <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                     bind:value={recapSearch}
+                    aria-label="Cari NIK atau nama karyawan"
                     placeholder="Cari NIK atau nama…"
                     class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
                 />
@@ -1354,7 +1358,7 @@
                                         {row.name}
                                     </span>
                                     {#if row.source === 'MANUAL_HR'}
-                                        <span class="{badgeBase} ml-1.5 border-primary/25 bg-muted text-primary">
+                                        <span class="{badgeBase} ml-1.5 border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]">
                                             Input manual HR
                                         </span>
                                     {/if}
@@ -1418,7 +1422,7 @@
                     Menampilkan 15 dari {filteredRecap.length} karyawan.
                     <Link
                         href={`/admin/rekap-harian?date=${selectedDate}`}
-                        class="ml-1 font-medium text-primary underline-offset-2 hover:underline"
+                        class="ml-1 font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]"
                     >
                         Lihat selengkapnya di Rekap Harian
                     </Link>
@@ -1541,6 +1545,7 @@
                 <div class="grid gap-2 md:grid-cols-6">
                     <select
                         bind:value={manualUserId}
+                        aria-label="Pilih karyawan untuk input absen manual"
                         class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Pilih Karyawan</option>
@@ -1554,10 +1559,12 @@
                         type="date"
                         bind:value={manualDate}
                         max={todayDate}
+                        aria-label="Tanggal kerja absen manual"
                         class="h-9 border-input font-mono text-xs"
                     />
                     <select
                         bind:value={manualShiftId}
+                        aria-label="Pilih shift absen manual"
                         class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Shift</option>
@@ -1568,11 +1575,13 @@
                     <Input
                         type="time"
                         bind:value={manualIn}
+                        aria-label="Jam masuk absen manual"
                         class="h-9 border-input font-mono text-xs"
                     />
                     <Input
                         type="time"
                         bind:value={manualOut}
+                        aria-label="Jam pulang absen manual"
                         class="h-9 border-input font-mono text-xs"
                     />
                     <Button
@@ -1585,6 +1594,7 @@
                 </div>
                 <Input
                     bind:value={manualReason}
+                    aria-label="Alasan input absen manual"
                     placeholder="Tulis alasan input manual (min. 10 karakter)"
                     class="mt-2 h-9 border-input text-xs"
                 />

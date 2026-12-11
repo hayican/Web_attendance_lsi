@@ -131,9 +131,11 @@
 
     const entityLabels: Record<string, string> = {
         users: 'Karyawan',
+        divisions: 'Divisi',
         attendance_logs: 'Absensi Kantor',
-        sales_visits: 'Kunjungan Sales',
-        leave_requests: 'Pengajuan Cuti/Izin',
+        attendance_requests: 'Pengajuan Absensi',
+        sales_visits: 'Kunjungan Toko',
+        leave_requests: 'Pengajuan Cuti / Izin',
         leave_balances: 'Saldo Cuti',
         locations: 'Kantor & Toko',
         shifts: 'Jam Shift',
@@ -142,6 +144,9 @@
         holidays: 'Hari Libur',
         activity_categories: 'Kategori Aktivitas',
         export_mappings: 'Kode Ekspor',
+        talenta_mappings: 'Pemetaan Talenta',
+        audit_logs: 'Riwayat Audit',
+        consent: 'Persetujuan Data',
     };
 
     const actionLabels: Record<string, string> = {
@@ -160,7 +165,12 @@
     };
 
     function entityLabel(entity: string): string {
-        return entityLabels[entity] ?? entity.replaceAll('_', ' ');
+        const normalized = entity.trim().toLowerCase().replaceAll(' ', '_');
+        return (
+            entityLabels[entity] ??
+            entityLabels[normalized] ??
+            entity.replaceAll('_', ' ')
+        );
     }
 
     function actionLabel(action: string): string {
@@ -304,13 +314,13 @@
                     class="bg-muted text-[11px] uppercase tracking-wide text-muted-foreground"
                 >
                     <tr>
-                        <th class="px-2.5 py-2 text-left font-medium">Waktu</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Aktor</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Aksi</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Entitas</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Alasan</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Verifikasi</th>
-                        <th class="px-2.5 py-2 text-right font-medium"></th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Waktu</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Aktor</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Aksi</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Entitas</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Alasan</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Verifikasi</th>
+                        <th scope="col" class="px-2.5 py-2 text-right font-medium">Detail</th>
                     </tr>
                 </thead>
                 <tbody>

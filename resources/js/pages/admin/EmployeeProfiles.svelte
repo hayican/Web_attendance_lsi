@@ -988,7 +988,7 @@
         </div>
         <div class="rounded-2xl border border-border bg-card p-4">
             <p class="text-xs text-muted-foreground">Karyawan Kontrak</p>
-            <p class="mt-1.5 text-2xl font-medium tabular-nums text-primary">
+            <p class="mt-1.5 text-2xl font-medium tabular-nums text-primary dark:text-[#e8b882]">
                 {summary.kontrak}
             </p>
         </div>
@@ -1150,9 +1150,9 @@
                                 <div class="flex items-center gap-3">
                                     <Avatar class="size-9 shrink-0 border border-border/60">
                                         {#if photoUrl}
-                                            <AvatarImage src={photoUrl} alt={u.name} />
+                                            <AvatarImage src={photoUrl} alt={u.name} class="object-cover" />
                                         {/if}
-                                        <AvatarFallback class="bg-primary/10 text-xs font-semibold text-primary">
+                                        <AvatarFallback class="bg-primary/10 text-xs font-semibold text-primary dark:bg-[#e8b882]/15 dark:text-[#e8b882]">
                                             {getInitials(u.name)}
                                         </AvatarFallback>
                                     </Avatar>
@@ -1888,7 +1888,7 @@
                         <Input bind:value={csvBalanceYear} type="number" class="h-8 w-28 text-xs" />
                     </label>
                     <a
-                        class="ml-auto font-medium text-primary underline"
+                        class="ml-auto font-medium text-primary underline dark:text-[#e8b882]"
                         href="data:text/csv;charset=utf-8,nik%2Cyear%2Cadjustment_days%2Cnotes%0AOFF001%2C2026%2C2%2CSaldo%20awal%0ASLS001%2C2026%2C-1.5%2CKoreksi"
                         download="template-saldo-cuti.csv"
                     >

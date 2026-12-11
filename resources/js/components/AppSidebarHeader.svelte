@@ -933,7 +933,7 @@
 
         const toneMap: Record<BadgeTone, string> = {
             neutral: 'border-border bg-muted text-muted-foreground',
-            primary: 'border-primary/25 bg-muted text-primary',
+            primary: 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]',
             success: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
             warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
             danger: 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300',
@@ -962,7 +962,7 @@
             class="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
         >
             {#if isLoading}
-                <LoaderCircle class="size-4 shrink-0 animate-spin text-primary" strokeWidth={1.5} />
+                <LoaderCircle class="size-4 shrink-0 animate-spin text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
             {:else}
                 <Search class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
             {/if}
@@ -1109,7 +1109,7 @@
                             <div
                                 class="mt-2 flex items-center gap-2 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground"
                             >
-                                <LoaderCircle class="size-3.5 animate-spin text-primary" strokeWidth={1.5} />
+                                <LoaderCircle class="size-3.5 animate-spin text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                                 <span>Memperbarui hasil pencarian…</span>
                             </div>
                         {/if}
@@ -1174,7 +1174,9 @@
             <button
                 type="button"
                 onclick={toggleNotifications}
-                aria-label="Notifikasi"
+                aria-label={unreadNotifications > 0
+                    ? `Notifikasi (${unreadNotifications} belum dibaca)`
+                    : 'Notifikasi'}
                 aria-expanded={notifOpen}
                 aria-haspopup="dialog"
                 title="Notifikasi"
@@ -1182,9 +1184,10 @@
                     ? 'border-primary/50 bg-muted/60'
                     : ''}"
             >
-                <Bell class="size-4" />
+                <Bell class="size-4" aria-hidden="true" />
                 {#if unreadNotifications > 0}
                     <span
+                        aria-hidden="true"
                         class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] leading-4 font-semibold text-destructive-foreground ring-2 ring-background"
                     >
                         {unreadNotifications > 9 ? '9+' : unreadNotifications}
@@ -1207,7 +1210,7 @@
                             </span>
                             {#if unreadNotifications > 0}
                                 <span
-                                    class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary dark:bg-primary/15"
+                                    class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary dark:bg-[#e8b882]/15 dark:text-[#e8b882]"
                                 >
                                     {unreadNotifications} baru
                                 </span>
@@ -1218,7 +1221,7 @@
                                 type="button"
                                 disabled={notifBusy}
                                 onclick={handleMarkAllRead}
-                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#e8b882]"
                             >
                                 Tandai semua dibaca
                             </button>
@@ -1301,7 +1304,7 @@
         <div bind:this={profileMenuContainerEl} class="relative shrink-0">
             <button
                 type="button"
-                aria-label="Menu profil"
+                aria-label={`Menu profil ${userName}`}
                 aria-haspopup="menu"
                 aria-expanded={profileMenuOpen}
                 title={userName}
@@ -1310,16 +1313,19 @@
                     ? 'border-primary/50 bg-muted/60'
                     : 'border-border bg-card hover:border-primary/40 hover:bg-muted/60'}"
             >
-                <Avatar class="size-7 shrink-0 border border-border/60">
-                    {#if profilePhotoUrl}
-                        <AvatarImage src={profilePhotoUrl} alt={userName} />
-                    {/if}
-                    <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary">
-                        {userInitials}
-                    </AvatarFallback>
-                </Avatar>
+                <span aria-hidden="true" class="inline-flex shrink-0">
+                    <Avatar class="size-7 shrink-0 border border-border/60">
+                        {#if profilePhotoUrl}
+                            <AvatarImage src={profilePhotoUrl} alt="" class="object-cover" />
+                        {/if}
+                        <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary dark:bg-[#e8b882]/15 dark:text-[#e8b882]">
+                            {userInitials}
+                        </AvatarFallback>
+                    </Avatar>
+                </span>
                 <span class="hidden max-w-36 truncate md:inline">{userName}</span>
                 <ChevronDown
+                    aria-hidden="true"
                     class="hidden size-3.5 text-muted-foreground transition-transform md:inline {profileMenuOpen ? 'rotate-180' : ''}"
                     strokeWidth={1.75}
                 />

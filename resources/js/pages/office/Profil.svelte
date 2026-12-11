@@ -267,7 +267,7 @@
         <div class="flex items-center gap-3.5">
             <Avatar class="size-16 shrink-0 border-2 border-white/25 bg-white">
                 {#if profilePhotoUrl}
-                    <AvatarImage src={profilePhotoUrl} alt={user.name} />
+                    <AvatarImage src={profilePhotoUrl} alt={user.name} class="object-cover" />
                 {/if}
                 <AvatarFallback class="bg-white text-base font-medium text-[#4E2E17]">
                     {initials}
@@ -279,11 +279,11 @@
                     {user.name}
                 </p>
                 <div class="mt-1 flex flex-wrap items-center gap-2">
-                    <span class="text-xs tabular-nums text-white/80">
+                    <span class="text-xs tabular-nums text-white">
                         {user.nik ?? '—'}
                     </span>
                     <span
-                        class="inline-flex rounded-full border border-white/20 bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white"
+                        class="inline-flex rounded-full border border-black/15 bg-black/25 px-2.5 py-0.5 text-[11px] font-medium text-white"
                     >
                         {roleLabel(user.role)}
                     </span>
@@ -293,13 +293,13 @@
 
         <div class="mt-4 grid grid-cols-2 gap-2.5 rounded-2xl bg-black/15 p-3">
             <div>
-                <p class="text-[11px] text-white/70">Cabang</p>
+                <p class="text-[11px] text-white/85">Cabang</p>
                 <p class="mt-0.5 truncate text-sm font-medium text-white">
                     {office?.name ?? '—'}
                 </p>
             </div>
             <div>
-                <p class="text-[11px] text-white/70">Bergabung</p>
+                <p class="text-[11px] text-white/85">Bergabung</p>
                 <p class="mt-0.5 text-sm font-medium tabular-nums text-white">
                     {formatDate(user.join_date)}
                 </p>
@@ -529,7 +529,7 @@
         <div class="mx-auto w-full max-w-lg">
             <div class="pr-8">
                 <h2 class="flex items-center gap-1.5 text-base font-semibold text-foreground">
-                    <ShieldCheck class="size-4 text-primary" />
+                    <ShieldCheck class="size-4 text-primary dark:text-[#e8b882]" />
                     Perizinan Perangkat &amp; Privasi
                 </h2>
                 <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
@@ -543,7 +543,7 @@
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs dark:text-[#e8b882]"
                         >
                             <MapPin class="size-4" />
                         </span>
@@ -569,7 +569,7 @@
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs dark:text-[#e8b882]"
                         >
                             <Camera class="size-4" />
                         </span>
@@ -620,7 +620,7 @@
                 <div class="flex items-start justify-between gap-2">
                     <div class="flex min-w-0 items-start gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary dark:text-[#e8b882]"
                         >
                             <FileCheck2 class="size-4" />
                         </span>

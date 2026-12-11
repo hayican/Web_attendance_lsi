@@ -245,7 +245,7 @@
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-primary bg-muted border-primary/25`;
+            return `${badgeBase} text-primary bg-muted border-primary/25 dark:text-[#e8b882] dark:border-[#e8b882]/30`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
             return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
@@ -966,7 +966,7 @@
                                     <div class="flex flex-wrap gap-1.5">
                                         {#each detailCats as cat (cat)}
                                             <span
-                                                class="{badgeBase} border-primary/25 bg-muted text-primary"
+                                                class="{badgeBase} border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]"
                                             >
                                                 {cat}
                                             </span>
@@ -993,7 +993,7 @@
                                             href={inMap}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2"
+                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2 dark:text-[#e8b882]"
                                         >
                                             Maps <ExternalLink class="size-3" />
                                         </a>
@@ -1013,7 +1013,7 @@
                                             href={outMap}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2"
+                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2 dark:text-[#e8b882]"
                                         >
                                             Maps <ExternalLink class="size-3" />
                                         </a>

@@ -37,6 +37,41 @@
         }
     }
 
+    function friendlyCameraError(err: unknown): string {
+        if (!(err instanceof Error)) {
+            return 'Izin kamera ditolak. Aktifkan izin kamera di pengaturan browser lalu coba lagi.';
+        }
+
+        const name = err.name;
+        const msg = err.message;
+
+        if (
+            name === 'NotAllowedError' ||
+            name === 'PermissionDeniedError' ||
+            /permission|denied|dismissed|notallowed/i.test(msg)
+        ) {
+            return 'Izin kamera ditolak. Aktifkan izin kamera di pengaturan browser lalu coba lagi.';
+        }
+
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            return 'Kamera tidak ditemukan pada perangkat ini.';
+        }
+
+        if (name === 'NotReadableError' || name === 'TrackStartError') {
+            return 'Kamera sedang digunakan aplikasi lain atau tidak dapat diakses.';
+        }
+
+        if (name === 'OverconstrainedError') {
+            return 'Kamera tidak mendukung pengaturan yang diminta.';
+        }
+
+        if (name === 'AbortError' || name === 'SecurityError') {
+            return 'Akses kamera dibatalkan atau diblokir oleh browser.';
+        }
+
+        return msg || 'Izin kamera ditolak. Aktifkan izin kamera di pengaturan browser lalu coba lagi.';
+    }
+
     async function startCamera() {
         if (isStarting) {
             return;
@@ -84,10 +119,7 @@
         } catch (err) {
             cameraToken = null;
             isVideoReady = false;
-            errorMessage =
-                err instanceof Error
-                    ? err.message
-                    : 'Izin kamera ditolak atau kamera tidak tersedia.';
+            errorMessage = friendlyCameraError(err);
             stopStream();
         } finally {
             isStarting = false;

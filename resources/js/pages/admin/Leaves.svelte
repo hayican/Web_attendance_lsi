@@ -812,7 +812,7 @@
             {#if groupedRows.length > 0}
                 <button
                     type="button"
-                    class="cursor-pointer text-xs font-medium text-primary transition-colors hover:underline"
+                    class="cursor-pointer text-xs font-medium text-primary transition-colors hover:underline dark:text-[#e8b882]"
                     onclick={() => setAllGroupsOpen(!allGroupsOpen)}
                 >
                     {allGroupsOpen ? 'Lipat semua' : 'Buka semua'}
@@ -995,7 +995,7 @@
                                                 href={url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                                                class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline dark:text-[#e8b882]"
                                             >
                                                 <FileText class="size-3" />
                                                 {attachmentLinksOf(row.item).length > 1

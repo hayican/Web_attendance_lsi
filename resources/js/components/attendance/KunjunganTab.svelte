@@ -133,7 +133,7 @@
         'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     let searchQuery = $state('');
@@ -1125,7 +1125,7 @@
     <div class="rounded-2xl border border-border bg-background p-3.5">
         <div class="flex items-center justify-between gap-2">
             <p class="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                <MapPin class="size-4 text-primary" strokeWidth={1.5} />
+                <MapPin class="size-4 text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                 Lokasi GPS
             </p>
             <Button
@@ -1517,7 +1517,7 @@
                                                     {within ? 'Di dalam radius' : 'Di luar radius'}
                                                 </span>
                                             {/if}
-                                            <span class="text-xs font-medium tabular-nums {isSelected ? 'text-primary' : 'text-muted-foreground'}">
+                                            <span class="text-xs font-medium tabular-nums {isSelected ? 'text-primary dark:text-[#e8b882]' : 'text-muted-foreground'}">
                                                 ±{Math.round(outlet.distance_m)} m
                                             </span>
                                         </div>
@@ -1594,7 +1594,7 @@
                     <h2 class="text-base font-medium text-foreground">Visit In</h2>
                     {#if selectedOutlet}
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                            <p class="text-sm font-medium text-primary">
+                            <p class="text-sm font-medium text-primary dark:text-[#e8b882]">
                                 {selectedOutlet.name}
                             </p>
                             {#if selectedOutletWithinRadius !== null}
@@ -1823,7 +1823,7 @@
                 <div class="flex flex-col gap-4">
                     <div class="pr-8">
                         <h2 class="text-base font-medium text-foreground">Visit Out</h2>
-                        <p class="mt-0.5 text-sm font-medium text-primary">
+                        <p class="mt-0.5 text-sm font-medium text-primary dark:text-[#e8b882]">
                             {activeVisit.outlet_location?.name ?? 'Toko'}
                         </p>
                         {#if activeVisit.outlet_location?.address}
@@ -1876,7 +1876,7 @@
                                 Kategori aktivitas
                             </p>
                             {#if selectedCategoryIds.length > 0}
-                                <span class="text-[11px] font-medium tabular-nums text-primary">
+                                <span class="text-[11px] font-medium tabular-nums text-primary dark:text-[#e8b882]">
                                     {selectedCategoryIds.length} dipilih
                                 </span>
                             {/if}
@@ -2008,7 +2008,7 @@
                 <div class="flex flex-col gap-4">
                     <div class="pr-8">
                         <h2 class="text-base font-medium text-foreground">Batalkan Visit In</h2>
-                        <p class="mt-0.5 text-sm font-medium text-primary">
+                        <p class="mt-0.5 text-sm font-medium text-primary dark:text-[#e8b882]">
                             {activeVisit.outlet_location?.name ?? 'Toko'}
                         </p>
                         <p class="mt-0.5 text-xs text-muted-foreground">
