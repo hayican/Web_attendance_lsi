@@ -108,7 +108,7 @@ test('inactive user cannot login and is logged out on active request', function 
         'email' => 'OFF300',
         'password' => 'wrong-password',
     ])->assertSessionHasErrors([
-        'email' => __('auth.failed'),
+        'email' => 'Kredensial yang dimasukkan tidak cocok dengan catatan kami.',
     ]);
 
     $this->assertGuest();

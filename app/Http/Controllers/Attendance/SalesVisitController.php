@@ -624,7 +624,6 @@ class SalesVisitController extends Controller
             ]);
         }
 
-        $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
         if ($categoryIds !== []) {
             $activeCount = ActivityCategory::query()->whereIn('id', $categoryIds)->where('is_active', true)->count();
 
@@ -634,6 +633,8 @@ class SalesVisitController extends Controller
                 ]);
             }
         }
+
+        $gpsTokenResult = $this->tokenGuard->validateGpsSessionToken((string) $validated['gps_session_token'], $user->id);
 
         $deviceId = $this->helper->resolveDeviceId($request);
         $durationMinutes = $visit->visit_in_at !== null
