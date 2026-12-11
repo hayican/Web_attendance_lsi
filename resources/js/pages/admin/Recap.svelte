@@ -13,6 +13,7 @@
     import { Link, page, router } from '@inertiajs/svelte';
     import { onDestroy, untrack } from 'svelte';
     import { SvelteURL } from 'svelte/reactivity';
+    import Download from '@lucide/svelte/icons/download';
     import ExternalLink from '@lucide/svelte/icons/external-link';
     import Eye from '@lucide/svelte/icons/eye';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -23,6 +24,9 @@
         verificationLabel,
         type AttendanceDetailItem,
     } from '@/components/admin/AttendanceDetailModal.svelte';
+    import ExportReportModal, {
+        type ExportFilterOption,
+    } from '@/components/admin/ExportReportModal.svelte';
     import RowActionMenu from '@/components/admin/RowActionMenu.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import InfoTooltip from '@/components/InfoTooltip.svelte';
@@ -90,12 +94,19 @@
         todayDate,
         dailyRecap,
         dailyVisits = [],
+        offices = [],
+        divisions = [],
     }: {
         selectedDate: string;
         todayDate: string;
         dailyRecap: RecapRow[];
         dailyVisits?: DailyVisitRow[];
+        offices?: ExportFilterOption[];
+        divisions?: ExportFilterOption[];
     } = $props();
+
+    let exportModalOpen = $state(false);
+    let exportNotice = $state<string | null>(null);
 
     let activeTab = $state<RecapTab>('clock');
 
@@ -454,13 +465,36 @@
                 {/if}
             </p>
         </div>
-        <Link
-            href={`/admin/dashboard?date=${selectedDate}`}
-            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
-        >
-            Kembali ke dashboard
-        </Link>
+        <div class="flex flex-wrap items-center gap-2">
+            <Button
+                type="button"
+                size="sm"
+                class="h-10 cursor-pointer rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
+                onclick={() => {
+                    exportNotice = null;
+                    exportModalOpen = true;
+                }}
+            >
+                <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                Ekspor Laporan
+            </Button>
+            <Link
+                href={`/admin/dashboard?date=${selectedDate}`}
+                class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
+            >
+                Kembali ke dashboard
+            </Link>
+        </div>
     </div>
+
+    {#if exportNotice}
+        <div
+            role="status"
+            class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+        >
+            {exportNotice}
+        </div>
+    {/if}
 
     <!-- Tabs -->
     <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
@@ -1085,4 +1119,16 @@
     errorMessage={detailError}
     subjectLabel={detailSubject}
     onClose={closeDetailModal}
+/>
+
+<ExportReportModal
+    bind:open={exportModalOpen}
+    defaultType={activeTab === 'visit' ? 'sales' : 'office'}
+    defaultDate={selectedDate}
+    {todayDate}
+    {offices}
+    {divisions}
+    onExported={(message) => {
+        exportNotice = message;
+    }}
 />

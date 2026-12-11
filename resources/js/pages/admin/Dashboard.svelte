@@ -14,7 +14,6 @@
     import { onDestroy } from 'svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import Calendar from '@lucide/svelte/icons/calendar';
-    import Download from '@lucide/svelte/icons/download';
     import FileCheck from '@lucide/svelte/icons/file-check';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -172,10 +171,6 @@
     let manualOut = $state('');
     let manualReason = $state('');
 
-    let exportStart = $state('');
-    let exportEnd = $state('');
-    let includeUnverifiedSales = $state(false);
-    let exportFormat = $state<'xlsx' | 'csv'>('xlsx');
     let correctTarget = $state<RecapRow | null>(null);
     let correctError = $state<string | null>(null);
     let correctReason = $state('');
@@ -184,10 +179,7 @@
     let correctVisitTarget = $state<SalesVisitRow | null>(null);
     let correctVisitError = $state<string | null>(null);
     let correctVisitReason = $state('');
-    let exportConfirm = $state<{ url: string; message: string } | null>(null);
     let bulkApproveConfirm = $state(false);
-    let exporting = $state<'office' | 'sales' | null>(null);
-    let exportStatus = $state<string | null>(null);
     let gpsState = $state<FreshGpsResult | null>(null);
     let gpsLoading = $state(false);
     let feedback = $state<string | null>(null);
@@ -335,8 +327,6 @@
 
     $effect(() => {
         if (!manualDate) manualDate = selectedDate;
-        if (!exportStart) exportStart = selectedDate;
-        if (!exportEnd) exportEnd = selectedDate;
     });
 
     const branches = $derived(
@@ -619,80 +609,6 @@
         }
     }
 
-    async function saveResponse(res: Response) {
-        if (!res.ok) {
-            feedback = 'Unduhan gagal. Coba lagi.';
-            return;
-        }
-
-        const disposition = res.headers.get('Content-Disposition') ?? '';
-        const filename =
-            /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1] ??
-            `export.${exportFormat}`;
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(await res.blob());
-        link.download = filename;
-        link.click();
-        URL.revokeObjectURL(link.href);
-    }
-
-    const exportLabels: Record<'office' | 'sales', string> = {
-        office: 'Absensi',
-        sales: 'Kunjungan',
-    };
-
-    function exportKind(path: string): 'office' | 'sales' {
-        return path.includes('sales-visits') ? 'sales' : 'office';
-    }
-
-    async function exportFile(path: string) {
-        const kind = exportKind(path);
-        const label = exportLabels[kind];
-        let url = `${path}?start_date=${exportStart}&end_date=${exportEnd}&format=${exportFormat}`;
-        if (kind === 'sales' && includeUnverifiedSales) {
-            url += '&include_unverified=1';
-        }
-
-        exporting = kind;
-        exportStatus = `Menyiapkan ekspor ${label}…`;
-        try {
-            const res = await fetch(url, { credentials: 'same-origin' });
-            if (res.status === 409) {
-                const data = (await res.json()) as { message: string };
-                exportConfirm = { url, message: data.message };
-                exportStatus = null;
-                return;
-            }
-            // Reuse this single response: re-requesting the URL would generate the file twice.
-            await saveResponse(res);
-            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
-        } catch {
-            feedback = 'Ekspor gagal. Periksa koneksi lalu coba lagi.';
-            exportStatus = null;
-        } finally {
-            exporting = null;
-        }
-    }
-
-    async function confirmExport() {
-        if (!exportConfirm) return;
-        const targetUrl = `${exportConfirm.url}&confirm_pending=1`;
-        const kind = exportKind(targetUrl);
-        const label = exportLabels[kind];
-        exportConfirm = null;
-        busy = true;
-        exporting = kind;
-        exportStatus = `Menyiapkan ekspor ${label}…`;
-        try {
-            const res = await fetch(targetUrl, { credentials: 'same-origin' });
-            await saveResponse(res);
-            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
-        } finally {
-            busy = false;
-            exporting = null;
-        }
-    }
-
     async function submitCorrection() {
         if (!correctTarget || !correctTarget.rejected_log_id || !correctTarget.rejected_phase) return;
         if (correctReason.trim().length < 3) {
@@ -875,82 +791,6 @@
                 Absen saya
             </Link>
         </div>
-    </div>
-
-    <!-- Export Panel -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
-        <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-medium text-foreground">Ekspor laporan</span>
-            <Input
-                type="date"
-                bind:value={exportStart}
-                aria-label="Tanggal mulai ekspor"
-                class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
-            />
-            <span class="text-xs text-muted-foreground">–</span>
-            <Input
-                type="date"
-                bind:value={exportEnd}
-                aria-label="Tanggal selesai ekspor"
-                class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
-            />
-            <select
-                bind:value={exportFormat}
-                aria-label="Format ekspor"
-                class="h-9 cursor-pointer rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-                <option value="xlsx">Excel (.xlsx)</option>
-                <option value="csv">CSV (.csv)</option>
-            </select>
-            <label class="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-                <input type="checkbox" bind:checked={includeUnverifiedSales} class="rounded border-input" />
-                <span>Sertakan kunjungan perlu cek / ditolak</span>
-            </label>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-            <Button
-                size="sm"
-                disabled={busy || exporting !== null}
-                aria-busy={exporting === 'office'}
-                title="Ekspor gabungan kehadiran & audit"
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90 disabled:cursor-wait"
-                onclick={() => exportFile('/admin/exports/office-attendance')}
-            >
-                {#if exporting === 'office'}
-                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                {:else}
-                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
-                {/if}
-                Absensi
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                disabled={busy || exporting !== null}
-                aria-busy={exporting === 'sales'}
-                title="Ekspor rekap kunjungan toko"
-                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
-                onclick={() => exportFile('/admin/exports/sales-visits')}
-            >
-                {#if exporting === 'sales'}
-                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                {:else}
-                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
-                {/if}
-                Kunjungan
-            </Button>
-        </div>
-
-        {#if exportStatus}
-            <p
-                class="w-full text-[11px] font-medium text-muted-foreground"
-                role="status"
-                aria-live="polite"
-            >
-                {exportStatus}
-            </p>
-        {/if}
     </div>
 
     {#if feedback}
@@ -1927,54 +1767,6 @@
                     onclick={() => void submitConsentRequest()}
                 >
                     {consentBusy ? 'Mengirim…' : 'Kirim Permintaan'}
-                </Button>
-            </div>
-        </div>
-    </div>
-{/if}
-
-<!-- Export Warning Confirmation Modal -->
-{#if exportConfirm}
-    <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        role="dialog"
-        aria-modal="true"
-    >
-        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
-            <div class="flex items-start gap-2.5">
-                <AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <div>
-                    <h3 class="text-sm font-semibold text-foreground">
-                        Konfirmasi Ekspor Data
-                    </h3>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                        {exportConfirm.message}
-                    </p>
-                </div>
-            </div>
-            <div class="mt-4 flex justify-end gap-2">
-                <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-8 px-3 text-xs"
-                    onclick={() => {
-                        exportConfirm = null;
-                    }}
-                >
-                    Batal
-                </Button>
-                <Button
-                    size="sm"
-                    disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
-                    onclick={confirmExport}
-                >
-                    {#if busy}
-                        <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                        Mengunduh…
-                    {:else}
-                        Tetap Ekspor
-                    {/if}
                 </Button>
             </div>
         </div>
