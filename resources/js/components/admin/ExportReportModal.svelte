@@ -441,6 +441,7 @@
                             id="export-start-date"
                             type="date"
                             bind:value={startDate}
+                            disabled={busy}
                             max={endDate || todayDate || undefined}
                             oninput={clearPendingState}
                             class="h-9 rounded-lg bg-background font-mono text-xs tabular-nums"
@@ -457,6 +458,7 @@
                             id="export-end-date"
                             type="date"
                             bind:value={endDate}
+                            disabled={busy}
                             min={startDate || undefined}
                             max={todayDate || undefined}
                             oninput={clearPendingState}
@@ -476,8 +478,9 @@
                         <select
                             id="export-office-id"
                             bind:value={officeLocationId}
+                            disabled={busy}
                             onchange={clearPendingState}
-                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <option value="">Semua Cabang</option>
                             {#each offices as office (office.id)}
@@ -497,8 +500,9 @@
                         <select
                             id="export-division-id"
                             bind:value={divisionId}
+                            disabled={busy}
                             onchange={clearPendingState}
-                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <option value="">Semua Divisi</option>
                             {#each divisions as division (division.id)}
@@ -521,8 +525,9 @@
                         <select
                             id="export-format"
                             bind:value={format}
+                            disabled={busy}
                             onchange={clearPendingState}
-                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <option value="xlsx">Excel (.xlsx)</option>
                             <option value="csv">CSV (.csv)</option>
@@ -538,8 +543,9 @@
                         <select
                             id="export-sort-by"
                             bind:value={sortBy}
+                            disabled={busy}
                             onchange={clearPendingState}
-                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                            class="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <option value="date">
                                 Tanggal (Hari dulu, lalu Karyawan)
@@ -671,21 +677,23 @@
                     {/if}
                 </div>
 
-                {#if errorMessage}
-                    <div
-                        role="alert"
-                        class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
-                    >
-                        {errorMessage}
-                    </div>
-                {/if}
+                </div>
 
-                {#if pendingConfirm}
-                    <div
-                        role="alert"
-                        class="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
-                    >
-                        <div class="flex items-start gap-2">
+                <div class="shrink-0 space-y-2.5 border-t border-border bg-card px-5 py-3">
+                    {#if errorMessage}
+                        <div
+                            role="alert"
+                            class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                        >
+                            {errorMessage}
+                        </div>
+                    {/if}
+
+                    {#if pendingConfirm}
+                        <div
+                            role="alert"
+                            class="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
+                        >
                             <AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
                             <div>
                                 <p class="font-semibold">Konfirmasi Ekspor Data</p>
@@ -694,66 +702,58 @@
                                 </p>
                             </div>
                         </div>
-                        <div class="flex justify-end gap-2">
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={busy}
-                                class="h-8 bg-card px-3 text-xs"
-                                onclick={() => {
+                    {/if}
+
+                    <div class="flex justify-end gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            class="h-9 px-3 text-xs"
+                            onclick={() => {
+                                if (pendingConfirm) {
                                     pendingConfirm = null;
-                                }}
-                            >
-                                Batal
-                            </Button>
+                                } else {
+                                    closeModal();
+                                }
+                            }}
+                        >
+                            Batal
+                        </Button>
+                        {#if pendingConfirm}
                             <Button
                                 type="button"
                                 size="sm"
                                 disabled={busy}
-                                class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
+                                class="h-9 bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                                 onclick={() => void submitExport(true)}
                             >
                                 {#if busy}
                                     <RefreshCw class="mr-1.5 size-3.5 animate-spin" />
                                     Mengunduh…
                                 {:else}
+                                    <Download class="mr-1.5 size-3.5" />
                                     Tetap Ekspor
                                 {/if}
                             </Button>
-                        </div>
+                        {:else}
+                            <Button
+                                type="submit"
+                                size="sm"
+                                disabled={busy}
+                                class="h-9 bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
+                            >
+                                {#if busy}
+                                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" />
+                                    Mengunduh…
+                                {:else}
+                                    <Download class="mr-1.5 size-3.5" />
+                                    Unduh Laporan
+                                {/if}
+                            </Button>
+                        {/if}
                     </div>
-                {/if}
-
-                </div>
-
-                <div class="flex shrink-0 justify-end gap-2 border-t border-border bg-card px-5 py-3">
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        class="h-9 px-3 text-xs"
-                        onclick={closeModal}
-                    >
-                        Batal
-                    </Button>
-                    {#if !pendingConfirm}
-                        <Button
-                            type="submit"
-                            size="sm"
-                            disabled={busy}
-                            class="h-9 bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
-                        >
-                            {#if busy}
-                                <RefreshCw class="mr-1.5 size-3.5 animate-spin" />
-                                Mengunduh…
-                            {:else}
-                                <Download class="mr-1.5 size-3.5" />
-                                Unduh Laporan
-                            {/if}
-                        </Button>
-                    {/if}
                 </div>
             </form>
         </div>
