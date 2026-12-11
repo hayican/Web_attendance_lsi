@@ -1,8 +1,10 @@
 <script lang="ts">
-    import { untrack } from 'svelte';
+    import { onDestroy, untrack } from 'svelte';
     import { SvelteURLSearchParams } from 'svelte/reactivity';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import Download from '@lucide/svelte/icons/download';
+    import FileSpreadsheet from '@lucide/svelte/icons/file-spreadsheet';
+    import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import X from '@lucide/svelte/icons/x';
     import { Button } from '@/components/ui/button';
@@ -16,6 +18,14 @@
     export type ExportReportType = 'office' | 'sales';
     export type ExportFormat = 'xlsx' | 'csv';
     export type ExportSortBy = 'date' | 'employee' | 'branch' | 'division';
+
+    type ExportPreviewData = {
+        headers: string[];
+        rows: Array<Array<string | number | null>>;
+        total_rows: number;
+        truncated: boolean;
+        warning: string | null;
+    };
 
     let {
         open = $bindable(false),
@@ -48,6 +58,22 @@
     let pendingConfirm = $state<{ url: string; message: string } | null>(null);
     let wasOpen = false;
 
+    let previewLoading = $state(false);
+    let previewError = $state<string | null>(null);
+    let previewData = $state<ExportPreviewData | null>(null);
+    let previewRetryNonce = $state(0);
+    let previewTimer: ReturnType<typeof setTimeout> | null = null;
+    let previewController: AbortController | null = null;
+
+    function cancelPendingPreview() {
+        if (previewTimer !== null) {
+            clearTimeout(previewTimer);
+            previewTimer = null;
+        }
+        previewController?.abort();
+        previewController = null;
+    }
+
     $effect(() => {
         const isOpen = open;
         const initType = defaultType;
@@ -64,9 +90,129 @@
                 sortBy = 'date';
                 errorMessage = null;
                 pendingConfirm = null;
+                previewError = null;
+                previewData = null;
             });
         }
         wasOpen = isOpen;
+    });
+
+    function buildPreviewUrl(
+        type: ExportReportType,
+        start: string,
+        end: string,
+        officeId: string,
+        divId: string,
+        sort: ExportSortBy,
+    ): string {
+        const basePath =
+            type === 'sales'
+                ? '/admin/exports/sales-visits'
+                : '/admin/exports/office-attendance';
+        const params = new SvelteURLSearchParams({
+            start_date: start,
+            end_date: end,
+            sort_by: sort,
+            preview: '1',
+        });
+        if (officeId !== '') {
+            params.set('office_location_id', officeId);
+        }
+        if (divId !== '') {
+            params.set('division_id', divId);
+        }
+        return `${basePath}?${params.toString()}`;
+    }
+
+    async function fetchPreview(url: string): Promise<void> {
+        previewController?.abort();
+        const controller = new AbortController();
+        previewController = controller;
+
+        previewLoading = true;
+        previewError = null;
+
+        try {
+            const res = await fetch(url, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
+
+            if (!res.ok) {
+                previewData = null;
+                previewError = await readErrorMessage(res);
+                return;
+            }
+
+            const payload = (await res.json().catch(() => ({}))) as Partial<ExportPreviewData>;
+            if (controller.signal.aborted) return;
+
+            const headers = Array.isArray(payload.headers)
+                ? payload.headers.map((h) => String(h))
+                : [];
+            const rows = Array.isArray(payload.rows) ? payload.rows : [];
+            const totalRows = Number(payload.total_rows ?? rows.length);
+
+            previewData = {
+                headers,
+                rows,
+                total_rows: Number.isFinite(totalRows) ? totalRows : rows.length,
+                truncated: Boolean(payload.truncated),
+                warning:
+                    typeof payload.warning === 'string' &&
+                    payload.warning.trim() !== ''
+                        ? payload.warning
+                        : null,
+            };
+        } catch (err) {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            previewData = null;
+            previewError = 'Gagal memuat pratinjau draft ekspor. Periksa koneksi.';
+        } finally {
+            if (previewController === controller) {
+                previewLoading = false;
+            }
+        }
+    }
+
+    $effect(() => {
+        const isOpen = open;
+        const type = reportType;
+        const start = startDate;
+        const end = endDate;
+        const officeId = officeLocationId;
+        const divId = divisionId;
+        const sort = sortBy;
+        const retryNonce = previewRetryNonce;
+
+        cancelPendingPreview();
+
+        if (!isOpen || !start || !end || end < start) {
+            untrack(() => {
+                previewLoading = false;
+                if (!isOpen) {
+                    previewData = null;
+                    previewError = null;
+                }
+            });
+            return;
+        }
+
+        const url = buildPreviewUrl(type, start, end, officeId, divId, sort);
+        previewLoading = true;
+        previewError = null;
+
+        previewTimer = setTimeout(() => {
+            previewTimer = null;
+            void retryNonce;
+            void fetchPreview(url);
+        }, 250);
+    });
+
+    onDestroy(() => {
+        cancelPendingPreview();
     });
 
     function clearPendingState() {
@@ -207,9 +353,9 @@
         ></button>
 
         <div
-            class="relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 text-foreground shadow-xl"
+            class="relative z-10 flex max-h-[90vh] w-[95vw] max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl"
         >
-            <div class="mb-4 flex items-start justify-between gap-3 border-b border-border pb-3">
+            <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 pt-4 pb-3">
                 <div>
                     <h2 id="export-report-title" class="text-base font-semibold">
                         Pengaturan Ekspor Laporan
@@ -230,12 +376,13 @@
             </div>
 
             <form
-                class="space-y-4 text-xs"
+                class="flex min-h-0 flex-1 flex-col"
                 onsubmit={(e) => {
                     e.preventDefault();
                     void submitExport(false);
                 }}
             >
+                <div class="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
                 <div>
                     <span class="mb-1.5 block font-medium text-foreground">
                         Jenis Laporan
@@ -410,6 +557,120 @@
                     </div>
                 </div>
 
+                <div class="space-y-2.5 border-t border-border pt-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <FileSpreadsheet class="size-4 text-primary" />
+                            <h3 class="text-sm font-semibold text-foreground">
+                                Pratinjau Draft Ekspor
+                            </h3>
+                        </div>
+                        {#if !previewLoading && !previewError && previewData}
+                            <span
+                                class="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+                            >
+                                {#if previewData.truncated}
+                                    Menampilkan {previewData.rows.length} dari {previewData.total_rows} baris
+                                {:else}
+                                    {previewData.total_rows} baris
+                                {/if}
+                            </span>
+                        {/if}
+                    </div>
+
+                    {#if !startDate || !endDate || endDate < startDate}
+                        <div
+                            class="rounded-xl border border-dashed border-border bg-background p-4 text-center text-xs text-muted-foreground"
+                        >
+                            Pilih rentang tanggal yang valid untuk melihat pratinjau.
+                        </div>
+                    {:else if previewLoading}
+                        <div
+                            class="space-y-2 rounded-xl border border-border bg-background p-4"
+                            aria-busy="true"
+                            aria-label="Memuat pratinjau draft ekspor"
+                        >
+                            <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                                <LoaderCircle class="size-4 animate-spin text-primary" />
+                                <span>Memuat pratinjau draft ekspor…</span>
+                            </div>
+                            <div class="space-y-1.5 pt-1">
+                                <div class="h-3 w-full animate-pulse rounded bg-muted"></div>
+                                <div class="h-3 w-11/12 animate-pulse rounded bg-muted"></div>
+                                <div class="h-3 w-4/5 animate-pulse rounded bg-muted"></div>
+                            </div>
+                        </div>
+                    {:else if previewError}
+                        <div
+                            role="alert"
+                            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                        >
+                            <span>{previewError}</span>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-7 bg-card px-2.5 text-xs text-foreground"
+                                onclick={() => {
+                                    previewRetryNonce += 1;
+                                }}
+                            >
+                                Coba lagi
+                            </Button>
+                        </div>
+                    {:else if previewData}
+                        {#if previewData.warning}
+                            <div
+                                role="status"
+                                class="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
+                            >
+                                <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                                <span>{previewData.warning}</span>
+                            </div>
+                        {/if}
+
+                        {#if previewData.rows.length === 0}
+                            <div
+                                class="rounded-xl border border-dashed border-border bg-background p-5 text-center text-xs text-muted-foreground"
+                            >
+                                Tidak ada data untuk filter ini
+                            </div>
+                        {:else}
+                            <div
+                                class="max-h-[34vh] overflow-auto rounded-xl border border-border bg-background"
+                            >
+                                <table class="min-w-full border-collapse text-left text-[12px]">
+                                    <thead
+                                        class="sticky top-0 z-10 bg-muted text-[11px] font-medium text-muted-foreground"
+                                    >
+                                        <tr>
+                                            {#each previewData.headers as header, hIdx (hIdx)}
+                                                <th
+                                                    scope="col"
+                                                    class="border-b border-border px-3 py-2 whitespace-nowrap"
+                                                >
+                                                    {header}
+                                                </th>
+                                            {/each}
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border text-foreground">
+                                        {#each previewData.rows as row, rIdx (rIdx)}
+                                            <tr class="hover:bg-muted/40">
+                                                {#each row as cell, cIdx (cIdx)}
+                                                    <td class="px-3 py-2 whitespace-nowrap tabular-nums">
+                                                        {cell !== null && cell !== '' ? cell : '-'}
+                                                    </td>
+                                                {/each}
+                                            </tr>
+                                        {/each}
+                                    </tbody>
+                                </table>
+                            </div>
+                        {/if}
+                    {/if}
+                </div>
+
                 {#if errorMessage}
                     <div
                         role="alert"
@@ -464,7 +725,9 @@
                     </div>
                 {/if}
 
-                <div class="flex justify-end gap-2 border-t border-border pt-3">
+                </div>
+
+                <div class="flex shrink-0 justify-end gap-2 border-t border-border bg-card px-5 py-3">
                     <Button
                         type="button"
                         size="sm"
