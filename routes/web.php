@@ -106,8 +106,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('reviews/bulk-approve', [HrReviewController::class, 'bulkApprove'])->middleware('throttle:20,1')->name('reviews.bulk-approve');
         Route::post('attendance/manual', [HrManualAttendanceController::class, 'storeManualAttendance'])->name('attendance.manual');
 
-        Route::get('exports/office-attendance', [ExportController::class, 'officeAttendance'])->middleware('throttle:60,1')->name('exports.office-attendance');
-        Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:60,1')->name('exports.sales-visits');
+        Route::get('exports/office-attendance', [ExportController::class, 'officeAttendance'])->middleware('throttle:exports')->name('exports.office-attendance');
+        Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:exports')->name('exports.sales-visits');
 
         Route::post('attendance-requests/{attendanceRequest}/approve', [AttendanceRequestController::class, 'approve'])->name('attendance-requests.approve');
         Route::post('attendance-requests/{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('attendance-requests.reject');
