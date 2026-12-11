@@ -1609,3 +1609,103 @@ test('HR can request consent from one user and blocks self or inactive target', 
 
     expect($inactive->fresh()?->consent_accepted_at)->not->toBeNull();
 });
+
+test('storeUser normalizes +62 phone and validates phone and bank account formats', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $phoneShift = Shift::query()->create(['code' => 'PHVS1', 'name' => 'Phone Shift', 'start_time' => '08:00:00', 'end_time' => '16:00:00']);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Phone Pattern',
+        'mon_shift_id' => $phoneShift->id,
+        'tue_shift_id' => $phoneShift->id,
+        'wed_shift_id' => $phoneShift->id,
+        'thu_shift_id' => $phoneShift->id,
+        'fri_shift_id' => $phoneShift->id,
+        'sat_shift_id' => $phoneShift->id,
+        'sun_shift_id' => $phoneShift->id,
+    ]);
+
+    $payload = function (string $suffix, array $overrides = []) use ($office, $pattern): array {
+        return array_merge([
+            'nik' => 'PHV'.$suffix,
+            'name' => 'Phone Validasi',
+            'email' => 'phv'.$suffix.'@lsi.co.id',
+            'password' => 'TempPass123!',
+            'password_confirmation' => 'TempPass123!',
+            'role' => UserRole::EMPLOYEE->value,
+            'office_location_id' => $office->id,
+            'default_shift_pattern_id' => $pattern->id,
+            'join_date' => '2026-01-10',
+            'phone' => '081234567890',
+            'nik_ktp' => '12345678901234'.$suffix,
+            'birth_date' => '2000-01-01',
+            'marital_status' => 'BELUM_MENIKAH',
+            'religion' => 'ISLAM',
+            'ktp_address' => 'Jl. KTP',
+            'current_address' => 'Jl. Domisili',
+            'employment_status' => 'TETAP',
+            'bank_account_number' => '1234567890',
+            'bank_name' => 'BCA',
+        ], $overrides);
+    };
+
+    $created = $this->actingAs($hr)
+        ->postJson('/admin/users', $payload('01', ['phone' => '+62812-3456-7890']))
+        ->assertCreated();
+
+    expect($created->json('user.phone'))->toBe('081234567890');
+
+    $this->actingAs($hr)
+        ->postJson('/admin/users', $payload('02', ['phone' => '0812345678']))
+        ->assertCreated();
+
+    foreach (['08123', '071234567890', '08123456789012'] as $invalidPhone) {
+        $this->actingAs($hr)
+            ->postJson('/admin/users', $payload('03', ['phone' => $invalidPhone]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.phone.0', 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.');
+    }
+
+    foreach (['1234567', '123456789012345678901', '1234ABCD90'] as $invalidBank) {
+        $this->actingAs($hr)
+            ->postJson('/admin/users', $payload('04', ['bank_account_number' => $invalidBank]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.bank_account_number.0', 'Nomor rekening bank harus terdiri dari 8–20 digit angka.');
+    }
+});
+
+test('updateUser validates phone and bank formats and allows null', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'office_location_id' => $office->id,
+        'phone' => '081200000000',
+        'bank_account_number' => '1234567890',
+    ]);
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['phone' => '+62813-4567-8901'])
+        ->assertOk();
+
+    expect($employee->fresh()->phone)->toBe('081345678901');
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['phone' => '08123'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.phone.0', 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.');
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['bank_account_number' => '1234567'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.bank_account_number.0', 'Nomor rekening bank harus terdiri dari 8–20 digit angka.');
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", [
+            'phone' => null,
+            'bank_account_number' => null,
+        ])
+        ->assertOk();
+
+    expect($employee->fresh()->phone)->toBeNull()
+        ->and($employee->fresh()->bank_account_number)->toBeNull();
+});
