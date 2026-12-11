@@ -63,7 +63,7 @@ class ExportController extends Controller
             ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
 
         $officeUsers = User::query()
-            ->with(['officeLocation', 'defaultShiftPattern'])
+            ->with(['officeLocation', 'defaultShiftPattern', 'division'])
             ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
             ->orderBy('nik')
             ->get();
@@ -101,6 +101,7 @@ class ExportController extends Controller
             ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
 
         $leaveDaysByUserDate = LeaveRequestDay::query()
+            ->with('leaveRequest:id,type,reason,reject_reason')
             ->whereIn('user_id', $officeUserIds)
             ->whereDate('leave_date', '>=', $startDate)
             ->whereDate('leave_date', '<=', $endDate)
@@ -109,7 +110,7 @@ class ExportController extends Controller
             ->keyBy(fn (LeaveRequestDay $day): string => $day->user_id.'|'.$day->leave_date->toDateString());
 
         $logsByUserDate = AttendanceLog::query()
-            ->with('shift:id,code,start_time,end_time')
+            ->with(['shift:id,code,start_time,end_time', 'clockInReviewer:id,nik,name', 'clockOutReviewer:id,nik,name'])
             ->whereIn('user_id', $officeUserIds)
             ->whereDate('work_date', '>=', $startDate)
             ->whereDate('work_date', '<=', $endDate)
@@ -226,12 +227,11 @@ class ExportController extends Controller
         }
 
         $headers = [
-            'Employee ID*', 'Full Name', 'Date*', 'Shift', 'Schedule In', 'Schedule Out',
-            'Attendance Code', 'Check In', 'Check Out', 'Overtime Check In', 'Overtime Check Out',
-            'Overtime Before', 'Overtime After', 'Overtime Break Before', 'Overtime Break After',
-            'Time Off Code', 'Time Off Halfday', 'Time Off Schedule In', 'Time Off Schedule Out',
-            'Branch', 'Organization', 'Job Position', 'Job Level', 'Employment Status',
-            'Join Date', 'Lock Status',
+            'Tanggal', 'NIK', 'Nama', 'Role', 'Divisi', 'Cabang', 'Zona Waktu', 'Shift',
+            'Jadwal Shift', 'Sumber Data', 'Jam Masuk', 'Jam Pulang', 'Telat (menit)',
+            'Pulang Awal (menit)', 'Total Durasi Kerja (menit)', 'Status Kehadiran',
+            'Status Verifikasi', 'Diverifikasi Oleh', 'Waktu Verifikasi', 'Flag Anomali',
+            'Alasan/Catatan', 'Alasan Reject',
         ];
 
         $rows = [];
@@ -355,14 +355,115 @@ class ExportController extends Controller
                     }
                 }
 
+                $leave = $approvedLeave?->leaveRequest;
+                $isGantiHari = $schedule !== null
+                    && $schedule->source === ScheduleSource::MANUAL_OVERRIDE
+                    && $schedule->is_day_off;
+
+                $jamMasuk = $checkIn !== '' ? $checkIn.':00' : ($overtimeIn !== '' ? $overtimeIn.':00' : '-');
+                $jamPulang = $checkOut !== '' ? $checkOut.':00' : ($overtimeOut !== '' ? $overtimeOut.':00' : '-');
+                $jadwalShift = $isDayOff && ! $isCollectivePresent ? '-' : $schedIn.'-'.$schedOut;
+                $shiftLabel = $logShift !== null ? $logShift->code : ($shift !== null ? $shift->code : '-');
+
+                $statusKehadiran = match (true) {
+                    $leave !== null => $leave->type->label(),
+                    $log !== null && $log->clock_in_status === VerificationStatus::REJECTED => 'Alpa (Ditolak HR)',
+                    $isCollectiveLeave && ! $hasValidAttendance && $log !== null => 'Cuti Bersama (Kehadiran Belum Sah)',
+                    $isCollectivePresent => 'Hadir',
+                    $overtimeIn !== '' => 'Lembur Hari Libur',
+                    $attCode === $presentCode => ($log !== null && $log->late_minutes > 0 ? 'Terlambat' : 'Hadir'),
+                    $isDayOff && $isCollectiveLeave => 'Cuti Bersama',
+                    $isDayOff => $isGantiHari ? 'Libur (Ganti Hari)' : 'Libur',
+                    $attCode === $absentCode => 'Alpa',
+                    default => 'Belum Absen',
+                };
+
+                $reviewer = $log !== null ? ($log->clockInReviewer ?? $log->clockOutReviewer) : null;
+                $reviewedAt = $log !== null ? ($log->clock_in_reviewed_at ?? $log->clock_out_reviewed_at) : null;
+                $flags = $log !== null
+                    ? array_values(array_unique([...($log->clock_in_anomaly_flags ?? []), ...($log->clock_out_anomaly_flags ?? [])]))
+                    : [];
+                $duration = $log !== null && $log->clock_in_at !== null && $log->clock_out_at !== null
+                    ? (string) max(0, (int) $log->clock_in_at->diffInMinutes($log->clock_out_at))
+                    : '';
+
                 $rows[] = [
-                    $user->nik, $user->name, $dateStr, $shiftCode, $schedIn, $schedOut,
-                    $attCode, $checkIn, $checkOut, $overtimeIn, $overtimeOut,
-                    '', '', '', '',
-                    $timeOffCode, '', '', '',
-                    $user->officeLocation->name, $user->organization ?? '', $user->job_position ?? '', '', $user->employment_status ?? '',
-                    $user->join_date->toDateString(), '0',
+                    $dateStr,
+                    $user->nik,
+                    $user->name,
+                    $user->role->value,
+                    $user->division !== null ? $user->division->name : ($user->organization ?? '-'),
+                    $user->officeLocation->name,
+                    $tz,
+                    $shiftLabel,
+                    $jadwalShift,
+                    $log?->source->value ?? '-',
+                    $jamMasuk,
+                    $jamPulang,
+                    $log !== null ? (string) (int) $log->late_minutes : '-',
+                    $log !== null ? (string) (int) $log->early_leave_minutes : '-',
+                    $duration,
+                    $statusKehadiran,
+                    $log !== null
+                        ? ($log->clock_out_status !== null
+                            ? $log->clock_in_status->value.' / '.$log->clock_out_status->value
+                            : $log->clock_in_status->value)
+                        : '-',
+                    $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-',
+                    $reviewedAt?->setTimezone($tz)->format('Y-m-d H:i:s') ?? '-',
+                    implode('|', $flags),
+                    $log !== null
+                        ? trim(($log->clock_in_notes ?? '').' | '.($log->clock_out_notes ?? ''), " \t\n\r\0\x0B|")
+                        : ($leave !== null ? (string) $leave->reason : ''),
+                    $log !== null
+                        ? trim(($log->clock_in_reject_reason ?? '').' | '.($log->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|")
+                        : ($leave !== null ? (string) ($leave->reject_reason ?? '') : ''),
                 ];
+
+                foreach ($dayLogs as $attempt) {
+                    if ($log !== null && $attempt->id === $log->id) {
+                        continue;
+                    }
+
+                    if ($attempt->clock_in_status !== VerificationStatus::REJECTED
+                        && $attempt->clock_out_status !== VerificationStatus::REJECTED) {
+                        continue;
+                    }
+
+                    $attemptReviewer = $attempt->clock_out_status === VerificationStatus::REJECTED
+                        ? ($attempt->clockOutReviewer ?? $attempt->clockInReviewer)
+                        : ($attempt->clockInReviewer ?? $attempt->clockOutReviewer);
+                    $attemptReviewedAt = $attempt->clock_out_status === VerificationStatus::REJECTED
+                        ? ($attempt->clock_out_reviewed_at ?? $attempt->clock_in_reviewed_at)
+                        : ($attempt->clock_in_reviewed_at ?? $attempt->clock_out_reviewed_at);
+
+                    $rows[] = [
+                        $dateStr,
+                        $user->nik,
+                        $user->name,
+                        $user->role->value,
+                        $user->division !== null ? $user->division->name : ($user->organization ?? '-'),
+                        $user->officeLocation->name,
+                        $tz,
+                        $attempt->shift !== null ? $attempt->shift->code : '-',
+                        '-',
+                        $attempt->source->value,
+                        $attempt->clock_in_at?->setTimezone($tz)->format('H:i:s') ?? '-',
+                        $attempt->clock_out_at?->setTimezone($tz)->format('H:i:s') ?? '-',
+                        (string) (int) $attempt->late_minutes,
+                        (string) (int) $attempt->early_leave_minutes,
+                        '',
+                        'Alpa (Ditolak HR)',
+                        $attempt->clock_out_status !== null
+                            ? $attempt->clock_in_status->value.' / '.$attempt->clock_out_status->value
+                            : $attempt->clock_in_status->value,
+                        $attemptReviewer !== null ? $attemptReviewer->nik.' - '.$attemptReviewer->name : '-',
+                        $attemptReviewedAt?->setTimezone($tz)->format('Y-m-d H:i:s') ?? '-',
+                        implode('|', array_values(array_unique([...($attempt->clock_in_anomaly_flags ?? []), ...($attempt->clock_out_anomaly_flags ?? [])]))),
+                        trim(($attempt->clock_in_notes ?? '').' | '.($attempt->clock_out_notes ?? ''), " \t\n\r\0\x0B|"),
+                        trim(($attempt->clock_in_reject_reason ?? '').' | '.($attempt->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|"),
+                    ];
+                }
 
                 $cursor = $cursor->addDay();
             }
@@ -373,10 +474,10 @@ class ExportController extends Controller
             entity: 'attendance_logs',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'office_attendance', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
+            newValues: ['file' => 'absensi', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
         );
 
-        return $this->downloadReport('office-attendance-'.$start->toDateString(), 'Sheet1', $headers, $rows, $format);
+        return $this->downloadReport('absensi-'.$start->toDateString(), 'Absensi Karyawan', $headers, $rows, $format);
     }
 
     public function salesVisits(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
@@ -544,308 +645,6 @@ class ExportController extends Controller
         );
 
         return $this->downloadReport('sales-visits-'.$start->toDateString(), 'Worksheet', $headers, $rows, $format);
-    }
-
-    public function auditInternal(Request $request): StreamedResponse|BinaryFileResponse
-    {
-        [$start, $end, $actor, $format] = $this->validateExportRange($request);
-        $startDate = $start->toDateString();
-        $endDate = $end->toDateString();
-
-        $headers = [
-            'Tanggal', 'NIK', 'Nama', 'Role', 'Cabang', 'Zona Waktu', 'Shift/Toko',
-            'Sumber Data', 'Jam Masuk/Visit In', 'Jam Pulang/Visit Out',
-            'Total Durasi Kerja (menit)', 'Status Kehadiran', 'Status Verifikasi',
-            'Diverifikasi Oleh', 'Waktu Verifikasi', 'Flag Anomali',
-            'Alasan/Catatan', 'Alasan Reject',
-        ];
-
-        $users = User::query()
-            ->with('officeLocation:id,name,timezone,work_days')
-            ->orderBy('name')
-            ->get();
-        $userIds = $users->pluck('id');
-
-        $holidaysByDate = Holiday::query()
-            ->whereDate('holiday_date', '>=', $startDate)
-            ->whereDate('holiday_date', '<=', $endDate)
-            ->get(['holiday_date', 'location_id', 'holiday_type'])
-            ->groupBy(fn (Holiday $holiday): string => $holiday->holiday_date->toDateString());
-
-        $schedulesByUserDate = UserShiftSchedule::query()
-            ->with('shift:id,code')
-            ->whereIn('user_id', $userIds)
-            ->whereDate('work_date', '>=', $startDate)
-            ->whereDate('work_date', '<=', $endDate)
-            ->get()
-            ->keyBy(fn (UserShiftSchedule $schedule): string => $schedule->user_id.'|'.$schedule->work_date->toDateString());
-
-        $leaveDaysByUserDate = LeaveRequestDay::query()
-            ->with('leaveRequest:id,type,reason,reject_reason')
-            ->whereIn('user_id', $userIds)
-            ->whereDate('leave_date', '>=', $startDate)
-            ->whereDate('leave_date', '<=', $endDate)
-            ->where('status', LeaveDayStatus::APPROVED)
-            ->get()
-            ->keyBy(fn (LeaveRequestDay $day): string => $day->user_id.'|'.$day->leave_date->toDateString());
-
-        $logsByUserDate = AttendanceLog::query()
-            ->with(['shift:id,code', 'clockInReviewer:id,nik,name', 'clockOutReviewer:id,nik,name'])
-            ->whereIn('user_id', $userIds)
-            ->whereDate('work_date', '>=', $startDate)
-            ->whereDate('work_date', '<=', $endDate)
-            ->get()
-            ->groupBy(fn (AttendanceLog $log): string => $log->user_id.'|'.$log->work_date->toDateString());
-
-        $visitsByUserDate = SalesVisit::query()
-            ->with(['outletLocation:id,name,timezone', 'reviewer:id,nik,name'])
-            ->whereIn('user_id', $userIds)
-            ->whereDate('visit_date', '>=', $startDate)
-            ->whereDate('visit_date', '<=', $endDate)
-            ->orderBy('visit_in_at')
-            ->get()
-            ->groupBy(fn (SalesVisit $visit): string => $visit->user_id.'|'.$visit->visit_date->toDateString());
-
-        $visitCategoryNames = $this->visitCategoryNames($visitsByUserDate->flatten(1));
-
-        $rows = [];
-        $cursor = $start;
-
-        while ($cursor->lessThanOrEqualTo($end)) {
-            $dateStr = $cursor->toDateString();
-            $dayHolidays = $holidaysByDate->get($dateStr, Collection::empty());
-
-            foreach ($users as $user) {
-                if ($dateStr < $user->join_date->toDateString()
-                    || ($user->deactivated_at !== null && $dateStr > $user->deactivated_at->toDateString())) {
-                    continue;
-                }
-
-                $timezone = $user->officeLocation->timezone;
-                $todayLocal = CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString();
-                $key = $user->id.'|'.$dateStr;
-                $schedule = $schedulesByUserDate->get($key);
-                $hasHoliday = $dayHolidays->contains(
-                    fn (Holiday $holiday): bool => $holiday->location_id === null
-                        || $holiday->location_id === $user->office_location_id
-                );
-                $isEffectiveWorkDay = $this->balanceService->isEffectiveWorkDayFrom($user, $dateStr, $hasHoliday, $schedule);
-                $isGantiHari = $schedule !== null
-                    && $schedule->source === ScheduleSource::MANUAL_OVERRIDE
-                    && $schedule->is_day_off;
-                $isCollectiveLeave = $dayHolidays->contains(
-                    fn (Holiday $holiday): bool => $holiday->holiday_type === HolidayType::COLLECTIVE_LEAVE
-                );
-                $dayOffLabel = $isGantiHari ? 'Libur (Ganti Hari)' : 'Libur';
-
-                $leaveDay = $leaveDaysByUserDate->get($key);
-                $leave = $leaveDay?->leaveRequest;
-                $leaveLabel = $leave?->type->label();
-
-                $dayLogs = $logsByUserDate->get($key, Collection::empty());
-                $log = $dayLogs->firstWhere('is_active_attempt', 1) ?? $dayLogs->sortByDesc('attempt_no')->first();
-                $logShift = $log?->getRelation('shift');
-                $scheduleShift = $schedule?->getRelation('shift');
-                $shiftLabel = $logShift instanceof Shift
-                    ? $logShift->code
-                    : ($scheduleShift instanceof Shift ? $scheduleShift->code : '-');
-
-                $baseRow = [
-                    $dateStr, $user->nik, $user->name, $user->role->value,
-                    $user->officeLocation->name, $timezone, $shiftLabel,
-                    '-', '-', '-', '', '', '-', '-', '-', '', '', '',
-                ];
-
-                if ($visitsByUserDate->has($key)) {
-                    $dayVisits = $visitsByUserDate->get($key, Collection::empty());
-
-                    if ($leaveLabel !== null) {
-                        $row = $baseRow;
-                        $row[11] = $leaveLabel;
-                        $row[16] = $leave->reason;
-                        $row[17] = $leave->reject_reason ?? '';
-                        $rows[] = $row;
-
-                        continue;
-                    }
-
-                    if ($dayVisits->isNotEmpty()) {
-                        foreach ($dayVisits as $visit) {
-                            $visitTz = $visit->outletLocation->timezone;
-                            $reviewer = $visit->reviewer;
-                            $row = $baseRow;
-                            $row[5] = $visitTz;
-                            $row[6] = $visit->outletLocation->name;
-                            $row[7] = $visit->source->value;
-                            $row[8] = $visit->visit_in_at?->setTimezone($visitTz)->format('H:i:s') ?? '-';
-                            $row[9] = $visit->visit_out_at?->setTimezone($visitTz)->format('H:i:s') ?? '-';
-                            $row[10] = $visit->duration_minutes !== null ? (string) $visit->duration_minutes : '';
-                            $isValidCollectiveVisit = $visit->verification_status === VerificationStatus::APPROVED
-                                && in_array($visit->visit_status, [VisitStatus::COMPLETED, VisitStatus::AUTO_CLOSED], true);
-                            $row[11] = $visit->visit_status === VisitStatus::CANCELLED
-                                ? 'Dibatalkan'
-                                : ($visit->verification_status === VerificationStatus::REJECTED
-                                    ? 'Alpa (Ditolak HR)'
-                                    : ($isCollectiveLeave && ! $isValidCollectiveVisit
-                                        ? 'Cuti Bersama (Kehadiran Belum Sah)'
-                                        : 'Hadir'));
-                            $row[12] = $visit->visit_status->value.' / '.$visit->verification_status->value;
-                            $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
-                            $row[14] = $visit->reviewed_at?->setTimezone($visitTz)->format('Y-m-d H:i:s') ?? '-';
-                            $row[15] = implode('|', $visit->anomaly_flags ?? []);
-                            $row[16] = $this->withVisitCategory($visit->cancel_reason ?? $visit->visit_in_notes ?? $visit->visit_notes ?? '', $visit, $visitCategoryNames);
-                            $row[17] = $visit->reject_reason ?? '';
-                            $rows[] = $row;
-                        }
-
-                        $validDayVisits = $dayVisits->reject(
-                            fn (SalesVisit $visit): bool => $visit->visit_status === VisitStatus::CANCELLED
-                        );
-                        $firstVisit = $validDayVisits
-                            ->filter(fn (SalesVisit $visit): bool => $visit->visit_in_at !== null)
-                            ->sortBy('visit_in_at')
-                            ->first();
-                        $lastVisit = $validDayVisits
-                            ->filter(fn (SalesVisit $visit): bool => $visit->visit_out_at !== null)
-                            ->sortByDesc('visit_out_at')
-                            ->first();
-
-                        $summaryRow = $baseRow;
-                        $summaryRow[7] = 'RINGKASAN';
-                        $summaryRow[8] = $firstVisit?->visit_in_at?->setTimezone($firstVisit->outletLocation->timezone)->format('H:i:s') ?? '-';
-                        $summaryRow[9] = $lastVisit?->visit_out_at?->setTimezone($lastVisit->outletLocation->timezone)->format('H:i:s') ?? '-';
-                        $summaryRow[10] = $firstVisit?->visit_in_at !== null && $lastVisit?->visit_out_at !== null
-                            ? (string) max(0, (int) $firstVisit->visit_in_at->diffInMinutes($lastVisit->visit_out_at))
-                            : '';
-                        $allRejected = $validDayVisits->isNotEmpty()
-                            && $validDayVisits->every(
-                                fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::REJECTED
-                            );
-                        $hasApprovedCollectiveVisit = $validDayVisits->contains(
-                            fn (SalesVisit $visit): bool => $visit->verification_status === VerificationStatus::APPROVED
-                                && in_array($visit->visit_status, [VisitStatus::COMPLETED, VisitStatus::AUTO_CLOSED], true)
-                        );
-                        $summaryRow[11] = $validDayVisits->isEmpty()
-                            ? 'Dibatalkan'
-                            : ($isCollectiveLeave
-                                ? ($hasApprovedCollectiveVisit ? 'Cuti Bersama' : 'Cuti Bersama (Kehadiran Belum Sah)')
-                                : ($allRejected ? 'Alpa (Ditolak HR)' : 'Hadir'));
-                        $summaryRow[16] = 'Rentang lapangan: '.$summaryRow[8].' - '.$summaryRow[9];
-                        $rows[] = $summaryRow;
-
-                        if ($log === null) {
-                            continue;
-                        }
-                    }
-
-                    if ($dayVisits->isEmpty()) {
-                        $row = $baseRow;
-                        $row[11] = ! $isEffectiveWorkDay
-                            ? ($isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel)
-                            : ($dateStr < $todayLocal ? 'Alpa' : 'Belum Absen');
-                        $rows[] = $row;
-
-                        continue;
-                    }
-                }
-
-                if ($log !== null) {
-                    $flags = array_values(array_unique([...($log->clock_in_anomaly_flags ?? []), ...($log->clock_out_anomaly_flags ?? [])]));
-                    $reviewer = $log->clockInReviewer ?? $log->clockOutReviewer;
-                    $reviewedAt = $log->clock_in_reviewed_at ?? $log->clock_out_reviewed_at;
-                    $duration = $log->clock_in_at !== null && $log->clock_out_at !== null
-                        ? max(0, (int) $log->clock_in_at->diffInMinutes($log->clock_out_at))
-                        : null;
-                    $verification = $log->clock_out_status !== null
-                        ? $log->clock_in_status->value.' / '.$log->clock_out_status->value
-                        : $log->clock_in_status->value;
-
-                    $isValidCollectiveAttendance = in_array($log->clock_in_status, [VerificationStatus::APPROVED], true)
-                        && in_array($log->clock_out_status, [VerificationStatus::APPROVED], true)
-                        && $log->clock_out_at !== null;
-
-                    $row = $baseRow;
-                    $row[7] = $log->source->value;
-                    $row[8] = $log->clock_in_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
-                    $row[9] = $log->clock_out_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
-                    $row[10] = $duration !== null ? (string) $duration : '';
-                    $row[11] = $log->clock_in_status === VerificationStatus::REJECTED
-                        ? 'Alpa (Ditolak HR)'
-                        : ($isCollectiveLeave && ! $isValidCollectiveAttendance
-                            ? 'Cuti Bersama (Kehadiran Belum Sah)'
-                            : ($log->late_minutes > 0 ? 'Terlambat' : 'Hadir'));
-                    $row[12] = $verification;
-                    $row[13] = $reviewer !== null ? $reviewer->nik.' - '.$reviewer->name : '-';
-                    $row[14] = $reviewedAt?->setTimezone($timezone)->format('Y-m-d H:i:s') ?? '-';
-                    $row[15] = implode('|', $flags);
-                    $row[16] = trim(($log->clock_in_notes ?? '').' | '.($log->clock_out_notes ?? ''), " \t\n\r\0\x0B|");
-                    $row[17] = trim(($log->clock_in_reject_reason ?? '').' | '.($log->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|");
-                    $rows[] = $row;
-
-                    foreach ($dayLogs as $attempt) {
-                        if ($attempt->id === $log->id
-                            || ($attempt->clock_in_status !== VerificationStatus::REJECTED
-                                && $attempt->clock_out_status !== VerificationStatus::REJECTED)) {
-                            continue;
-                        }
-
-                        $attemptRow = $baseRow;
-                        $attemptRow[7] = $attempt->source->value;
-                        $attemptRow[8] = $attempt->clock_in_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
-                        $attemptRow[9] = $attempt->clock_out_at?->setTimezone($timezone)->format('H:i:s') ?? '-';
-                        $attemptRow[11] = 'Alpa (Ditolak HR)';
-                        $attemptRow[12] = $attempt->clock_out_status !== null
-                            ? $attempt->clock_in_status->value.' / '.$attempt->clock_out_status->value
-                            : $attempt->clock_in_status->value;
-                        $attemptRow[15] = implode('|', array_unique([
-                            ...($attempt->clock_in_anomaly_flags ?? []),
-                            ...($attempt->clock_out_anomaly_flags ?? []),
-                        ]));
-                        $attemptReviewer = $attempt->clock_out_status === VerificationStatus::REJECTED
-                            ? ($attempt->clockOutReviewer ?? $attempt->clockInReviewer)
-                            : ($attempt->clockInReviewer ?? $attempt->clockOutReviewer);
-                        $attemptReviewedAt = $attempt->clock_out_status === VerificationStatus::REJECTED
-                            ? ($attempt->clock_out_reviewed_at ?? $attempt->clock_in_reviewed_at)
-                            : ($attempt->clock_in_reviewed_at ?? $attempt->clock_out_reviewed_at);
-                        $attemptRow[13] = $attemptReviewer !== null
-                            ? $attemptReviewer->nik.' - '.$attemptReviewer->name
-                            : '-';
-                        $attemptRow[14] = $attemptReviewedAt?->setTimezone($timezone)->format('Y-m-d H:i:s') ?? '-';
-                        $attemptRow[16] = trim(($attempt->clock_in_notes ?? '').' | '.($attempt->clock_out_notes ?? ''), " \t\n\r\0\x0B|");
-                        $attemptRow[17] = trim(($attempt->clock_in_reject_reason ?? '').' | '.($attempt->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|");
-                        $rows[] = $attemptRow;
-                    }
-
-                    continue;
-                }
-
-                $row = $baseRow;
-                if ($leave !== null && $leaveLabel !== null) {
-                    $row[11] = $leaveLabel;
-                    $row[16] = $leave->reason;
-                    $row[17] = $leave->reject_reason ?? '';
-                } elseif (! $isEffectiveWorkDay) {
-                    $row[11] = $isCollectiveLeave ? 'Cuti Bersama' : $dayOffLabel;
-                } elseif ($dateStr < $todayLocal) {
-                    $row[11] = 'Alpa';
-                } else {
-                    $row[11] = 'Belum Absen';
-                }
-                $rows[] = $row;
-            }
-
-            $cursor = $cursor->addDay();
-        }
-
-        $this->audit->log(
-            actorId: $actor->id,
-            entity: 'audit_logs',
-            recordId: 0,
-            action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'audit_internal', 'start_date' => $startDate, 'end_date' => $endDate, 'format' => $format],
-        );
-
-        return $this->downloadReport('audit-internal-'.$startDate, 'Audit Internal', $headers, $rows, $format);
     }
 
     /**

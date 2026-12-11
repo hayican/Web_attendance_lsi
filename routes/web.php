@@ -108,7 +108,6 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
 
         Route::get('exports/office-attendance', [ExportController::class, 'officeAttendance'])->middleware('throttle:10,1')->name('exports.office-attendance');
         Route::get('exports/sales-visits', [ExportController::class, 'salesVisits'])->middleware('throttle:10,1')->name('exports.sales-visits');
-        Route::get('exports/audit', [ExportController::class, 'auditInternal'])->middleware('throttle:10,1')->name('exports.audit');
 
         Route::post('attendance-requests/{attendanceRequest}/approve', [AttendanceRequestController::class, 'approve'])->name('attendance-requests.approve');
         Route::post('attendance-requests/{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('attendance-requests.reject');

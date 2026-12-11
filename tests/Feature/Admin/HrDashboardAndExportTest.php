@@ -225,9 +225,9 @@ test('exports enforce 93 day max, warn on pending leaves, and write EXPORT_ATTEN
         ->assertOk();
 
     $this->actingAs($hr)->get('/admin/exports/audit?start_date=2026-11-23&end_date=2026-11-23')
-        ->assertOk();
+        ->assertNotFound();
 
-    expect(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(3);
+    expect(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(2);
 });
 
 test('office attendance export writes tenure-based time off codes for collective leave days', function () {
@@ -267,14 +267,12 @@ test('office attendance export writes tenure-based time off codes for collective
     $lines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($response->streamedContent())) ?: []));
     $rows = collect(array_slice($lines, 1))
         ->map(fn (string $line): array => str_getcsv($line))
-        ->keyBy(fn (array $row): string => $row[0]);
+        ->keyBy(fn (array $row): string => $row[1]);
 
-    expect($rows['SEN01'][3])->toBe('dayoff')
-        ->and($rows['SEN01'][6])->toBe('')
-        ->and($rows['SEN01'][15])->toBe('CB')
-        ->and($rows['JUN01'][3])->toBe('dayoff')
-        ->and($rows['JUN01'][6])->toBe('')
-        ->and($rows['JUN01'][15])->toBe('CBU');
+    expect($rows['SEN01'][15])->toBe('Cuti Bersama')
+        ->and($rows['SEN01'][8])->toBe('-')
+        ->and($rows['JUN01'][15])->toBe('Cuti Bersama')
+        ->and($rows['JUN01'][8])->toBe('-');
 
     CarbonImmutable::setTestNow();
 });
@@ -439,13 +437,14 @@ test('file 1 export writes off-day overtime only when enabled and origin not swa
     $res = $this->actingAs($hr)
         ->get('/admin/exports/office-attendance?start_date=2026-11-22&end_date=2026-11-22&confirm_pending=1')
         ->assertOk();
-    $row = collect(exportRows($res->streamedContent()))->first(fn (array $row): bool => $row[0] === 'OVT01');
+    $row = collect(exportRows($res->streamedContent()))->first(fn (array $row): bool => $row[1] === 'OVT01');
 
     expect($row)->not->toBeNull()
-        ->and($row[3])->toBe('dayoff')
-        ->and($row[6])->toBe('')
-        ->and($row[9])->toBe('09:00')
-        ->and($row[10])->toBe('12:00');
+        ->and($row[7])->toBe('-')
+        ->and($row[10])->toBe('09:00:00')
+        ->and($row[11])->toBe('12:00:00')
+        ->and($row[15])->toBe('Lembur Hari Libur')
+        ->and($row[19])->toContain('OFF_DAY_ATTENDANCE');
 
     UserShiftSchedule::query()->create([
         'user_id' => $employee->id,
@@ -461,10 +460,10 @@ test('file 1 export writes off-day overtime only when enabled and origin not swa
     $swapped = $this->actingAs($hr)
         ->get('/admin/exports/office-attendance?start_date=2026-11-22&end_date=2026-11-22&confirm_pending=1')
         ->assertOk();
-    $swappedRow = collect(exportRows($swapped->streamedContent()))->first(fn (array $row): bool => $row[0] === 'OVT01');
+    $swappedRow = collect(exportRows($swapped->streamedContent()))->first(fn (array $row): bool => $row[1] === 'OVT01');
 
-    expect($swappedRow[9])->toBe('')
-        ->and($swappedRow[10])->toBe('');
+    expect($swappedRow[10])->toBe('-')
+        ->and($swappedRow[11])->toBe('-');
 
     CarbonImmutable::setTestNow();
 });
@@ -588,7 +587,7 @@ test('sales visit export adds daily status rows for every active sales date', fu
     CarbonImmutable::setTestNow();
 });
 
-test('audit export builds a calendar grid with status and verification columns', function () {
+test('office attendance export builds a calendar grid with status and verification columns', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -605,6 +604,15 @@ test('audit export builds a calendar grid with status and verification columns',
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
     ]);
+    $gridShift = Shift::query()->create(['code' => 'GRD', 'name' => 'Grid Shift', 'start_time' => '08:00:00', 'end_time' => '16:00:00']);
+    UserShiftSchedule::query()->create([
+        'user_id' => $employee->id,
+        'work_date' => '2026-11-20',
+        'shift_id' => $gridShift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => $hr->id,
+    ]);
     $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
     SalesVisit::query()->create([
         'user_id' => $sales->id,
@@ -618,7 +626,7 @@ test('audit export builds a calendar grid with status and verification columns',
     ]);
 
     $res = $this->actingAs($hr)
-        ->get('/admin/exports/audit?start_date=2026-11-20&end_date=2026-11-22')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-22')
         ->assertOk();
     $content = $res->streamedContent();
 
@@ -632,14 +640,15 @@ test('audit export builds a calendar grid with status and verification columns',
     $cancelled = $rows->first(fn (array $row): bool => $row[0] === '2026-11-22' && $row[1] === 'GRIDSLS');
 
     expect($alpa)->not->toBeNull()
-        ->and($alpa[5])->toBe('Asia/Jakarta')
-        ->and($alpa[10])->toBe('')
-        ->and($alpa[11])->toBe('Alpa')
+        ->and($alpa[6])->toBe('Asia/Jakarta')
+        ->and($alpa[10])->toBe('-')
+        ->and($alpa[15])->toBe('Alpa')
         ->and($libur)->not->toBeNull()
-        ->and($libur[11])->toBe('Libur')
+        ->and($libur[15])->toBe('Libur')
         ->and($cancelled)->not->toBeNull()
-        ->and($cancelled[11])->toBe('Dibatalkan')
-        ->and($cancelled[16])->toBe('Salah toko');
+        ->and($cancelled[15])->toBe('Libur')
+        ->and($content)->not->toContain('Salah toko')
+        ->and($content)->not->toContain('RINGKASAN');
 
     CarbonImmutable::setTestNow();
 });
@@ -785,7 +794,7 @@ test('office attendance export warns when only attendance is pending review', fu
         ->assertJsonPath('pending_attendance_count', 1);
 });
 
-test('office attendance export supports xlsx with the Sheet1 tab and string NIK', function () {
+test('office attendance export supports xlsx with the Absensi Karyawan tab and string NIK', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-20 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
@@ -806,10 +815,10 @@ test('office attendance export supports xlsx with the Sheet1 tab and string NIK'
     $sheet = IOFactory::load($response->baseResponse->getFile()->getPathname())
         ->getSheet(0);
 
-    expect($sheet->getTitle())->toBe('Sheet1')
-        ->and($sheet->getHighestColumn())->toBe('Z');
+    expect($sheet->getTitle())->toBe('Absensi Karyawan')
+        ->and($sheet->getHighestColumn())->toBe('V');
 
-    $rowValues = collect($sheet->toArray())->first(fn (array $row): bool => ($row[0] ?? null) === '00123');
+    $rowValues = collect($sheet->toArray())->first(fn (array $row): bool => ($row[1] ?? null) === '00123');
     expect($rowValues)->not->toBeNull();
 
     $audit = AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->latest('id')->first();
@@ -882,14 +891,14 @@ test('internal audit export supports xlsx and keeps formula injection inert', fu
     ]);
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/audit?start_date=2026-11-23&end_date=2026-11-23&format=xlsx')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&format=xlsx&confirm_pending=1')
         ->assertOk();
 
     $cells = collect(IOFactory::load($response->baseResponse->getFile()->getPathname())
         ->getSheet(0)->toArray())->flatten()->filter()->values();
 
     expect(IOFactory::load($response->baseResponse->getFile()->getPathname())
-        ->getSheet(0)->getTitle())->toBe('Audit Internal')
+        ->getSheet(0)->getTitle())->toBe('Absensi Karyawan')
         ->and($cells->contains(fn ($cell): bool => str_starts_with((string) $cell, "'=SUM(A1:A2)")))->toBeTrue()
         ->and($cells->contains(fn ($cell): bool => str_starts_with((string) $cell, "'@danger")))->toBeTrue();
 
@@ -1031,8 +1040,8 @@ test('office attendance export keeps employees active before their deactivation 
         ->assertOk();
 
     $dates = collect(exportRows($response->streamedContent()))
-        ->filter(fn (array $row): bool => ($row[0] ?? null) === 'LATE01')
-        ->map(fn (array $row): string => (string) $row[2])
+        ->filter(fn (array $row): bool => ($row[1] ?? null) === 'LATE01')
+        ->map(fn (array $row): string => (string) $row[0])
         ->values();
 
     expect($dates)->toContain('2026-11-18', '2026-11-20')
@@ -1486,7 +1495,7 @@ test('officeAttendance export falls back to defaultShiftPattern when UserShiftSc
     $csv = $response->streamedContent();
 
     expect($csv)->toContain('FALL01')
-        ->and($csv)->toContain('SH-FALLBACK,08:00,17:00');
+        ->and($csv)->toContain('SH-FALLBACK,08:00-17:00');
 
     CarbonImmutable::setTestNow();
 });
@@ -1651,10 +1660,9 @@ test('file 1 export uses the clock-in schedule snapshot and CB fallback for unap
     $lines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($csv)) ?: []));
     $row = collect(array_slice($lines, 1))
         ->map(fn (string $line): array => str_getcsv($line))
-        ->firstWhere(0, 'SNAP01');
+        ->firstWhere(1, 'SNAP01');
 
-    expect($row[4])->toBe('07:30')
-        ->and($row[5])->toBe('15:30');
+    expect($row[8])->toBe('07:30-15:30');
 
     Holiday::query()->create([
         'holiday_date' => '2026-03-20',
@@ -1681,10 +1689,11 @@ test('file 1 export uses the clock-in schedule snapshot and CB fallback for unap
     $cbLines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($cbCsv)) ?: []));
     $cbRow = collect(array_slice($cbLines, 1))
         ->map(fn (string $line): array => str_getcsv($line))
-        ->firstWhere(0, 'SNAP01');
+        ->firstWhere(1, 'SNAP01');
 
-    expect($cbRow[6])->toBe('')
-        ->and($cbRow[15])->toBe('CB');
+    expect($cbRow[15])->toBe('Cuti Bersama (Kehadiran Belum Sah)')
+        ->and($cbRow[8])->toBe('-')
+        ->and($cbRow[10])->toBe('-');
 
     CarbonImmutable::setTestNow();
 });
@@ -1800,12 +1809,12 @@ test('file 1 export never exports PENDING_REVIEW as H and marks a closed today a
 
     $rows = collect(explode("\n", trim($response->streamedContent())))
         ->map(fn (string $line): array => array_map('trim', str_getcsv($line)))
-        ->filter(fn (array $row): bool => ($row[0] ?? null) === $employee->nik
-            && (($row[2] ?? null) === '2026-11-20' || ($row[2] ?? null) === '2026-11-23'))
-        ->keyBy(fn (array $row): string => (string) $row[2]);
+        ->filter(fn (array $row): bool => ($row[1] ?? null) === $employee->nik
+            && (($row[0] ?? null) === '2026-11-20' || ($row[0] ?? null) === '2026-11-23'))
+        ->keyBy(fn (array $row): string => (string) $row[0]);
 
-    expect($rows['2026-11-20'][6])->toBe('A')
-        ->and($rows['2026-11-23'][6])->toBe('A');
+    expect($rows['2026-11-20'][15])->toBe('Alpa')
+        ->and($rows['2026-11-23'][15])->toBe('Alpa');
 
     CarbonImmutable::setTestNow();
 });
@@ -1992,7 +2001,7 @@ test('file 1 export today-window warning ignores users outside employment window
     CarbonImmutable::setTestNow();
 });
 
-test('audit export sales summary reflects cancelled, rejected, and collective leave days', function () {
+test('office attendance export excludes sales visit rows and marks collective leave day', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
@@ -2022,6 +2031,27 @@ test('audit export sales summary reflects cancelled, rejected, and collective le
         'role' => UserRole::EMPLOYEE,
         'office_location_id' => $office->id,
         'default_shift_pattern_id' => null,
+    ]);
+
+    $summaryShift = Shift::query()->create(['code' => 'SUM', 'name' => 'Summary Shift', 'start_time' => '08:00:00', 'end_time' => '16:00:00']);
+
+    foreach ([$cancelledSales, $rejectedSales] as $salesUser) {
+        UserShiftSchedule::query()->create([
+            'user_id' => $salesUser->id,
+            'work_date' => '2026-11-20',
+            'shift_id' => $summaryShift->id,
+            'is_day_off' => false,
+            'source' => ScheduleSource::PATTERN,
+            'created_by' => $hr->id,
+        ]);
+    }
+    UserShiftSchedule::query()->create([
+        'user_id' => $collectiveSales->id,
+        'work_date' => '2026-11-21',
+        'shift_id' => $summaryShift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => $hr->id,
     ]);
 
     foreach ([$cancelledSales, $cancelledSales] as $index => $sales) {
@@ -2061,22 +2091,23 @@ test('audit export sales summary reflects cancelled, rejected, and collective le
     }
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/audit?start_date=2026-11-20&end_date=2026-11-21&format=csv')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-21&format=csv&confirm_pending=1')
         ->assertOk();
 
     $rows = collect(exportRows($response->streamedContent()));
-    $summary = fn (string $date, string $nik): ?array => $rows->first(
-        fn (array $row): bool => $row[0] === $date && $row[1] === $nik && $row[7] === 'RINGKASAN'
-    );
+    $statusOf = fn (string $date, string $nik): ?string => $rows->first(
+        fn (array $row): bool => $row[0] === $date && $row[1] === $nik
+    )[15] ?? null;
 
-    expect($summary('2026-11-20', 'SUM-CAN')[11] ?? null)->toBe('Dibatalkan')
-        ->and($summary('2026-11-20', 'SUM-REJ')[11] ?? null)->toBe('Alpa (Ditolak HR)')
-        ->and($summary('2026-11-21', 'SUM-COL')[11] ?? null)->toBe('Cuti Bersama');
+    expect($response->streamedContent())->not->toContain('RINGKASAN')
+        ->and($statusOf('2026-11-20', 'SUM-CAN'))->toBe('Alpa')
+        ->and($statusOf('2026-11-20', 'SUM-REJ'))->toBe('Alpa')
+        ->and($statusOf('2026-11-21', 'SUM-COL'))->toBe('Cuti Bersama');
 
     CarbonImmutable::setTestNow();
 });
 
-test('audit export fills reviewer and verification time for rejected retry attempts', function () {
+test('office attendance export fills reviewer and verification time for rejected retry attempts', function () {
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
 
     $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta']);
@@ -2117,19 +2148,19 @@ test('audit export fills reviewer and verification time for rejected retry attem
     ]);
 
     $response = $this->actingAs($hr)
-        ->get('/admin/exports/audit?start_date=2026-11-20&end_date=2026-11-20&format=csv')
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-20&format=csv&confirm_pending=1')
         ->assertOk();
 
     $row = collect(exportRows($response->streamedContent()))->first(
         fn (array $row): bool => $row[0] === '2026-11-20'
             && $row[1] === 'RETRY1'
-            && $row[8] === '08:00:00'
-            && $row[11] === 'Alpa (Ditolak HR)'
+            && $row[10] === '08:00:00'
+            && $row[15] === 'Alpa (Ditolak HR)'
     );
 
     expect($row)->not->toBeNull()
-        ->and($row[13])->toBe($hr->nik.' - '.$hr->name)
-        ->and($row[14])->not->toBe('-');
+        ->and($row[17])->toBe($hr->nik.' - '.$hr->name)
+        ->and($row[18])->not->toBe('-');
 
     CarbonImmutable::setTestNow();
 });
@@ -2213,13 +2244,12 @@ test('file 1 export restores shift and schedule snapshot on collective leave wit
 
     $row = collect(array_slice(array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($csv)) ?: [])), 1))
         ->map(fn (string $line): array => array_map('trim', str_getcsv($line)))
-        ->firstWhere(0, 'COLP01');
+        ->firstWhere(1, 'COLP01');
 
-    expect($row[3])->toBe('COL')
-        ->and($row[4])->toBe('07:45')
-        ->and($row[5])->toBe('15:45')
-        ->and($row[6])->toBe('H')
-        ->and($row[15])->toBe('');
+    expect($row[7])->toBe('COL')
+        ->and($row[8])->toBe('07:45-15:45')
+        ->and($row[10])->toBe('07:45:00')
+        ->and($row[15])->toBe('Hadir');
 
     CarbonImmutable::setTestNow();
 });
@@ -2628,4 +2658,58 @@ test('HR receives global sidebar counts while employees receive null', function 
         ->get('/attendance/office')
         ->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page->where('hrSidebarCounts', null));
+});
+
+test('office attendance export uses the 22 Indonesian columns and absensi filename', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    User::factory()->create([
+        'nik' => 'HDR01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'organization' => 'Bagian Timur',
+        'join_date' => '2024-01-01',
+    ]);
+    $hdrShift = Shift::query()->create(['code' => 'HDR', 'name' => 'Header Shift', 'start_time' => '08:00:00', 'end_time' => '16:00:00']);
+    $hdrEmployee = User::query()->where('nik', 'HDR01')->firstOrFail();
+    UserShiftSchedule::query()->create([
+        'user_id' => $hdrEmployee->id,
+        'work_date' => '2026-11-20',
+        'shift_id' => $hdrShift->id,
+        'is_day_off' => false,
+        'source' => ScheduleSource::PATTERN,
+        'created_by' => $hr->id,
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-20&format=csv&confirm_pending=1')
+        ->assertOk();
+
+    expect($response->headers->get('content-disposition'))->toContain('absensi-2026-11-20.csv');
+
+    $lines = array_values(array_filter(preg_split('/\r\n|\n|\r/', trim($response->streamedContent())) ?: []));
+    $headers = str_getcsv($lines[0]);
+    $row = collect(array_slice($lines, 1))
+        ->map(fn (string $line): array => str_getcsv($line))
+        ->firstWhere(1, 'HDR01');
+
+    expect($headers)->toBe([
+        'Tanggal', 'NIK', 'Nama', 'Role', 'Divisi', 'Cabang', 'Zona Waktu', 'Shift',
+        'Jadwal Shift', 'Sumber Data', 'Jam Masuk', 'Jam Pulang', 'Telat (menit)',
+        'Pulang Awal (menit)', 'Total Durasi Kerja (menit)', 'Status Kehadiran',
+        'Status Verifikasi', 'Diverifikasi Oleh', 'Waktu Verifikasi', 'Flag Anomali',
+        'Alasan/Catatan', 'Alasan Reject',
+    ])
+        ->and($row)->not->toBeNull()
+        ->and(count($row))->toBe(22)
+        ->and($row[0])->toBe('2026-11-20')
+        ->and($row[4])->toBe('Bagian Timur')
+        ->and($row[15])->toBe('Alpa');
+
+    $audit = AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->latest('id')->first();
+    expect($audit?->new_values['file'] ?? null)->toBe('absensi');
+
+    CarbonImmutable::setTestNow();
 });
