@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -24,28 +25,54 @@ return new class extends Migration
         }
 
         try {
-            $prevHash = null;
-            $lastHash = null;
+            $reanchoredIds = [];
+            $canonicalCount = 0;
 
-            DB::table('audit_logs')
-                ->orderBy('id')
-                ->chunkById(500, function ($rows) use (&$prevHash, &$lastHash): void {
-                    foreach ($rows as $row) {
-                        $hash = $this->canonicalHash($row, $prevHash);
+            DB::transaction(function () use (&$reanchoredIds, &$canonicalCount): void {
+                // Serialize against concurrent AuditLogger writes (and other deploys) for the whole rewrite.
+                if (Schema::hasTable('audit_chain_state')) {
+                    DB::table('audit_chain_state')->insertOrIgnore(['id' => 1, 'last_hash' => null]);
+                    DB::table('audit_chain_state')->where('id', 1)->lockForUpdate()->value('last_hash');
+                }
 
-                        if ($row->prev_hash !== $prevHash || $row->row_hash !== $hash) {
-                            DB::table('audit_logs')
-                                ->where('id', $row->id)
-                                ->update(['prev_hash' => $prevHash, 'row_hash' => $hash]);
+                $prevHash = null;
+                $lastHash = null;
+
+                DB::table('audit_logs')
+                    ->orderBy('id')
+                    ->chunkById(500, function ($rows) use (&$prevHash, &$lastHash, &$reanchoredIds, &$canonicalCount): void {
+                        foreach ($rows as $row) {
+                            $hash = $this->canonicalHash($row, $prevHash);
+
+                            if ($row->prev_hash !== $prevHash || $row->row_hash !== $hash) {
+                                DB::table('audit_logs')
+                                    ->where('id', $row->id)
+                                    ->update(['prev_hash' => $prevHash, 'row_hash' => $hash]);
+                                $reanchoredIds[] = (int) $row->id;
+                            } else {
+                                $canonicalCount++;
+                            }
+
+                            $prevHash = $hash;
+                            $lastHash = $hash;
                         }
+                    }, 'id');
 
-                        $prevHash = $hash;
-                        $lastHash = $hash;
-                    }
-                }, 'id');
+                if (Schema::hasTable('audit_chain_state')) {
+                    DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $lastHash]);
+                }
+            });
 
-            if (Schema::hasTable('audit_chain_state')) {
-                DB::table('audit_chain_state')->where('id', 1)->update(['last_hash' => $lastHash]);
+            $context = [
+                'reanchored_count' => count($reanchoredIds),
+                'reanchored_ids' => $reanchoredIds,
+                'canonical_unchanged_count' => $canonicalCount,
+            ];
+
+            if ($reanchoredIds === []) {
+                Log::info('audit reanchor migration: no legacy rows needed re-anchoring', $context);
+            } else {
+                Log::warning('audit reanchor migration: legacy rows re-anchored', $context);
             }
         } finally {
             if ($isMysql) {

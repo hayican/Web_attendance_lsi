@@ -288,3 +288,34 @@ test('audit logger normalizes enum and Carbon values before hashing', function (
     expect($log)->not->toBeNull()
         ->and($logger->verifyHash($log->fresh()))->toBeTrue();
 });
+test('audit reanchor migration is idempotent and keeps chain state consistent', function () {
+    $logger = app(AuditLogger::class);
+
+    $first = $logger->log(
+        actorId: null,
+        entity: 'users',
+        recordId: 1,
+        action: AuditAction::CREATE,
+        newValues: ['zeta' => 'z', 'alpha' => 'a'],
+    );
+    $second = $logger->log(
+        actorId: null,
+        entity: 'users',
+        recordId: 1,
+        action: AuditAction::UPDATE,
+        oldValues: ['alpha' => 'a'],
+        newValues: ['alpha' => 'b'],
+    );
+
+    $migration = require database_path('migrations/2026_12_14_000004_reanchor_legacy_audit_hashes.php');
+    $migration->up();
+    $hashesAfterFirstRun = AuditLog::query()->orderBy('id')->pluck('row_hash')->all();
+
+    $migration->up();
+
+    expect(AuditLog::query()->orderBy('id')->pluck('row_hash')->all())->toBe($hashesAfterFirstRun)
+        ->and($logger->verifyHash($first->fresh()))->toBeTrue()
+        ->and($logger->verifyHash($second->fresh()))->toBeTrue()
+        ->and(DB::table('audit_chain_state')->where('id', 1)->value('last_hash'))
+        ->toBe($second->fresh()->row_hash);
+});
