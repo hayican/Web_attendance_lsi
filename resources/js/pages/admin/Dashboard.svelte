@@ -186,7 +186,7 @@
     let correctVisitReason = $state('');
     let exportConfirm = $state<{ url: string; message: string } | null>(null);
     let bulkApproveConfirm = $state(false);
-    let exporting = $state<'office' | 'sales' | 'audit' | null>(null);
+    let exporting = $state<'office' | 'sales' | null>(null);
     let exportStatus = $state<string | null>(null);
     let gpsState = $state<FreshGpsResult | null>(null);
     let gpsLoading = $state(false);
@@ -636,16 +636,13 @@
         URL.revokeObjectURL(link.href);
     }
 
-    const exportLabels: Record<'office' | 'sales' | 'audit', string> = {
-        office: 'Ekspor Kehadiran',
-        sales: 'Rekap Kunjungan',
-        audit: 'Audit Internal',
+    const exportLabels: Record<'office' | 'sales', string> = {
+        office: 'Absensi',
+        sales: 'Kunjungan',
     };
 
-    function exportKind(path: string): 'office' | 'sales' | 'audit' {
-        if (path.includes('sales-visits')) return 'sales';
-        if (path.includes('audit')) return 'audit';
-        return 'office';
+    function exportKind(path: string): 'office' | 'sales' {
+        return path.includes('sales-visits') ? 'sales' : 'office';
     }
 
     async function exportFile(path: string) {
@@ -916,6 +913,7 @@
                 size="sm"
                 disabled={busy || exporting !== null}
                 aria-busy={exporting === 'office'}
+                title="Ekspor gabungan kehadiran & audit"
                 class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90 disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/office-attendance')}
             >
@@ -924,13 +922,14 @@
                 {:else}
                     <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
                 {/if}
-                Ekspor Kehadiran
+                Absensi
             </Button>
             <Button
                 size="sm"
                 variant="outline"
                 disabled={busy || exporting !== null}
                 aria-busy={exporting === 'sales'}
+                title="Ekspor rekap kunjungan toko"
                 class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
                 onclick={() => exportFile('/admin/exports/sales-visits')}
             >
@@ -939,22 +938,7 @@
                 {:else}
                     <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
                 {/if}
-                Rekap Kunjungan
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                disabled={busy || exporting !== null}
-                aria-busy={exporting === 'audit'}
-                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
-                onclick={() => exportFile('/admin/exports/audit')}
-            >
-                {#if exporting === 'audit'}
-                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                {:else}
-                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
-                {/if}
-                Audit Internal
+                Kunjungan
             </Button>
         </div>
 
