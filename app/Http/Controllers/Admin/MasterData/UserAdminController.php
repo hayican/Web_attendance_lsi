@@ -137,7 +137,7 @@ class UserAdminController extends Controller
             'ktp_address' => ['required', 'string', 'max:1000'],
             'current_address' => ['required', 'string', 'max:1000'],
             'password' => ['required', 'confirmed', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
-            'role' => ['required', Rule::enum(UserRole::class)],
+            'role' => ['required', Rule::in(array_column(UserRole::cases(), 'value'))],
             'office_location_id' => [
                 'required',
                 'integer',
@@ -159,12 +159,7 @@ class UserAdminController extends Controller
             'job_position' => ['nullable', 'string', 'max:150'],
             'division_id' => ['nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
-        ], [
-            'phone.required' => 'Nomor HP wajib diisi.',
-            'phone.regex' => 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.',
-            'bank_account_number.required' => 'Nomor rekening bank wajib diisi.',
-            'bank_account_number.digits_between' => 'Nomor rekening bank harus terdiri dari 8–20 digit angka.',
-        ]);
+        ], $this->userValidationMessages(), $this->userValidationAttributes());
 
         $role = UserRole::from((string) $validated['role']);
         $office = Location::query()->findOrFail((int) $validated['office_location_id']);
@@ -250,7 +245,7 @@ class UserAdminController extends Controller
             'religion' => ['sometimes', 'nullable', Rule::in(['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'])],
             'ktp_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'current_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
-            'role' => ['sometimes', Rule::enum(UserRole::class)],
+            'role' => ['sometimes', Rule::in(array_column(UserRole::cases(), 'value'))],
             'office_location_id' => [
                 'sometimes',
                 'integer',
@@ -273,10 +268,7 @@ class UserAdminController extends Controller
             'job_position' => ['nullable', 'string', 'max:150'],
             'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $user->division_id))],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
-        ], [
-            'phone.regex' => 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.',
-            'bank_account_number.digits_between' => 'Nomor rekening bank harus terdiri dari 8–20 digit angka.',
-        ]);
+        ], $this->userValidationMessages(), $this->userValidationAttributes());
 
         $isSelf = $user->id === $actor->id;
         $touchesProtected = isset($validated['role'])
@@ -666,6 +658,80 @@ class UserAdminController extends Controller
         return $request->expectsJson()
             ? response()->json(['message' => $message])
             : back()->with('success', $message);
+    }
+
+    /**
+     * Generic per-rule Indonesian messages; attribute-specific keys win over
+     * generic rule keys, so every employee field reports in Bahasa Indonesia
+     * even when APP_LOCALE=en.
+     *
+     * @return array<string, string>
+     */
+    private function userValidationMessages(): array
+    {
+        return [
+            'required' => ':attribute wajib diisi.',
+            'string' => ':attribute harus berupa teks yang valid.',
+            'integer' => ':attribute harus berupa angka bulat.',
+            'numeric' => ':attribute harus berupa angka.',
+            'boolean' => ':attribute harus bernilai benar atau salah.',
+            'email' => ':attribute harus berupa alamat email yang valid.',
+            'digits' => ':attribute harus terdiri dari :digits digit angka.',
+            'digits_between' => ':attribute harus terdiri dari :min sampai :max digit angka.',
+            'date' => ':attribute harus berupa tanggal yang valid.',
+            'before' => ':attribute harus sebelum tanggal :date.',
+            'after_or_equal' => ':attribute harus setelah atau sama dengan tanggal :date.',
+            'in' => ':attribute yang dipilih tidak valid.',
+            'enum' => ':attribute yang dipilih tidak valid.',
+            'exists' => ':attribute yang dipilih tidak valid.',
+            'unique' => ':attribute sudah digunakan.',
+            'confirmed' => 'Konfirmasi :attribute tidak cocok.',
+            'min' => ':attribute minimal :min karakter.',
+            'max' => ':attribute maksimal :max karakter.',
+            'file' => ':attribute harus berupa file yang valid.',
+            'regex' => ':attribute formatnya tidak valid.',
+            'required_if' => ':attribute wajib diisi.',
+            'birth_date.before' => 'Tanggal lahir harus sebelum hari ini.',
+            'phone.required' => 'Nomor HP wajib diisi.',
+            'phone.regex' => 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.',
+            'bank_account_number.required' => 'Nomor rekening bank wajib diisi.',
+            'bank_account_number.digits_between' => 'Nomor rekening bank harus terdiri dari 8–20 digit angka.',
+            'reference_photo.max' => 'Ukuran foto referensi maksimal 2 MB.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function userValidationAttributes(): array
+    {
+        return [
+            'nik' => 'NIK',
+            'email' => 'Email',
+            'name' => 'Nama',
+            'phone' => 'Nomor HP',
+            'nik_ktp' => 'NIK KTP',
+            'birth_date' => 'Tanggal lahir',
+            'marital_status' => 'Status perkawinan',
+            'religion' => 'Agama',
+            'ktp_address' => 'Alamat KTP',
+            'current_address' => 'Alamat domisili',
+            'password' => 'Kata sandi',
+            'password_confirmation' => 'Konfirmasi kata sandi',
+            'role' => 'Role',
+            'office_location_id' => 'Kantor cabang',
+            'default_shift_pattern_id' => 'Pola jadwal shift',
+            'join_date' => 'Tanggal masuk',
+            'employment_status' => 'Status kepegawaian',
+            'contract_end_date' => 'Tanggal akhir kontrak',
+            'bank_account_number' => 'Nomor rekening bank',
+            'bank_name' => 'Nama bank',
+            'organization' => 'Organisasi',
+            'job_position' => 'Jabatan',
+            'division_id' => 'Divisi',
+            'reference_photo' => 'Foto referensi',
+            'is_active' => 'Status aktif',
+        ];
     }
 
     private function normalizePhoneAndBank(Request $request): void
