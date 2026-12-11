@@ -1709,3 +1709,56 @@ test('updateUser validates phone and bank formats and allows null', function () 
     expect($employee->fresh()->phone)->toBeNull()
         ->and($employee->fresh()->bank_account_number)->toBeNull();
 });
+
+test('storeUser validation errors are Indonesian for all employee fields', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $existing = User::factory()->create(['nik' => 'I18NEXIST']);
+
+    $empty = $this->actingAs($hr)->postJson('/admin/users', [])->assertUnprocessable();
+
+    expect($empty->getContent())->not->toContain('field is required')
+        ->and($empty->json('errors.nik.0'))->toBe('NIK wajib diisi.')
+        ->and($empty->json('errors.email.0'))->toBe('Email wajib diisi.')
+        ->and($empty->json('errors.name.0'))->toBe('Nama wajib diisi.')
+        ->and($empty->json('errors.nik_ktp.0'))->toBe('NIK KTP wajib diisi.')
+        ->and($empty->json('errors.password.0'))->toBe('Kata sandi wajib diisi.')
+        ->and($empty->json('errors.role.0'))->toBe('Role wajib diisi.')
+        ->and($empty->json('errors.office_location_id.0'))->toBe('Kantor cabang wajib diisi.')
+        ->and($empty->json('errors.bank_account_number.0'))->toBe('Nomor rekening bank wajib diisi.');
+
+    $invalid = $this->actingAs($hr)->postJson('/admin/users', [
+        'nik' => $existing->nik,
+        'email' => 'bukan-email',
+        'name' => 'Tes',
+        'phone' => '081234567890',
+        'nik_ktp' => '123',
+        'birth_date' => '2999-01-01',
+        'marital_status' => 'LAINNYA',
+        'religion' => 'ISLAM',
+        'ktp_address' => 'Jl. KTP',
+        'current_address' => 'Jl. Domisili',
+        'password' => 'short',
+        'password_confirmation' => 'beda',
+        'role' => 'SUPERUSER',
+        'office_location_id' => 999999,
+        'join_date' => 'bukan-tanggal',
+        'employment_status' => 'KONTRAK',
+        'bank_account_number' => '1234567890',
+    ])->assertUnprocessable();
+
+    expect($invalid->getContent())->not->toContain('field is required')
+        ->and($invalid->json('errors.nik.0'))->toBe('NIK sudah digunakan.')
+        ->and($invalid->json('errors.email.0'))->toBe('Email harus berupa alamat email yang valid.')
+        ->and($invalid->json('errors.nik_ktp.0'))->toBe('NIK KTP harus terdiri dari 16 digit angka.')
+        ->and($invalid->json('errors.birth_date.0'))->toBe('Tanggal lahir harus sebelum hari ini.')
+        ->and($invalid->json('errors.marital_status.0'))->toBe('Status perkawinan yang dipilih tidak valid.')
+        ->and($invalid->json('errors.role.0'))->toBe('Role yang dipilih tidak valid.')
+        ->and($invalid->json('errors.office_location_id.0'))->toBe('Kantor cabang yang dipilih tidak valid.')
+        ->and($invalid->json('errors.join_date.0'))->toBe('Tanggal masuk harus berupa tanggal yang valid.');
+
+    $passwordErrors = collect($invalid->json('errors.password'))
+        ->merge(collect($invalid->json('errors.password_confirmation')));
+
+    expect($passwordErrors->contains('Konfirmasi Kata sandi tidak cocok.'))->toBeTrue();
+});
