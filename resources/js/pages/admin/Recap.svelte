@@ -857,16 +857,6 @@
     {/if}
 </div>
 
-<AttendanceDetailModal
-    item={detailItem}
-    readonly={true}
-    loading={detailLoading}
-    notFoundMessage={detailNotFound}
-    errorMessage={detailError}
-    subjectLabel={detailSubject}
-    onClose={closeDetailModal}
-/>
-
 {#if visitDetailOpen}
     <div
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
