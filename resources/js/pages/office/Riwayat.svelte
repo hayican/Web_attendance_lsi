@@ -675,13 +675,15 @@
         {/if}
 
         {#if quickRequestUrl}
-            <Link
-                href={quickRequestUrl}
-                class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
-            >
-                <Plus class="size-4" strokeWidth={1.5} />
-                <span>Ajukan Absensi</span>
-            </Link>
+            {#key quickRequestUrl}
+                <Link
+                    href={quickRequestUrl}
+                    class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
+                >
+                    <Plus class="size-4" strokeWidth={1.5} />
+                    <span>Ajukan Absensi</span>
+                </Link>
+            {/key}
         {/if}
 
         {#if selectedAttendanceLogs.length === 0 && selectedSalesVisits.length === 0}
