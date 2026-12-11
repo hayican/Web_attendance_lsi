@@ -292,6 +292,7 @@
     });
     let clockOffsetMs = 0;
     let clockTickMs = $state(0);
+    let localTickMs = $state(Date.now());
     let timer: ReturnType<typeof setInterval> | null = null;
 
     const nowMs = $derived(
@@ -320,9 +321,11 @@
         clockOffsetMs =
             (serverTimeIso !== null ? Date.parse(serverTimeIso) : Date.now()) -
             Date.now();
-        clockTickMs = Date.now() + clockOffsetMs;
+        localTickMs = Date.now();
+        clockTickMs = localTickMs + clockOffsetMs;
         timer = setInterval(() => {
-            clockTickMs = Date.now() + clockOffsetMs;
+            localTickMs = Date.now();
+            clockTickMs = localTickMs + clockOffsetMs;
         }, 1000);
         inAppWarning = isInAppBrowser();
         window.addEventListener(
@@ -455,7 +458,13 @@
 
         refreshingGps = true;
         if (gps !== null) {
-            gps = { ...gps, gpsSessionToken: null, issuedAt: null };
+            gps = {
+                ...gps,
+                gpsSessionToken: null,
+                issuedAt: null,
+                receivedAtMs: null,
+                ttlSeconds: null,
+            };
         }
         const startedAt = Date.now();
 
@@ -995,7 +1004,13 @@
                             /gps|sesi|token/i.test(errMsg)))
                 ) {
                     if (gps !== null) {
-                        gps = { ...gps, gpsSessionToken: null, issuedAt: null };
+                        gps = {
+                            ...gps,
+                            gpsSessionToken: null,
+                            issuedAt: null,
+                            receivedAtMs: null,
+                            ttlSeconds: null,
+                        };
                     }
                     void refreshGps(false);
                 }
@@ -1015,7 +1030,13 @@
             sheetOpen = false;
             feedback = null;
             if (gps !== null) {
-                gps = { ...gps, gpsSessionToken: null, issuedAt: null };
+                gps = {
+                    ...gps,
+                    gpsSessionToken: null,
+                    issuedAt: null,
+                    receivedAtMs: null,
+                    ttlSeconds: null,
+                };
             }
             void refreshGps(false);
             notify.success(
@@ -1144,10 +1165,17 @@
             {gps}
             {refreshingGps}
             {nowMs}
+            localNowMs={localTickMs}
             onRefreshGps={() => refreshGps(true)}
             onInvalidateGpsToken={() => {
                 if (gps !== null) {
-                    gps = { ...gps, gpsSessionToken: null, issuedAt: null };
+                    gps = {
+                        ...gps,
+                        gpsSessionToken: null,
+                        issuedAt: null,
+                        receivedAtMs: null,
+                        ttlSeconds: null,
+                    };
                 }
             }}
             onSwitchToAbsensi={() => {

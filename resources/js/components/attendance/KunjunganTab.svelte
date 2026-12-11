@@ -105,6 +105,7 @@
         gps,
         refreshingGps,
         nowMs,
+        localNowMs = undefined,
         onRefreshGps,
         onInvalidateGpsToken = () => {},
         onSwitchToAbsensi,
@@ -118,6 +119,7 @@
         gps: FreshGpsResult | null;
         refreshingGps: boolean;
         nowMs: number;
+        localNowMs?: number;
         onRefreshGps: () => Promise<void>;
         onInvalidateGpsToken?: () => void;
         onSwitchToAbsensi: () => void;
@@ -335,21 +337,28 @@
             nowMs - visitInStartMs <= 5 * 60 * 1000,
     );
 
-    const GPS_TOKEN_TTL_SECONDS = 600;
+    const DEFAULT_GPS_TOKEN_TTL_SECONDS = 600;
 
     const gpsUnavailable = $derived(
         gps?.status === 'PERMISSION_DENIED' ||
             gps?.status === 'GPS_UNAVAILABLE',
     );
 
+    const gpsTokenTtlSeconds = $derived(
+        gps?.ttlSeconds && gps.ttlSeconds > 0
+            ? gps.ttlSeconds
+            : DEFAULT_GPS_TOKEN_TTL_SECONDS,
+    );
+
     const gpsTokenAgeSeconds = $derived.by(() => {
-        if (!gps?.gpsSessionToken || !gps.issuedAt) return null;
-        return Math.max(0, Math.floor(nowMs / 1000) - gps.issuedAt);
+        if (!gps?.gpsSessionToken || gps.receivedAtMs === null) return null;
+        const currentLocalMs = localNowMs ?? Date.now();
+        return Math.max(0, Math.floor((currentLocalMs - gps.receivedAtMs) / 1000));
     });
 
     const isGpsTokenExpired = $derived(
         gpsTokenAgeSeconds !== null &&
-            gpsTokenAgeSeconds >= GPS_TOKEN_TTL_SECONDS,
+            gpsTokenAgeSeconds >= gpsTokenTtlSeconds,
     );
 
     const isGpsTokenMissing = $derived(
@@ -1671,11 +1680,13 @@
                 <Button
                     type="button"
                     class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
-                    disabled={selectedOutlet === null || submitting || visitActionBlocked}
+                    disabled={selectedOutlet === null || submitting || refreshingGps || visitActionBlocked}
                     onclick={submitVisitIn}
                 >
                     {#if submitting}
                         Memproses…
+                    {:else if refreshingGps}
+                        Memuat GPS…
                     {:else if selectedOutlet !== null}
                         Kirim Visit In
                     {:else}
@@ -1961,10 +1972,16 @@
                         <Button
                             type="button"
                             class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
-                            disabled={submitting || visitActionBlocked || !hasVisitOutInput}
+                            disabled={submitting || refreshingGps || visitActionBlocked || !hasVisitOutInput}
                             onclick={submitVisitOut}
                         >
-                            {submitting ? 'Memproses…' : 'Simpan Visit Out'}
+                            {#if submitting}
+                                Memproses…
+                            {:else if refreshingGps}
+                                Memuat GPS…
+                            {:else}
+                                Simpan Visit Out
+                            {/if}
                         </Button>
 
                         {#if canCancelNow}
