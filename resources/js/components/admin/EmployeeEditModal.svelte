@@ -8,12 +8,19 @@
     import { readXsrfToken } from '@/lib/gpsClient';
     import { notify } from '@/lib/statusNotify.svelte';
     import {
+        applySanitizedPaste,
+        BANK_ACCOUNT_VALIDATION_MESSAGE,
         DEFAULT_EMPLOYEE_OPTIONS,
         employmentStatusLabel,
         extractApiError,
         fetchEmployeeDetail,
+        isValidBankAccountNumber,
+        isValidIndonesianPhone,
         maritalStatusLabel,
+        PHONE_VALIDATION_MESSAGE,
         religionLabel,
+        sanitizeDigits,
+        sanitizeIndonesianPhone,
         type EmployeeDivisionRef,
         type EmployeeLocationRef,
         type EmployeeOptions,
@@ -206,8 +213,18 @@
             modalError = 'Nama lengkap wajib diisi.';
             return;
         }
+        const cleanedPhone = phone.trim();
+        if (cleanedPhone && !isValidIndonesianPhone(cleanedPhone)) {
+            modalError = PHONE_VALIDATION_MESSAGE;
+            return;
+        }
         if (nikKtp.trim() && !/^\d{16}$/.test(nikKtp.trim())) {
             modalError = 'NIK KTP harus tepat 16 digit angka.';
+            return;
+        }
+        const cleanedBankAccount = bankAccountNumber.trim();
+        if (cleanedBankAccount && !isValidBankAccountNumber(cleanedBankAccount)) {
+            modalError = BANK_ACCOUNT_VALIDATION_MESSAGE;
             return;
         }
         if (employmentStatus === 'KONTRAK') {
@@ -354,7 +371,27 @@
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">No. Telepon / HP</span>
-                        <Input bind:value={phone} type="tel" class="h-9 text-xs" />
+                        <Input
+                            bind:value={phone}
+                            type="tel"
+                            maxlength={13}
+                            inputmode="numeric"
+                            placeholder="08xxxxxxxxxx (10–13 digit)"
+                            class="h-9 font-mono text-xs tabular-nums"
+                            oninput={(e) => {
+                                const next = sanitizeIndonesianPhone(e.currentTarget.value);
+                                e.currentTarget.value = next;
+                                phone = next;
+                            }}
+                            onpaste={(e) =>
+                                applySanitizedPaste(e, sanitizeIndonesianPhone, (next) => {
+                                    phone = next;
+                                })
+                            }
+                        />
+                        <span class="mt-1 block text-[11px] text-muted-foreground">
+                            Awali 08, 10–13 digit angka (+62 otomatis jadi 0).
+                        </span>
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">NIK KTP (16 Digit)</span>
@@ -362,7 +399,22 @@
                             bind:value={nikKtp}
                             maxlength={16}
                             inputmode="numeric"
+                            placeholder="3578xxxxxxxxxxxx"
                             class="h-9 font-mono text-xs tabular-nums"
+                            oninput={(e) => {
+                                const next = sanitizeDigits(e.currentTarget.value, 16);
+                                e.currentTarget.value = next;
+                                nikKtp = next;
+                            }}
+                            onpaste={(e) =>
+                                applySanitizedPaste(
+                                    e,
+                                    (raw) => sanitizeDigits(raw, 16),
+                                    (next) => {
+                                        nikKtp = next;
+                                    },
+                                )
+                            }
                         />
                     </label>
                     <label class="block">
@@ -509,9 +561,28 @@
                         <span class="mb-1 block font-medium">Nomor Rekening Bank</span>
                         <Input
                             bind:value={bankAccountNumber}
+                            maxlength={20}
                             inputmode="numeric"
+                            placeholder="8–20 digit angka"
                             class="h-9 font-mono text-xs tabular-nums"
+                            oninput={(e) => {
+                                const next = sanitizeDigits(e.currentTarget.value, 20);
+                                e.currentTarget.value = next;
+                                bankAccountNumber = next;
+                            }}
+                            onpaste={(e) =>
+                                applySanitizedPaste(
+                                    e,
+                                    (raw) => sanitizeDigits(raw, 20),
+                                    (next) => {
+                                        bankAccountNumber = next;
+                                    },
+                                )
+                            }
                         />
+                        <span class="mt-1 block text-[11px] text-muted-foreground">
+                            Hanya angka, 8–20 digit.
+                        </span>
                     </label>
                     <label class="block">
                         <span class="mb-1 block font-medium">Divisi</span>

@@ -3,6 +3,7 @@
     import { page, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
+    import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
     import FileText from '@lucide/svelte/icons/file-text';
     import Paperclip from '@lucide/svelte/icons/paperclip';
@@ -1107,37 +1108,27 @@
                 <h2 class="text-base font-medium text-foreground">
                     Riwayat pengajuan
                 </h2>
-                <div class="flex items-center gap-1 rounded-lg border border-border bg-muted p-0.5 text-[11px]">
-                    <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
-                        'all'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (historyFilter = 'all')}
+                <div class="relative shrink-0">
+                    <select
+                        bind:value={historyFilter}
+                        aria-label="Filter riwayat pengajuan"
+                        class="h-9 cursor-pointer appearance-none rounded-[10px] border border-input bg-card pr-8 pl-3 text-xs font-medium text-foreground shadow-2xs transition-colors outline-none hover:bg-muted/50 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
                     >
-                        Semua ({requests.length + attendanceRequests.length})
-                    </button>
-                    <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
-                        'leave'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (historyFilter = 'leave')}
-                    >
-                        Cuti/Izin ({requests.length})
-                    </button>
-                    <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
-                        'attendance'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (historyFilter = 'attendance')}
-                    >
-                        Absensi ({attendanceRequests.length})
-                    </button>
+                        <option value="all">
+                            Semua ({requests.length + attendanceRequests.length})
+                        </option>
+                        <option value="leave">
+                            Cuti/Izin ({requests.length})
+                        </option>
+                        <option value="attendance">
+                            Absensi ({attendanceRequests.length})
+                        </option>
+                    </select>
+                    <ChevronDown
+                        class="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                    />
                 </div>
             </div>
 

@@ -269,7 +269,7 @@
             icon: MapPin,
         },
         {
-            label: 'Cuti & Izin',
+            label: 'Pengajuan',
             href: toUrl(leaveIndex()),
             icon: CalendarCheck,
         },
