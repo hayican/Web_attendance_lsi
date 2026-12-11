@@ -6,7 +6,7 @@ use App\Services\ImageEvidenceService;
 use Illuminate\Support\Facades\Storage;
 
 test('security headers are present on the login page', function () {
-    $response = $this->get('/login')->assertOk();
+    $response = $this->call('GET', 'http://localhost/login')->assertOk();
 
     $response->assertHeader('X-Frame-Options', 'DENY')
         ->assertHeader('X-Content-Type-Options', 'nosniff')
