@@ -214,16 +214,19 @@ class ExportController extends Controller
             if ($pendingCount > 0 || $pendingAttendanceCount > 0 || $todayWindowOpen) {
                 $parts = [];
                 if ($pendingCount > 0) {
-                    $parts[] = "{$pendingCount} pengajuan Cuti/Izin/Sakit PENDING";
+                    $parts[] = "{$pendingCount} pengajuan Cuti/Izin/Sakit menunggu persetujuan";
                 }
                 if ($pendingAttendanceCount > 0) {
-                    $parts[] = "{$pendingAttendanceCount} absensi PENDING_REVIEW";
-                }
-                if ($todayWindowOpen) {
-                    $parts[] = 'rentang menyertakan hari ini yang jendela absennya masih terbuka';
+                    $parts[] = "{$pendingAttendanceCount} absensi menunggu tinjauan HR";
                 }
 
-                $message = 'Masih ada '.implode(' dan ', $parts).' di periode ini. Data terkait akan diekspor sesuai status saat ini.';
+                $message = $parts === [] ? '' : 'Masih ada '.implode(' dan ', $parts).' di periode ini.';
+
+                if ($todayWindowOpen) {
+                    $message .= ($message !== '' ? ' ' : '').'Rentang tanggal mencakup hari ini yang jam kerjanya belum selesai.';
+                }
+
+                $message .= ' Data terkait akan diekspor sesuai status saat ini.';
 
                 if ($preview) {
                     $warning = $message;
@@ -233,7 +236,7 @@ class ExportController extends Controller
                         'pending_count' => $pendingCount,
                         'pending_attendance_count' => $pendingAttendanceCount,
                         'today_window_open' => $todayWindowOpen,
-                        'message' => $message.' Tetap export?',
+                        'message' => $message.' Tetap ekspor?',
                     ], 409);
                 }
             }
@@ -503,7 +506,7 @@ class ExportController extends Controller
             entity: 'attendance_logs',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'absensi', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format, 'office_location_id' => $filters['office_location_id'], 'division_id' => $filters['division_id'], 'sort_by' => $filters['sort_by']],
+            newValues: ['file' => 'absensi', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format, 'office_location_id' => $filters['office_location_id'], 'division_id' => $filters['division_id'], 'sort_by' => $filters['sort_by'], 'confirm_pending' => $request->boolean('confirm_pending'), 'total_rows' => count($rows)],
         );
 
         return $this->downloadReport('absensi-'.$start->toDateString(), 'Absensi Karyawan', $headers, $rows, $format);
@@ -590,10 +593,10 @@ class ExportController extends Controller
             if ($pendingLeaveCount > 0 || $pendingReviewCount > 0 || $pendingInProgressCount > 0) {
                 $parts = [];
                 if ($pendingLeaveCount > 0) {
-                    $parts[] = "{$pendingLeaveCount} pengajuan Cuti/Izin/Sakit PENDING";
+                    $parts[] = "{$pendingLeaveCount} pengajuan Cuti/Izin/Sakit menunggu persetujuan";
                 }
                 if ($pendingReviewCount > 0) {
-                    $parts[] = "{$pendingReviewCount} kunjungan sales PENDING_REVIEW";
+                    $parts[] = "{$pendingReviewCount} kunjungan sales menunggu tinjauan HR";
                 }
                 if ($pendingInProgressCount > 0) {
                     $parts[] = "{$pendingInProgressCount} kunjungan sales IN_PROGRESS";
@@ -615,7 +618,7 @@ class ExportController extends Controller
                             'visit_pending_review' => $pendingReviewCount,
                             'visit_in_progress' => $pendingInProgressCount,
                         ],
-                        'message' => $message.' Tetap export?',
+                        'message' => $message.' Tetap ekspor?',
                     ], 409);
                 }
             }
@@ -702,7 +705,7 @@ class ExportController extends Controller
             entity: 'sales_visits',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'sales_visits', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format, 'office_location_id' => $filters['office_location_id'], 'division_id' => $filters['division_id'], 'sort_by' => $filters['sort_by']],
+            newValues: ['file' => 'sales_visits', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format, 'office_location_id' => $filters['office_location_id'], 'division_id' => $filters['division_id'], 'sort_by' => $filters['sort_by'], 'confirm_pending' => $request->boolean('confirm_pending'), 'total_rows' => count($rows)],
         );
 
         return $this->downloadReport('sales-visits-'.$start->toDateString(), 'Worksheet', $headers, $rows, $format);

@@ -2961,7 +2961,7 @@ test('office attendance preview reports pending warning instead of 409 and write
     $this->actingAs($hr)
         ->getJson('/admin/exports/office-attendance?start_date=2026-11-23&end_date=2026-11-23&preview=1')
         ->assertOk()
-        ->assertJsonPath('warning', fn ($warning): bool => is_string($warning) && str_contains($warning, 'PENDING'))
+        ->assertJsonPath('warning', fn ($warning): bool => is_string($warning) && str_contains($warning, 'menunggu tinjauan HR'))
         ->assertJsonPath('truncated', false);
 
     expect(AuditLog::query()->where('action', AuditAction::EXPORT_ATTENDANCE)->count())->toBe(0);
