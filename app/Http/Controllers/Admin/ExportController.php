@@ -234,7 +234,7 @@ class ExportController extends Controller
             'Alasan/Catatan', 'Alasan Reject',
         ];
 
-        $rows = [];
+        $rowsByDate = [];
         foreach ($officeUsers as $user) {
             $tz = $user->officeLocation->timezone;
             $todayLocal = CarbonImmutable::now('UTC')->setTimezone($tz)->toDateString();
@@ -387,7 +387,7 @@ class ExportController extends Controller
                     ? (string) max(0, (int) $log->clock_in_at->diffInMinutes($log->clock_out_at))
                     : '';
 
-                $rows[] = [
+                $rowsByDate[$dateStr][] = [
                     $dateStr,
                     $user->nik,
                     $user->name,
@@ -437,7 +437,7 @@ class ExportController extends Controller
                         ? ($attempt->clock_out_reviewed_at ?? $attempt->clock_in_reviewed_at)
                         : ($attempt->clock_in_reviewed_at ?? $attempt->clock_out_reviewed_at);
 
-                    $rows[] = [
+                    $rowsByDate[$dateStr][] = [
                         $dateStr,
                         $user->nik,
                         $user->name,
@@ -468,6 +468,11 @@ class ExportController extends Controller
                 $cursor = $cursor->addDay();
             }
         }
+
+        // Rows are built user-major; regroup date-major (date, then NIK order
+        // preserved from the user loop) for the final report.
+        ksort($rowsByDate);
+        $rows = $rowsByDate === [] ? [] : array_merge(...array_values($rowsByDate));
 
         $this->audit->log(
             actorId: $actor->id,

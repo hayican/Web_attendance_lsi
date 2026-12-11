@@ -2713,3 +2713,43 @@ test('office attendance export uses the 22 Indonesian columns and absensi filena
 
     CarbonImmutable::setTestNow();
 });
+
+test('office attendance export orders rows by date first then employee across multiple days', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    User::factory()->create([
+        'nik' => 'AAA01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-01-01',
+    ]);
+    User::factory()->create([
+        'nik' => 'BBB01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'join_date' => '2024-01-01',
+    ]);
+
+    $response = $this->actingAs($hr)
+        ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-22&format=csv&confirm_pending=1')
+        ->assertOk();
+
+    $pairs = collect(exportRows($response->streamedContent()))
+        ->filter(fn (array $row): bool => in_array($row[1] ?? null, ['AAA01', 'BBB01'], true))
+        ->map(fn (array $row): string => $row[0].'|'.$row[1])
+        ->values()
+        ->all();
+
+    expect($pairs)->toBe([
+        '2026-11-20|AAA01',
+        '2026-11-20|BBB01',
+        '2026-11-21|AAA01',
+        '2026-11-21|BBB01',
+        '2026-11-22|AAA01',
+        '2026-11-22|BBB01',
+    ]);
+
+    CarbonImmutable::setTestNow();
+});
