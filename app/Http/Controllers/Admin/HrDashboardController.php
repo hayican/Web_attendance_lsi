@@ -17,6 +17,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityCategory;
 use App\Models\AttendanceLog;
 use App\Models\AuditLog;
+use App\Models\Division;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
@@ -71,6 +72,8 @@ class HrDashboardController extends Controller
             'todayDate' => $props['todayDate'],
             'dailyRecap' => $props['dailyRecap'],
             'dailyVisits' => $this->dailyVisits((string) $props['selectedDate']),
+            'offices' => Location::query()->where('type', LocationType::OFFICE)->orderBy('name')->get(['id', 'name']),
+            'divisions' => Division::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

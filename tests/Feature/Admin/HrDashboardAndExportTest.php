@@ -16,6 +16,7 @@ use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
 use App\Models\AttendanceRequest;
 use App\Models\AuditLog;
+use App\Models\Division;
 use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
@@ -2750,6 +2751,152 @@ test('office attendance export orders rows by date first then employee across mu
         '2026-11-22|AAA01',
         '2026-11-22|BBB01',
     ]);
+
+    CarbonImmutable::setTestNow();
+});
+
+test('daily recap page sends offices and divisions props', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:00:00', 'Asia/Jakarta'));
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Kantor Pusat', 'timezone' => 'Asia/Jakarta']);
+    Location::factory()->create(['type' => LocationType::OUTLET, 'name' => 'Toko Cabang', 'timezone' => 'Asia/Jakarta']);
+    $division = Division::query()->create(['name' => 'Divisi Operasional', 'is_active' => true]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr)
+        ->get('/admin/rekap-harian?date=2026-11-23')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('admin/Recap')
+            ->has('offices', 1)
+            ->where('offices.0.id', $office->id)
+            ->where('offices.0.name', 'Kantor Pusat')
+            ->where('divisions', fn ($divisions): bool => collect($divisions)->contains(
+                fn ($item): bool => $item['id'] === $division->id && $item['name'] === 'Divisi Operasional'
+            )));
+
+    CarbonImmutable::setTestNow();
+});
+
+test('office attendance export filters by office and division and sorts by all modes', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
+
+    $alpha = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Alpha', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $beta = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Beta', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $yankee = Division::query()->create(['name' => 'Yankee', 'is_active' => true]);
+    $zulu = Division::query()->create(['name' => 'Zulu', 'is_active' => true]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $alpha->id, 'join_date' => '2023-01-01']);
+    User::factory()->create([
+        'nik' => 'AAA01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $beta->id,
+        'division_id' => $zulu->id,
+        'join_date' => '2023-01-01',
+    ]);
+    User::factory()->create([
+        'nik' => 'BBB01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $alpha->id,
+        'division_id' => $yankee->id,
+        'join_date' => '2023-01-01',
+    ]);
+
+    $pairs = function (string $query) use ($hr): array {
+        $response = $this->actingAs($hr)
+            ->get('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-21&format=csv&confirm_pending=1'.$query)
+            ->assertOk();
+
+        return collect(exportRows($response->streamedContent()))
+            ->filter(fn (array $row): bool => in_array($row[1] ?? null, ['AAA01', 'BBB01'], true))
+            ->map(fn (array $row): string => $row[0].'|'.$row[1])
+            ->values()
+            ->all();
+    };
+
+    expect($pairs(''))
+        ->toBe(['2026-11-20|AAA01', '2026-11-20|BBB01', '2026-11-21|AAA01', '2026-11-21|BBB01'])
+        ->and($pairs('&sort_by=employee'))
+        ->toBe(['2026-11-20|AAA01', '2026-11-21|AAA01', '2026-11-20|BBB01', '2026-11-21|BBB01'])
+        ->and($pairs('&sort_by=branch'))
+        ->toBe(['2026-11-20|BBB01', '2026-11-21|BBB01', '2026-11-20|AAA01', '2026-11-21|AAA01'])
+        ->and($pairs('&sort_by=division'))
+        ->toBe(['2026-11-20|BBB01', '2026-11-21|BBB01', '2026-11-20|AAA01', '2026-11-21|AAA01'])
+        ->and($pairs('&office_location_id='.$beta->id))
+        ->toBe(['2026-11-20|AAA01', '2026-11-21|AAA01'])
+        ->and($pairs('&division_id='.$yankee->id))
+        ->toBe(['2026-11-20|BBB01', '2026-11-21|BBB01']);
+
+    $this->actingAs($hr)
+        ->getJson('/admin/exports/office-attendance?start_date=2026-11-20&end_date=2026-11-21&sort_by=acak')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('sort_by');
+
+    CarbonImmutable::setTestNow();
+});
+
+test('sales visit export filters by office and division and sorts by employee', function () {
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-25 10:00:00', 'Asia/Jakarta'));
+
+    $alpha = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Alpha', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $beta = Location::factory()->create(['type' => LocationType::OFFICE, 'name' => 'Beta', 'timezone' => 'Asia/Jakarta', 'work_days' => [1, 2, 3, 4, 5]]);
+    $yankee = Division::query()->create(['name' => 'Yankee', 'is_active' => true]);
+    $zulu = Division::query()->create(['name' => 'Zulu', 'is_active' => true]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'timezone' => 'Asia/Jakarta']);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $alpha->id, 'join_date' => '2023-01-01']);
+    $aaa = User::factory()->create([
+        'nik' => 'AAA01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $beta->id,
+        'division_id' => $zulu->id,
+        'join_date' => '2023-01-01',
+    ]);
+    $bbb = User::factory()->create([
+        'nik' => 'BBB01',
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $alpha->id,
+        'division_id' => $yankee->id,
+        'join_date' => '2023-01-01',
+    ]);
+
+    foreach ([[$aaa, '2026-11-21'], [$bbb, '2026-11-20']] as [$sales, $date]) {
+        SalesVisit::query()->create([
+            'user_id' => $sales->id,
+            'outlet_location_id' => $outlet->id,
+            'source' => AttendanceSource::APP,
+            'visit_date' => $date,
+            'visit_in_at' => CarbonImmutable::parse($date.' 09:00:00', 'Asia/Jakarta')->utc(),
+            'visit_out_at' => CarbonImmutable::parse($date.' 10:00:00', 'Asia/Jakarta')->utc(),
+            'duration_minutes' => 60,
+            'visit_status' => VisitStatus::COMPLETED,
+            'verification_status' => VerificationStatus::AUTO_APPROVED,
+        ]);
+    }
+
+    $niks = function (string $query) use ($hr): array {
+        $response = $this->actingAs($hr)
+            ->get('/admin/exports/sales-visits?start_date=2026-11-20&end_date=2026-11-21&format=csv&confirm_pending=1'.$query)
+            ->assertOk();
+
+        return collect(exportRows($response->streamedContent()))
+            ->map(fn (array $row): string => $row[0].'|'.$row[3])
+            ->unique()
+            ->values()
+            ->all();
+    };
+
+    expect($niks(''))
+        ->toBe(['2026-11-20|BBB01', '2026-11-21|AAA01'])
+        ->and($niks('&sort_by=employee'))
+        ->toBe(['2026-11-21|AAA01', '2026-11-20|BBB01'])
+        ->and($niks('&office_location_id='.$beta->id))
+        ->toBe(['2026-11-21|AAA01'])
+        ->and($niks('&division_id='.$yankee->id))
+        ->toBe(['2026-11-20|BBB01']);
+
+    $this->actingAs($hr)
+        ->getJson('/admin/exports/sales-visits?start_date=2026-11-20&end_date=2026-11-21&sort_by=acak')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('sort_by');
 
     CarbonImmutable::setTestNow();
 });

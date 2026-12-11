@@ -31,6 +31,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Excel as ExcelFormat;
 use Maatwebsite\Excel\Facades\Excel;
@@ -48,7 +49,7 @@ class ExportController extends Controller
 
     public function officeAttendance(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
     {
-        [$start, $end, $actor, $format] = $this->validateExportRange($request);
+        [$start, $end, $actor, $format, $filters] = $this->validateExportRange($request);
 
         $mappings = ExportMapping::query()->pluck('mapping_value', 'mapping_key');
         $presentCode = (string) ($mappings['attendance_present'] ?? 'H');
@@ -65,6 +66,8 @@ class ExportController extends Controller
         $officeUsers = User::query()
             ->with(['officeLocation', 'defaultShiftPattern', 'division'])
             ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
+            ->when($filters['office_location_id'] !== null, fn ($query) => $query->where('office_location_id', $filters['office_location_id']))
+            ->when($filters['division_id'] !== null, fn ($query) => $query->where('division_id', $filters['division_id']))
             ->orderBy('nik')
             ->get();
 
@@ -190,12 +193,13 @@ class ExportController extends Controller
         if (! $request->boolean('confirm_pending')) {
             $pendingCount = LeaveRequest::query()
                 ->where('status', LeaveStatus::PENDING)
-                ->whereHas('user', fn ($query) => $query->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN]))
+                ->whereIn('user_id', $officeUserIds)
                 ->whereDate('start_date', '<=', $endDate)
                 ->whereDate('end_date', '>=', $startDate)
                 ->count();
 
             $pendingAttendanceCount = AttendanceLog::query()
+                ->whereIn('user_id', $officeUserIds)
                 ->whereDate('work_date', '>=', $startDate)
                 ->whereDate('work_date', '<=', $endDate)
                 ->where(function ($query): void {
@@ -234,7 +238,8 @@ class ExportController extends Controller
             'Alasan/Catatan', 'Alasan Reject',
         ];
 
-        $rowsByDate = [];
+        $rows = [];
+        $rowSortKeys = [];
         foreach ($officeUsers as $user) {
             $tz = $user->officeLocation->timezone;
             $todayLocal = CarbonImmutable::now('UTC')->setTimezone($tz)->toDateString();
@@ -387,12 +392,14 @@ class ExportController extends Controller
                     ? (string) max(0, (int) $log->clock_in_at->diffInMinutes($log->clock_out_at))
                     : '';
 
-                $rowsByDate[$dateStr][] = [
+                $divisionLabel = $user->division !== null ? $user->division->name : ($user->organization ?? '-');
+
+                $rows[] = [
                     $dateStr,
                     $user->nik,
                     $user->name,
                     $user->role->value,
-                    $user->division !== null ? $user->division->name : ($user->organization ?? '-'),
+                    $divisionLabel,
                     $user->officeLocation->name,
                     $tz,
                     $shiftLabel,
@@ -419,6 +426,7 @@ class ExportController extends Controller
                         ? trim(($log->clock_in_reject_reason ?? '').' | '.($log->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|")
                         : ($leave !== null ? (string) ($leave->reject_reason ?? '') : ''),
                 ];
+                $rowSortKeys[] = ['date' => $dateStr, 'nik' => $user->nik, 'branch' => $user->officeLocation->name, 'division' => $divisionLabel];
 
                 foreach ($dayLogs as $attempt) {
                     if ($log !== null && $attempt->id === $log->id) {
@@ -437,12 +445,12 @@ class ExportController extends Controller
                         ? ($attempt->clock_out_reviewed_at ?? $attempt->clock_in_reviewed_at)
                         : ($attempt->clock_in_reviewed_at ?? $attempt->clock_out_reviewed_at);
 
-                    $rowsByDate[$dateStr][] = [
+                    $rows[] = [
                         $dateStr,
                         $user->nik,
                         $user->name,
                         $user->role->value,
-                        $user->division !== null ? $user->division->name : ($user->organization ?? '-'),
+                        $divisionLabel,
                         $user->officeLocation->name,
                         $tz,
                         $attempt->shift !== null ? $attempt->shift->code : '-',
@@ -463,23 +471,21 @@ class ExportController extends Controller
                         trim(($attempt->clock_in_notes ?? '').' | '.($attempt->clock_out_notes ?? ''), " \t\n\r\0\x0B|"),
                         trim(($attempt->clock_in_reject_reason ?? '').' | '.($attempt->clock_out_reject_reason ?? ''), " \t\n\r\0\x0B|"),
                     ];
+                    $rowSortKeys[] = ['date' => $dateStr, 'nik' => $user->nik, 'branch' => $user->officeLocation->name, 'division' => $divisionLabel];
                 }
 
                 $cursor = $cursor->addDay();
             }
         }
 
-        // Rows are built user-major; regroup date-major (date, then NIK order
-        // preserved from the user loop) for the final report.
-        ksort($rowsByDate);
-        $rows = $rowsByDate === [] ? [] : array_merge(...array_values($rowsByDate));
+        $rows = $this->sortRowsByMode($rows, $rowSortKeys, $filters['sort_by']);
 
         $this->audit->log(
             actorId: $actor->id,
             entity: 'attendance_logs',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'absensi', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
+            newValues: ['file' => 'absensi', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format, 'office_location_id' => $filters['office_location_id'], 'division_id' => $filters['division_id'], 'sort_by' => $filters['sort_by']],
         );
 
         return $this->downloadReport('absensi-'.$start->toDateString(), 'Absensi Karyawan', $headers, $rows, $format);
@@ -487,7 +493,7 @@ class ExportController extends Controller
 
     public function salesVisits(Request $request): StreamedResponse|BinaryFileResponse|JsonResponse
     {
-        [$start, $end, $actor, $format] = $this->validateExportRange($request);
+        [$start, $end, $actor, $format, $filters] = $this->validateExportRange($request);
         $includeUnverified = $request->boolean('include_unverified');
         $startDate = $start->toDateString();
         $endDate = $end->toDateString();
@@ -502,6 +508,8 @@ class ExportController extends Controller
         $salesUsers = User::query()
             ->with(['officeLocation:id,name,address,timezone,work_days'])
             ->whereIn('role', [UserRole::EMPLOYEE, UserRole::HR_ADMIN])
+            ->when($filters['office_location_id'] !== null, fn ($query) => $query->where('office_location_id', $filters['office_location_id']))
+            ->when($filters['division_id'] !== null, fn ($query) => $query->where('division_id', $filters['division_id']))
             ->whereDate('join_date', '<=', $endDate)
             ->where(function ($query) use ($startDate): void {
                 $query->whereNull('deactivated_at')
@@ -513,7 +521,7 @@ class ExportController extends Controller
         $salesUserIds = $salesUsers->pluck('id');
 
         $rangeVisits = SalesVisit::query()
-            ->with(['user:id,nik,name,job_position', 'outletLocation'])
+            ->with(['user:id,nik,name,job_position,office_location_id,division_id,organization', 'user.officeLocation:id,name', 'user.division:id,name', 'outletLocation'])
             ->whereIn('user_id', $salesUserIds)
             ->whereDate('visit_date', '>=', $startDate)
             ->whereDate('visit_date', '<=', $endDate)
@@ -587,6 +595,7 @@ class ExportController extends Controller
         }
 
         $rows = [];
+        $rowSortKeys = [];
         $cursor = $start;
 
         while ($cursor->lessThanOrEqualTo($end)) {
@@ -611,6 +620,12 @@ class ExportController extends Controller
                     VerificationStatus::PENDING_REVIEW => 'Pending',
                     VerificationStatus::REJECTED => 'Rejected',
                 };
+                $visitSortKey = [
+                    'date' => $visit->visit_date->toDateString(),
+                    'nik' => $visit->user->nik,
+                    'branch' => $visit->user->officeLocation !== null ? $visit->user->officeLocation->name : '-',
+                    'division' => $visit->user->division !== null ? $visit->user->division->name : ($visit->user->organization ?? '-'),
+                ];
 
                 if ($visit->visit_in_at !== null) {
                     $localIn = $visit->visit_in_at->setTimezone($tz);
@@ -621,6 +636,7 @@ class ExportController extends Controller
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
                         $coord, $this->withVisitCategory($visit->outletLocation->name.' - '.$inLabel, $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
+                    $rowSortKeys[] = $visitSortKey;
                 }
 
                 if ($visit->visit_out_at !== null) {
@@ -635,25 +651,28 @@ class ExportController extends Controller
                         $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
                         $outCoord, $this->withVisitCategory(trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
+                    $rowSortKeys[] = $visitSortKey;
                 }
             }
 
             $cursor = $cursor->addDay();
         }
 
+        $rows = $this->sortRowsByMode($rows, $rowSortKeys, $filters['sort_by']);
+
         $this->audit->log(
             actorId: $actor->id,
             entity: 'sales_visits',
             recordId: 0,
             action: AuditAction::EXPORT_ATTENDANCE,
-            newValues: ['file' => 'sales_visits', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format],
+            newValues: ['file' => 'sales_visits', 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'format' => $format, 'office_location_id' => $filters['office_location_id'], 'division_id' => $filters['division_id'], 'sort_by' => $filters['sort_by']],
         );
 
         return $this->downloadReport('sales-visits-'.$start->toDateString(), 'Worksheet', $headers, $rows, $format);
     }
 
     /**
-     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: User, 3: string}
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: User, 3: string, 4: array{office_location_id: int|null, division_id: int|null, sort_by: string}}
      */
     private function validateExportRange(Request $request): array
     {
@@ -664,6 +683,9 @@ class ExportController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'format' => ['nullable', 'in:csv,xlsx'],
+            'office_location_id' => ['nullable', 'integer', 'exists:locations,id'],
+            'division_id' => ['nullable', 'integer', 'exists:divisions,id'],
+            'sort_by' => ['nullable', 'string', Rule::in(['date', 'employee', 'branch', 'division'])],
         ]);
 
         $start = CarbonImmutable::parse((string) $validated['start_date'])->startOfDay();
@@ -675,7 +697,11 @@ class ExportController extends Controller
             ]);
         }
 
-        return [$start, $end, $actor, (string) ($validated['format'] ?? 'csv')];
+        return [$start, $end, $actor, (string) ($validated['format'] ?? 'csv'), [
+            'office_location_id' => isset($validated['office_location_id']) ? (int) $validated['office_location_id'] : null,
+            'division_id' => isset($validated['division_id']) ? (int) $validated['division_id'] : null,
+            'sort_by' => (string) ($validated['sort_by'] ?? 'date'),
+        ]];
     }
 
     /**
@@ -712,6 +738,45 @@ class ExportController extends Controller
         return $label !== ''
             ? trim($text.' | Kategori: '.$label, " \t\n\r\0\x0B|")
             : $text;
+    }
+
+    /**
+     * Stable-sort report rows by the requested mode using parallel sort keys
+     * collected while rows were built (rows sharing the same keys keep their
+     * original relative order).
+     *
+     * @param  list<list<string>>  $rows
+     * @param  list<array{date: string, nik: string, branch: string, division: string}>  $rowSortKeys
+     * @return list<list<string>>
+     */
+    private function sortRowsByMode(array $rows, array $rowSortKeys, string $sortBy): array
+    {
+        if ($rows === []) {
+            return $rows;
+        }
+
+        $keyOrder = match ($sortBy) {
+            'employee' => ['nik', 'date'],
+            'branch' => ['branch', 'date', 'nik'],
+            'division' => ['division', 'date', 'nik'],
+            default => ['date', 'nik'],
+        };
+
+        $indexes = range(0, count($rows) - 1);
+
+        usort($indexes, function (int $a, int $b) use ($rowSortKeys, $keyOrder): int {
+            foreach ($keyOrder as $key) {
+                $comparison = strcasecmp($rowSortKeys[$a][$key], $rowSortKeys[$b][$key]);
+
+                if ($comparison !== 0) {
+                    return $comparison;
+                }
+            }
+
+            return 0;
+        });
+
+        return array_map(fn (int $index): array => $rows[$index], $indexes);
     }
 
     /**
