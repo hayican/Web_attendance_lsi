@@ -2,17 +2,26 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Enums\AuditAction;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ProfileController extends Controller
 {
-    public function __construct(private readonly ImageEvidenceService $imageEvidence) {}
+    public function __construct(
+        private readonly ImageEvidenceService $imageEvidence,
+        private readonly AuditLogger $audit,
+    ) {}
 
     /**
      * Show the user's profile settings page.
@@ -55,5 +64,57 @@ class ProfileController extends Controller
                 'division_name' => $user->division?->name,
             ],
         ]);
+    }
+
+    /**
+     * Self-service change of the user's own email and phone number. Changing the email needs the
+     * current password because the email is also a login identifier; the phone is plain contact data.
+     */
+    public function updateContact(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if ($request->filled('phone')) {
+            $request->merge(['phone' => User::normalizePhoneNumber((string) $request->input('phone'))]);
+        }
+        if ($request->filled('email')) {
+            $request->merge(['email' => mb_strtolower(trim((string) $request->input('email')))]);
+        }
+
+        $validated = $request->validate([
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'phone' => ['required', 'string', 'regex:/^08[0-9]{8,11}$/'],
+            'current_password' => ['nullable', 'string'],
+        ], [
+            'email.unique' => 'Email sudah dipakai akun lain.',
+            'phone.regex' => 'Nomor HP harus diawali 08 dan berisi 10–13 digit.',
+        ]);
+
+        $emailChanged = $validated['email'] !== mb_strtolower((string) $user->email);
+        if ($emailChanged && ! Hash::check((string) ($validated['current_password'] ?? ''), (string) $user->password)) {
+            throw ValidationException::withMessages(['current_password' => ['Password saat ini salah.']]);
+        }
+
+        $old = ['email' => $user->email, 'phone' => $user->phone];
+        $new = ['email' => $validated['email'], 'phone' => $validated['phone']];
+
+        if ($old === $new) {
+            return response()->json(['message' => 'Tidak ada perubahan.', 'email' => $user->email, 'phone' => $user->phone]);
+        }
+
+        $user->forceFill($new)->save();
+
+        $this->audit->log(
+            actorId: $user->id,
+            entity: 'users',
+            recordId: $user->id,
+            action: AuditAction::UPDATE,
+            oldValues: $old,
+            newValues: $new,
+            reason: 'Ubah kontak mandiri',
+        );
+
+        return response()->json(['message' => 'Kontak berhasil diperbarui.', 'email' => $user->email, 'phone' => $user->phone]);
     }
 }

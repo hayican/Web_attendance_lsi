@@ -737,23 +737,12 @@ class UserAdminController extends Controller
     private function normalizePhoneAndBank(Request $request): void
     {
         if ($request->filled('phone')) {
-            $request->merge(['phone' => $this->normalizePhoneNumber((string) $request->input('phone'))]);
+            $request->merge(['phone' => User::normalizePhoneNumber((string) $request->input('phone'))]);
         }
 
         if ($request->filled('bank_account_number')) {
             $request->merge(['bank_account_number' => trim((string) $request->input('bank_account_number'))]);
         }
-    }
-
-    private function normalizePhoneNumber(string $phone): string
-    {
-        $digits = preg_replace('/\D+/', '', $phone) ?? '';
-
-        if (str_starts_with($digits, '62')) {
-            $digits = '0'.substr($digits, 2);
-        }
-
-        return $digits;
     }
 
     private function hasRestrictedUserReferences(User $user): bool

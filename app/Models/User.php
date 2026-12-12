@@ -160,6 +160,17 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(LeaveBalance::class, 'user_id');
     }
 
+    public static function normalizePhoneNumber(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        if (str_starts_with($digits, '62')) {
+            $digits = '0'.substr($digits, 2);
+        }
+
+        return $digits;
+    }
+
     public static function maskLastFour(?string $value): ?string
     {
         if ($value === null || $value === '') {
