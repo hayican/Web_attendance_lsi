@@ -33,6 +33,7 @@ class HrReviewController extends Controller
         'IMPOSSIBLE_TRAVEL',
         'REPEATED_COORDS',
         'CONSTANT_ACCURACY',
+        'EXACT_CENTER_COORDS',
         'STALE_TIMESTAMP',
         'UNVERIFIED_OUTLET',
         'OFF_DAY_ATTENDANCE',
@@ -162,6 +163,15 @@ class HrReviewController extends Controller
 
             return $locked->fresh();
         });
+
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'attendance_logs',
+            recordId: $attendanceLog->id,
+            action: AuditAction::REVIEW_DECISION,
+            newValues: ['phase' => $phase, 'decision' => $decision->value],
+            reason: $decision === VerificationStatus::REJECTED ? $rejectReason : null,
+        );
 
         $owner = $attendanceLog->user;
         $phaseLabel = $phase === 'clock_in' ? 'Clock-In' : 'Clock-Out';
@@ -497,6 +507,15 @@ class HrReviewController extends Controller
             return $locked->fresh();
         });
 
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'sales_visits',
+            recordId: $salesVisit->id,
+            action: AuditAction::REVIEW_DECISION,
+            newValues: ['decision' => $decision->value],
+            reason: $decision === VerificationStatus::REJECTED ? $rejectReason : null,
+        );
+
         if ($decision === VerificationStatus::REJECTED) {
             $owner = $salesVisit->user;
             Mail::to($owner->email)->queue(new AttendanceRejectedMail(
@@ -584,6 +603,14 @@ class HrReviewController extends Controller
                 $this->syncCollectiveLeaveFor($target['user'], $target['date']);
             }
         });
+
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'bulk_approve',
+            recordId: $actor->id,
+            action: AuditAction::BULK_APPROVE,
+            newValues: ['approved_count' => $approved, 'requested_count' => count($validated['items'])],
+        );
 
         foreach ($approvedNotifications as $entry) {
             $phaseLabel = $entry['phase'] === 'clock_in' ? 'Clock-In' : 'Clock-Out';

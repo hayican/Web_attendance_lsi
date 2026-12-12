@@ -114,6 +114,7 @@
         shifts: propShifts = [],
         eligibleGantiHariOrigins: propEligibleOrigins = [],
         upcomingGantiHari: propUpcomingGantiHari = [],
+        pendingHrResets = [],
     }: {
         users: DirectoryUser[];
         offices: EmployeeLocationRef[];
@@ -125,6 +126,13 @@
         shifts?: ShiftItem[];
         eligibleGantiHariOrigins?: EligibleGantiHariOrigin[];
         upcomingGantiHari?: UpcomingGantiHariItem[];
+        pendingHrResets?: {
+            user_id: number;
+            nik: string;
+            name: string;
+            requested_by_name: string | null;
+            can_approve: boolean;
+        }[];
     } = $props();
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
@@ -175,6 +183,8 @@
     let actionSuccess = $state<string | null>(null);
 
     let resetConfirmTarget = $state<DirectoryUser | null>(null);
+    let resetActorPassword = $state('');
+    let approvePasswords = $state<Record<number, string>>({});
     let consentConfirmTarget = $state<DirectoryUser | null>(null);
     let tempPasswordModal = $state<{ user: DirectoryUser; password: string } | null>(null);
     let tempPasswordCopied = $state(false);
@@ -751,10 +761,12 @@
         if (!resetConfirmTarget) return;
         const target = resetConfirmTarget;
         const tempPassword = generateTempPassword();
+        const payload: Record<string, unknown> = { new_password: tempPassword };
+        if (target.role === 'HR_ADMIN') payload.actor_password = resetActorPassword;
         const res = await sendUserAction(
             `/admin/users/${target.id}/reset-password`,
             'POST',
-            { new_password: tempPassword },
+            payload,
         );
         if (!res.ok) return;
         const returnedPassword =
@@ -762,9 +774,29 @@
                 ? res.data.temporary_password
                 : tempPassword;
         resetConfirmTarget = null;
+        resetActorPassword = '';
         tempPasswordCopied = false;
         tempPasswordModal = { user: target, password: returnedPassword };
-        actionSuccess = `Kata sandi ${target.name} berhasil direset.`;
+        actionSuccess =
+            res.status === 202
+                ? `Permintaan reset kata sandi ${target.name} dikirim. Kata sandi di bawah baru aktif setelah HR Admin lain menyetujui.`
+                : `Kata sandi ${target.name} berhasil direset.`;
+        if (res.status === 202) router.reload({ only: ['pendingHrResets'] });
+    }
+
+    async function approveHrReset(userId: number, name: string): Promise<void> {
+        const res = await sendUserAction(
+            `/admin/users/${userId}/reset-password/approve`,
+            'POST',
+            { actor_password: approvePasswords[userId] ?? '' },
+        );
+        if (!res.ok) {
+            actionError = res.message ?? 'Persetujuan gagal diproses.';
+            return;
+        }
+        approvePasswords[userId] = '';
+        actionSuccess = `Reset kata sandi ${name} disetujui.`;
+        router.reload({ only: ['pendingHrResets'] });
     }
 
     async function confirmRequestConsent(): Promise<void> {
@@ -1010,6 +1042,23 @@
             {actionError}
         </div>
     {/if}
+    {#each pendingHrResets.filter((r) => r.can_approve) as req (req.user_id)}
+        <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+            <span class="mr-auto">
+                Menunggu persetujuan Anda: reset kata sandi <strong>{req.name}</strong> ({req.nik}) diminta oleh {req.requested_by_name ?? 'HR Admin'}.
+            </span>
+            <Input
+                type="password"
+                class="h-8 w-48 text-xs"
+                placeholder="Password Anda"
+                autocomplete="current-password"
+                bind:value={approvePasswords[req.user_id]}
+            />
+            <Button size="sm" disabled={actionBusy} onclick={() => approveHrReset(req.user_id, req.name)}>
+                Setujui
+            </Button>
+        </div>
+    {/each}
     {#if actionSuccess}
         <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
             {actionSuccess}
@@ -1501,13 +1550,25 @@
             <p class="mt-1 text-xs text-muted-foreground">
                 Kata sandi sementara baru akan dibuat untuk <span class="font-semibold text-foreground">{resetConfirmTarget.name}</span> ({resetConfirmTarget.nik}). Karyawan wajib mengganti kata sandi saat masuk berikutnya.
             </p>
+            {#if resetConfirmTarget.role === 'HR_ADMIN'}
+                <p class="mt-2 text-xs text-muted-foreground">
+                    Reset akun HR Admin butuh 2 langkah: masukkan password Anda, lalu HR Admin lain harus menyetujui.
+                </p>
+                <Input
+                    type="password"
+                    class="mt-2 h-9 text-xs"
+                    placeholder="Password Anda"
+                    autocomplete="current-password"
+                    bind:value={resetActorPassword}
+                />
+            {/if}
             {#if modalError}
                 <div role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
                     {modalError}
                 </div>
             {/if}
             <div class="mt-4 flex justify-end gap-2">
-                <Button size="sm" variant="outline" onclick={() => { resetConfirmTarget = null; modalError = null; }}>
+                <Button size="sm" variant="outline" onclick={() => { resetConfirmTarget = null; resetActorPassword = ''; modalError = null; }}>
                     Batal
                 </Button>
                 <Button size="sm" disabled={actionBusy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={confirmResetPassword}>

@@ -65,6 +65,11 @@ class GeoLocationService
             $requiresNotes = true;
         }
 
+        // Mock-location tools pin the exact configured centre with a tiny accuracy; real GPS rarely does.
+        if (! $bypassRadius && $distanceM < 1.0 && $accuracyM < 8.0) {
+            $flags[] = 'EXACT_CENTER_COORDS';
+        }
+
         return [
             'blocked' => false,
             'block_message' => null,

@@ -149,6 +149,11 @@ class AttendanceCalendarService
             $pendingRequest,
         );
 
+        // Worked on a day off: show the attendance status colour, only the label notes it was a day off.
+        if (! $isEffective && $log !== null && in_array($tone, ['green', 'yellow', 'red'], true)) {
+            $label .= ' (Libur)';
+        }
+
         $allowed = [];
         $suggested = null;
 
@@ -211,7 +216,7 @@ class AttendanceCalendarService
             return ['leave', $leaveDay->leaveRequest->type->label()];
         }
 
-        if (! $isEffective) {
+        if (! $isEffective && $log === null) {
             return ['holiday', 'Libur'];
         }
 

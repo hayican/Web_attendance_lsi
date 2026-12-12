@@ -11,6 +11,7 @@ use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
 use App\Models\AttendanceRequest;
+use App\Models\GantiHariRequest;
 use App\Models\LeaveBalance;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
@@ -136,6 +137,23 @@ class LeaveApprovalController extends Controller
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,
             'attendanceRequests' => $attendanceRequests,
+            'gantiHariRequests' => GantiHariRequest::query()
+                ->with(['user:id,nik,name', 'reviewer:id,name'])
+                ->orderByRaw("CASE status WHEN 'PENDING' THEN 0 ELSE 1 END")
+                ->latest('id')
+                ->limit(60)
+                ->get()
+                ->map(fn (GantiHariRequest $item): array => [
+                    'id' => $item->id,
+                    'nik' => $item->user->nik,
+                    'name' => $item->user->name,
+                    'source_date' => $item->source_date->toDateString(),
+                    'target_date' => $item->target_date->toDateString(),
+                    'reason' => $item->reason,
+                    'status' => $item->status,
+                    'reject_reason' => $item->reject_reason,
+                    'reviewer_name' => $item->reviewer?->name,
+                ])->all(),
             'todayDate' => CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString(),
         ]);
     }
@@ -301,6 +319,15 @@ class LeaveApprovalController extends Controller
             ]);
 
         });
+
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'leave_requests',
+            recordId: $leaveRequest->id,
+            action: AuditAction::REJECT_LEAVE,
+            newValues: ['status' => 'REJECTED'],
+            reason: $reason,
+        );
 
         $recipient = $leaveRequest->user;
         $recipient->notify(new StatusChangedNotification(

@@ -17,6 +17,7 @@
     import { Input } from '@/components/ui/input';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import GantiHariRequestSection, { type GantiHariProps } from '@/components/attendance/GantiHariRequestSection.svelte';
     import { getStatusHint } from '@/lib/statusHints';
     import { notify } from '@/lib/statusNotify.svelte';
 
@@ -110,6 +111,7 @@
         calendar: LeaveCalendar;
         cutiDaysByMonth: Record<string, number>;
         attendanceRequests?: AttendanceRequestItem[];
+        gantiHari?: GantiHariProps | null;
         attendanceCalendarDays?: CalendarDayItem[];
         initialTab?: string | null;
         initialDate?: string | null;
@@ -128,6 +130,7 @@
         calendar,
         cutiDaysByMonth,
         attendanceRequests = [],
+        gantiHari = null,
         attendanceCalendarDays = [],
         initialTab = null,
         initialDate = null,
@@ -1097,6 +1100,8 @@
             </button>
         {/if}
     </section>
+
+    <GantiHariRequestSection {gantiHari} />
 
     <div
         class={desktop

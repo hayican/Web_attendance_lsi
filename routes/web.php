@@ -24,6 +24,7 @@ use App\Http\Controllers\Attendance\HistoryController;
 use App\Http\Controllers\Attendance\OfficeAttendanceController;
 use App\Http\Controllers\Attendance\SalesVisitController;
 use App\Http\Controllers\Auth\ConsentController;
+use App\Http\Controllers\Leave\GantiHariRequestController;
 use App\Http\Controllers\Leave\LeaveController;
 use App\Http\Controllers\Security\EvidenceController;
 use App\Http\Controllers\Security\TokenController;
@@ -90,6 +91,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
     Route::get('leave', [LeaveController::class, 'index'])->name('leave.index');
     Route::post('leave', [LeaveController::class, 'store'])->middleware('throttle:20,1')->name('leave.store');
     Route::post('leave/{leaveRequest}/cancel', [LeaveController::class, 'cancelOwn'])->name('leave.cancel');
+    Route::post('ganti-hari-requests', [GantiHariRequestController::class, 'store'])->middleware('throttle:20,1')->name('ganti-hari-requests.store');
+    Route::post('ganti-hari-requests/{gantiHariRequest}/cancel', [GantiHariRequestController::class, 'cancel'])->name('ganti-hari-requests.cancel');
 
     Route::middleware('role:HR_ADMIN')->prefix('admin')->name('admin.')->group(function () {
         Route::get('dashboard', [HrDashboardController::class, 'index'])->name('dashboard');
@@ -115,6 +118,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('leaves/{leaveRequest}/approve', [LeaveApprovalController::class, 'approve'])->name('leaves.approve');
         Route::post('leaves/{leaveRequest}/reject', [LeaveApprovalController::class, 'reject'])->name('leaves.reject');
         Route::post('leaves/{leaveRequest}/partial-cancel', [LeaveApprovalController::class, 'partialCancel'])->name('leaves.partial-cancel');
+        Route::post('ganti-hari-requests/{gantiHariRequest}/approve', [GantiHariRequestController::class, 'approve'])->name('ganti-hari-requests.approve');
+        Route::post('ganti-hari-requests/{gantiHariRequest}/reject', [GantiHariRequestController::class, 'reject'])->name('ganti-hari-requests.reject');
 
         Route::get('employees', [EmployeeProfileController::class, 'index'])->name('employees.index');
         Route::get('employees/{user}', [EmployeeProfileController::class, 'show'])->name('employees.show');
@@ -129,7 +134,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');
         Route::delete('users/{user}', [UserAdminController::class, 'destroyUser'])->name('users.destroy');
-        Route::post('users/{user}/reset-password', [UserAdminController::class, 'resetPassword'])->middleware('throttle:20,1')->name('users.reset-password');
+        Route::post('users/{user}/reset-password', [UserAdminController::class, 'resetPassword'])->middleware('throttle:10,1')->name('users.reset-password');
+        Route::post('users/{user}/reset-password/approve', [UserAdminController::class, 'approveHrPasswordReset'])->middleware('throttle:10,1')->name('users.reset-password.approve');
         Route::post('users/{user}/unlock', [UserAdminController::class, 'unlockUser'])->name('users.unlock');
         Route::post('users/{user}/leave-balance', [LeaveBalanceAdminController::class, 'adjustLeaveBalance'])->name('users.leave-balance');
         Route::post('users/leave-balances/import', [LeaveBalanceAdminController::class, 'importLeaveBalancesCsv'])->middleware('throttle:10,1')->name('users.leave-balances.import');

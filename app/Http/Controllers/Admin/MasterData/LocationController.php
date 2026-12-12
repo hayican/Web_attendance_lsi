@@ -268,6 +268,10 @@ class LocationController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
+        if ($location->created_by !== null && $location->created_by === $actor->id) {
+            abort(403, 'Dilarang memverifikasi Toko Baru yang Anda ajukan sendiri.');
+        }
+
         if ($location->type !== LocationType::OUTLET) {
             abort(422, 'Lokasi bukan tipe OUTLET.');
         }

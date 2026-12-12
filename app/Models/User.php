@@ -124,6 +124,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(UserShiftSchedule::class, 'user_id');
     }
 
+    /** @return HasMany<GantiHariRequest, $this> */
+    public function gantiHariRequests(): HasMany
+    {
+        return $this->hasMany(GantiHariRequest::class, 'user_id');
+    }
+
     /** @return BelongsTo<Division, $this> */
     public function division(): BelongsTo
     {
@@ -152,6 +158,17 @@ class User extends Authenticatable implements MustVerifyEmail
     public function leaveBalances(): HasMany
     {
         return $this->hasMany(LeaveBalance::class, 'user_id');
+    }
+
+    public static function normalizePhoneNumber(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        if (str_starts_with($digits, '62')) {
+            $digits = '0'.substr($digits, 2);
+        }
+
+        return $digits;
     }
 
     public static function maskLastFour(?string $value): ?string

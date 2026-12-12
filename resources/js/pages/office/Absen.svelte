@@ -152,6 +152,7 @@
         IMPOSSIBLE_TRAVEL: 'Perpindahan lokasi terlalu cepat',
         REPEATED_COORDS: 'Titik GPS berulang',
         CONSTANT_ACCURACY: 'Akurasi GPS selalu sama',
+        EXACT_CENTER_COORDS: 'Titik GPS persis di pusat lokasi',
         STALE_TIMESTAMP: 'Data GPS kedaluwarsa',
     };
 

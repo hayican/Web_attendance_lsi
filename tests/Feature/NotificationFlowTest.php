@@ -557,7 +557,7 @@ test('notification read routes have throttle:60,1 middleware', function () {
         ->and($readSingleRoute->gatherMiddleware())->toContain('throttle:60,1');
 });
 
-test('LocationController verifyNooOutlet skips self-notify when creator is actor', function () {
+test('LocationController verifyNooOutlet forbids self-approval and notifies the creator otherwise', function () {
     [$employee, $hr] = notifSetup();
 
     $selfNoo = Location::factory()->create([
@@ -574,9 +574,10 @@ test('LocationController verifyNooOutlet skips self-notify when creator is actor
     $this->actingAs($hr)->postJson("/admin/locations/{$selfNoo->id}/verify-noo", [
         'status' => 'ACTIVE',
         'code' => 'NOO-SELF-1',
-    ])->assertOk();
+    ])->assertForbidden();
 
-    expect($hr->notifications()->count())->toBe(0);
+    expect($selfNoo->fresh()->status)->toBe(LocationStatus::PENDING_VERIFICATION)
+        ->and($hr->notifications()->count())->toBe(0);
 
     $this->actingAs($hr)->postJson("/admin/locations/{$otherNoo->id}/verify-noo", [
         'status' => 'ACTIVE',

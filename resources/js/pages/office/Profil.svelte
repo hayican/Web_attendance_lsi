@@ -28,6 +28,7 @@
     import AppearanceTabs from '@/components/AppearanceTabs.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import TextLink from '@/components/TextLink.svelte';
+    import ContactEditCard from '@/components/attendance/ContactEditCard.svelte';
     import { employmentStatusLabel } from '@/components/admin/employeeProfileHelpers';
     import {
         Avatar,
@@ -389,6 +390,8 @@
             </div>
         {/if}
     </section>
+
+    <ContactEditCard email={profile?.email ?? user.email} phone={profile?.phone ?? null} />
 
     {#if showSettingsSection}
         <section class="overflow-hidden rounded-2xl border border-border bg-card">

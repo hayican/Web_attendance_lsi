@@ -11,6 +11,9 @@ class LoginThrottleService
 
     public const int MAX_IP_ATTEMPTS = 30;
 
+    // Per account regardless of IP, so rotating (or spoofing) IPs cannot grant unlimited guesses.
+    public const int MAX_ACCOUNT_GLOBAL_ATTEMPTS = 20;
+
     public const int LOCK_SECONDS = 900; // 15 menit
 
     public function lockVersion(?int $userId): int
@@ -28,18 +31,23 @@ class LoginThrottleService
     public function isLocked(string $login, string $ip, ?int $userId = null): bool
     {
         return $this->ipAttempts($ip) >= self::MAX_IP_ATTEMPTS
-            || $this->accountAttempts($login, $ip, $userId) >= self::MAX_ACCOUNT_ATTEMPTS;
+            || $this->accountAttempts($login, $ip, $userId) >= self::MAX_ACCOUNT_ATTEMPTS
+            || ($userId !== null && RateLimiter::attempts($this->globalAccountKey($userId)) >= self::MAX_ACCOUNT_GLOBAL_ATTEMPTS);
     }
 
     public function recordFailure(string $login, string $ip, ?int $userId = null): void
     {
         RateLimiter::hit($this->ipKey($ip), self::LOCK_SECONDS);
         RateLimiter::hit($this->accountKey($login, $ip, $userId), self::LOCK_SECONDS);
+        if ($userId !== null) {
+            RateLimiter::hit($this->globalAccountKey($userId), self::LOCK_SECONDS);
+        }
     }
 
     public function clearAccountFailures(string $login, string $ip, int $userId): void
     {
         RateLimiter::clear($this->accountKey($login, $ip, $userId));
+        RateLimiter::clear($this->globalAccountKey($userId));
     }
 
     public function unlockUser(int $userId): int
@@ -72,5 +80,10 @@ class LoginThrottleService
     private function ipKey(string $ip): string
     {
         return "login_ip:{$ip}";
+    }
+
+    private function globalAccountKey(int $userId): string
+    {
+        return "login_fail:user_global:{$userId}:v{$this->lockVersion($userId)}";
     }
 }

@@ -236,7 +236,7 @@ class SalesVisitController extends Controller
                 return response()->json(['message' => 'Idempotency key sudah digunakan oleh pengguna lain.'], 409);
             }
 
-            return response()->json(['visit' => $existingByKey, 'idempotent_replay' => true]);
+            return response()->json(['visit' => $this->employeeVisitPayload($existingByKey), 'idempotent_replay' => true]);
         }
 
         /** @var Location $homeOffice */
@@ -418,7 +418,7 @@ class SalesVisitController extends Controller
                     'visit_in_notes' => $notes !== '' ? $notes : null,
                     'visit_in_idempotency_key' => $idempotencyKey,
                     'visit_status' => VisitStatus::IN_PROGRESS,
-                    'verification_status' => VerificationStatus::AUTO_APPROVED,
+                    'verification_status' => $needsReview ? VerificationStatus::PENDING_REVIEW : VerificationStatus::AUTO_APPROVED,
                     'anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
@@ -436,7 +436,7 @@ class SalesVisitController extends Controller
                 if ($replayed !== null) {
                     $this->imageEvidence->delete($photoPath);
 
-                    return response()->json(['visit' => $replayed, 'idempotent_replay' => true]);
+                    return response()->json(['visit' => $this->employeeVisitPayload($replayed), 'idempotent_replay' => true]);
                 }
             }
 
@@ -452,10 +452,10 @@ class SalesVisitController extends Controller
         if ($idempotentReplay) {
             $this->imageEvidence->delete($photoPath);
 
-            return response()->json(['visit' => $visit, 'idempotent_replay' => true]);
+            return response()->json(['visit' => $this->employeeVisitPayload($visit), 'idempotent_replay' => true]);
         }
 
-        return response()->json(['visit' => [...$visit->toArray(),
+        return response()->json(['visit' => [...$this->employeeVisitPayload($visit),
             'is_within_radius' => $distanceM <= $outlet->radius_m,
             'radius_label' => $distanceM <= $outlet->radius_m ? 'Di dalam radius' : 'Di luar radius',
         ]], 201);
@@ -513,7 +513,7 @@ class SalesVisitController extends Controller
             return $lockedVisit->fresh();
         });
 
-        return response()->json(['visit' => $updatedVisit]);
+        return response()->json(['visit' => $this->employeeVisitPayload($updatedVisit)]);
     }
 
     public function visitOut(Request $request, SalesVisit $visit): JsonResponse
@@ -548,7 +548,7 @@ class SalesVisitController extends Controller
                 return response()->json(['message' => 'Idempotency key sudah digunakan oleh pengguna lain.'], 409);
             }
 
-            return response()->json(['visit' => $existingByKey, 'idempotent_replay' => true]);
+            return response()->json(['visit' => $this->employeeVisitPayload($existingByKey), 'idempotent_replay' => true]);
         }
 
         if ($visit->visit_status !== VisitStatus::IN_PROGRESS) {
@@ -713,7 +713,7 @@ class SalesVisitController extends Controller
                 }
 
                 $outFlags = array_values(array_unique($outFlags));
-                $verificationStatus = VerificationStatus::AUTO_APPROVED;
+                $verificationStatus = $outFlags !== [] ? VerificationStatus::PENDING_REVIEW : VerificationStatus::AUTO_APPROVED;
 
                 $lockedVisit->update([
                     'visit_out_at' => $nowUtc,
@@ -746,7 +746,7 @@ class SalesVisitController extends Controller
                     ->first();
 
                 if ($replayed !== null) {
-                    return response()->json(['visit' => $replayed, 'idempotent_replay' => true]);
+                    return response()->json(['visit' => $this->employeeVisitPayload($replayed), 'idempotent_replay' => true]);
                 }
             }
 
@@ -754,12 +754,12 @@ class SalesVisitController extends Controller
         }
 
         if ($idempotentReplay) {
-            return response()->json(['visit' => $updatedVisit, 'idempotent_replay' => true]);
+            return response()->json(['visit' => $this->employeeVisitPayload($updatedVisit), 'idempotent_replay' => true]);
         }
 
         $radius = $updatedVisit->outlet_radius_m ?? $updatedVisit->outletLocation->radius_m;
 
-        return response()->json(['visit' => [...$updatedVisit->toArray(),
+        return response()->json(['visit' => [...$this->employeeVisitPayload($updatedVisit),
             'is_within_radius' => $distanceM <= $radius,
             'radius_label' => $distanceM <= $radius ? 'Di dalam radius' : 'Di luar radius',
         ]]);
@@ -801,7 +801,24 @@ class SalesVisitController extends Controller
             'address' => $loc->address,
             'radius_m' => $loc->radius_m,
             'status' => $loc->status->value,
-            'distance_m' => $distanceM,
+            'distance_m' => $distanceM === null ? null : round($distanceM / 10) * 10.0,
         ];
+    }
+
+    /**
+     * Employee-facing visit payload: raw outlet coordinates, IPs, device ids and user agents stay server-side.
+     *
+     * @return array<string, mixed>
+     */
+    private function employeeVisitPayload(SalesVisit $visit): array
+    {
+        $payload = $visit->makeHidden([
+            'outlet_lat', 'outlet_lng',
+            'visit_in_ip', 'visit_in_device_id', 'visit_in_user_agent',
+            'visit_out_ip', 'visit_out_device_id', 'visit_out_user_agent',
+        ])->toArray();
+        unset($payload['outlet_location']['latitude'], $payload['outlet_location']['longitude']);
+
+        return $payload;
     }
 }

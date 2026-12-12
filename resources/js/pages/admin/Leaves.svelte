@@ -19,6 +19,7 @@
     import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
+    import GantiHariApprovalList, { type GantiHariRow } from '@/components/admin/GantiHariApprovalList.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
@@ -93,10 +94,12 @@
     let {
         requests,
         attendanceRequests = [],
+        gantiHariRequests = [],
         todayDate = '',
     }: {
         requests: LeaveItem[];
         attendanceRequests?: AdminAttendanceRequestItem[];
+        gantiHariRequests?: GantiHariRow[];
         todayDate?: string;
     } = $props();
 
@@ -689,6 +692,8 @@
             </p>
         </div>
     </div>
+
+    <GantiHariApprovalList requests={gantiHariRequests} />
 
     {#if feedback}
         <div
