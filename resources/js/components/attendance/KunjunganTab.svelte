@@ -27,6 +27,7 @@
             address: string;
             timezone: string;
             radius_m: number;
+            status?: string;
         } | null;
     };
 
@@ -104,7 +105,9 @@
         gps,
         refreshingGps,
         nowMs,
+        localNowMs = undefined,
         onRefreshGps,
+        onInvalidateGpsToken = () => {},
         onSwitchToAbsensi,
     }: {
         visitData: VisitDataProp;
@@ -116,7 +119,9 @@
         gps: FreshGpsResult | null;
         refreshingGps: boolean;
         nowMs: number;
+        localNowMs?: number;
         onRefreshGps: () => Promise<void>;
+        onInvalidateGpsToken?: () => void;
         onSwitchToAbsensi: () => void;
     } = $props();
 
@@ -128,7 +133,7 @@
         'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     let searchQuery = $state('');
@@ -332,9 +337,41 @@
             nowMs - visitInStartMs <= 5 * 60 * 1000,
     );
 
+    const DEFAULT_GPS_TOKEN_TTL_SECONDS = 600;
+
     const gpsUnavailable = $derived(
         gps?.status === 'PERMISSION_DENIED' ||
             gps?.status === 'GPS_UNAVAILABLE',
+    );
+
+    const gpsTokenTtlSeconds = $derived(
+        gps?.ttlSeconds && gps.ttlSeconds > 0
+            ? gps.ttlSeconds
+            : DEFAULT_GPS_TOKEN_TTL_SECONDS,
+    );
+
+    const gpsTokenAgeSeconds = $derived.by(() => {
+        if (!gps?.gpsSessionToken || gps.receivedAtMs === null) return null;
+        const currentLocalMs = localNowMs ?? Date.now();
+        return Math.max(0, Math.floor((currentLocalMs - gps.receivedAtMs) / 1000));
+    });
+
+    const isGpsTokenExpired = $derived(
+        gpsTokenAgeSeconds !== null &&
+            gpsTokenAgeSeconds >= gpsTokenTtlSeconds,
+    );
+
+    const isGpsTokenMissing = $derived(
+        gps === null ||
+            gps.lat === null ||
+            gps.lng === null ||
+            gps.gpsSessionToken === null,
+    );
+
+    const needsGpsRefresh = $derived(
+        !refreshingGps &&
+            !gpsUnavailable &&
+            (isGpsTokenMissing || isGpsTokenExpired),
     );
 
     const visitActionBlocked = $derived(inAppWarning || gpsUnavailable);
@@ -409,6 +446,12 @@
 
     const outletLocationMeta = $derived.by<{ label: string; className: string }>(
         () => {
+            if (refreshingGps) {
+                return {
+                    label: 'Memuat ulang lokasi & sesi GPS…',
+                    className: 'text-muted-foreground',
+                };
+            }
             if (gps === null) {
                 return {
                     label: 'Menunggu lokasi GPS…',
@@ -431,6 +474,12 @@
                 return {
                     label: 'Menunggu lokasi GPS…',
                     className: 'text-muted-foreground',
+                };
+            }
+            if (gps.gpsSessionToken === null || isGpsTokenExpired) {
+                return {
+                    label: 'Sesi GPS kedaluwarsa atau perlu dimuat ulang. Tekan Muat ulang GPS.',
+                    className: 'font-medium text-amber-800 dark:text-amber-300',
                 };
             }
             if (selectedOutlet === null) {
@@ -481,6 +530,16 @@
             .join(':');
     }
 
+    function outletCodeLabel(
+        code: string | null | undefined,
+        status?: string | null,
+    ): string | null {
+        const trimmed = code?.trim();
+        if (trimmed) return trimmed;
+        if (status === 'PENDING_VERIFICATION') return 'Toko baru';
+        return null;
+    }
+
     function outletStatusLabel(status: string): string {
         switch (status) {
             case 'ACTIVE':
@@ -497,13 +556,8 @@
     function verificationMeta(status: VisitVerificationStatus | null): {
         label: string;
         className: string;
-    } {
+    } | null {
         switch (status) {
-            case 'AUTO_APPROVED':
-                return {
-                    label: 'Otomatis disetujui',
-                    className: `${badgeBase} ${toneSuccess}`,
-                };
             case 'APPROVED':
                 return {
                     label: 'Disetujui',
@@ -520,7 +574,7 @@
                     className: `${badgeBase} ${toneError}`,
                 };
             default:
-                return { label: '-', className: `${badgeBase} ${toneNeutral}` };
+                return null;
         }
     }
 
@@ -623,7 +677,17 @@
 
     async function refreshGpsAndOutlets() {
         await onRefreshGps();
-        await loadOutlets();
+        if (
+            gps !== null &&
+            gps.gpsSessionToken !== null &&
+            !isGpsTokenExpired &&
+            feedback?.type === 'error'
+        ) {
+            feedback = null;
+        }
+        if (activeVisit === null) {
+            await loadOutlets();
+        }
     }
 
     onMount(() => {
@@ -637,6 +701,10 @@
             return;
         }
         feedback = null;
+        if (isGpsTokenMissing || isGpsTokenExpired) {
+            onInvalidateGpsToken();
+            void onRefreshGps();
+        }
         visitInSheetOpen = true;
     }
 
@@ -644,6 +712,8 @@
         if (!canVisitOut) return;
         feedback = null;
         visitOutNotesError = null;
+        onInvalidateGpsToken();
+        void onRefreshGps();
         visitOutSheetOpen = true;
     }
 
@@ -775,24 +845,21 @@
         feedback = null;
 
         try {
-            if (
-                gps === null ||
-                gps.gpsSessionToken === null ||
-                gps.lat === null ||
-                gps.lng === null
-            ) {
-                await onRefreshGps();
-            }
             const fresh = gps;
             if (
                 fresh === null ||
                 fresh.gpsSessionToken === null ||
                 fresh.lat === null ||
-                fresh.lng === null
+                fresh.lng === null ||
+                isGpsTokenExpired
             ) {
+                if (isGpsTokenExpired) {
+                    onInvalidateGpsToken();
+                }
                 feedback = {
                     type: 'error',
-                    message: 'Lokasi GPS belum siap. Muat ulang GPS.',
+                    message:
+                        'Sesi GPS belum siap atau sudah kedaluwarsa. Tekan Muat ulang GPS lalu coba kirim lagi.',
                 };
                 return;
             }
@@ -826,14 +893,15 @@
             const data = await readJson(res);
 
             if (!res.ok) {
+                pendingVisitInKey = null;
                 const msg = requestErrorMessage(res, data, 'Visit In gagal.');
                 if (
                     res.status === 403 ||
                     (res.status === 422 &&
                         (Boolean(data.errors?.gps_session_token) ||
-                            /gps|sesi|token/i.test(msg)))
+                            /gps|sesi|kedaluwarsa|token/i.test(msg)))
                 ) {
-                    void onRefreshGps();
+                    onInvalidateGpsToken();
                 }
                 feedback = {
                     type: 'error',
@@ -848,11 +916,11 @@
             visitInNotes = '';
             selectedOutlet = null;
             visitInSheetOpen = false;
+            onInvalidateGpsToken();
             feedback = {
                 type: 'success',
                 message: 'Visit In berhasil dicatat.',
             };
-            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -893,24 +961,21 @@
         feedback = null;
 
         try {
-            if (
-                gps === null ||
-                gps.gpsSessionToken === null ||
-                gps.lat === null ||
-                gps.lng === null
-            ) {
-                await onRefreshGps();
-            }
             const fresh = gps;
             if (
                 fresh === null ||
                 fresh.gpsSessionToken === null ||
                 fresh.lat === null ||
-                fresh.lng === null
+                fresh.lng === null ||
+                isGpsTokenExpired
             ) {
+                if (isGpsTokenExpired) {
+                    onInvalidateGpsToken();
+                }
                 feedback = {
                     type: 'error',
-                    message: 'Lokasi GPS belum siap. Muat ulang GPS.',
+                    message:
+                        'Sesi GPS belum siap atau sudah kedaluwarsa. Tekan Muat ulang GPS lalu coba kirim lagi.',
                 };
                 return;
             }
@@ -950,9 +1015,9 @@
                     res.status === 403 ||
                     (res.status === 422 &&
                         (Boolean(data.errors?.gps_session_token) ||
-                            /gps|sesi|token/i.test(msg)))
+                            /gps|sesi|kedaluwarsa|token/i.test(msg)))
                 ) {
-                    void onRefreshGps();
+                    onInvalidateGpsToken();
                 }
                 visitOutNotesError = serverNotesErr;
                 feedback = {
@@ -968,11 +1033,11 @@
             selectedCategoryIds = [];
             clearVisitOutDraft(completedVisitId);
             visitOutSheetOpen = false;
+            onInvalidateGpsToken();
             feedback = {
                 type: 'success',
                 message: 'Visit Out berhasil dicatat.',
             };
-            void onRefreshGps();
             router.reload();
         } catch {
             feedback = {
@@ -1055,14 +1120,16 @@
     <div class="rounded-2xl border border-border bg-background p-3.5">
         <div class="flex items-center justify-between gap-2">
             <p class="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                <MapPin class="size-4 text-primary" strokeWidth={1.5} />
+                <MapPin class="size-4 text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                 Lokasi GPS
             </p>
             <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                class="h-11 cursor-pointer rounded-[10px] bg-card active:scale-95"
+                class="h-11 cursor-pointer rounded-[10px] active:scale-95 {needsGpsRefresh
+                    ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
+                    : 'bg-card'}"
                 disabled={refreshingGps || outletsLoading || submitting}
                 onclick={refreshGpsAndOutlets}
             >
@@ -1070,7 +1137,7 @@
                     class="size-3.5 {refreshingGps ? 'animate-spin' : ''}"
                     strokeWidth={1.5}
                 />
-                Muat ulang
+                {refreshingGps ? 'Memuat…' : 'Muat ulang'}
             </Button>
         </div>
         <div class="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -1093,7 +1160,7 @@
 {/snippet}
 
 <div class="flex flex-col gap-4">
-    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]">
         <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
                 <p class="text-xs text-white/80">{dateLabel}</p>
@@ -1105,6 +1172,7 @@
         </div>
 
         {#if activeVisit}
+            {@const activeVerifMeta = verificationMeta(activeVisit.verification_status)}
             <div class="mt-4 rounded-2xl bg-black/15 p-3.5">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
@@ -1112,21 +1180,33 @@
                             {activeVisit.outlet_location?.name ?? 'Toko'}
                         </p>
                         <p class="mt-0.5 text-xs text-white/75">
-                            {activeVisit.outlet_location?.code ?? 'Toko baru'}{#if activeVisit.outlet_location?.address}, {activeVisit.outlet_location.address}{/if}
+                            {[
+                                outletCodeLabel(
+                                    activeVisit.outlet_location?.code,
+                                    activeVisit.outlet_location?.status,
+                                ),
+                                activeVisit.outlet_location?.address,
+                            ]
+                                .filter(Boolean)
+                                .join(', ') || 'Toko'}
                         </p>
                     </div>
-                    <div class="flex shrink-0 flex-col items-end gap-1">
-                        <span class={verificationMeta(activeVisit.verification_status).className}>
-                            {verificationMeta(activeVisit.verification_status).label}
-                        </span>
-                        {#if activeVisitWithinRadius !== null}
-                            <span
-                                class="{badgeBase} {activeVisitWithinRadius ? toneSuccess : toneWarning}"
-                            >
-                                {activeVisitWithinRadius ? 'Di dalam radius' : 'Di luar radius'}
-                            </span>
-                        {/if}
-                    </div>
+                    {#if activeVerifMeta || activeVisitWithinRadius !== null}
+                        <div class="flex shrink-0 flex-col items-end gap-1">
+                            {#if activeVerifMeta}
+                                <span class={activeVerifMeta.className}>
+                                    {activeVerifMeta.label}
+                                </span>
+                            {/if}
+                            {#if activeVisitWithinRadius !== null}
+                                <span
+                                    class="{badgeBase} {activeVisitWithinRadius ? toneSuccess : toneWarning}"
+                                >
+                                    {activeVisitWithinRadius ? 'Di dalam radius' : 'Di luar radius'}
+                                </span>
+                            {/if}
+                        </div>
+                    {/if}
                 </div>
 
                 <div class="mt-3 grid grid-cols-2 gap-2.5">
@@ -1192,7 +1272,15 @@
                         </p>
                         {#if selectedOutlet.address}
                             <p class="mt-0.5 text-xs text-white/75">
-                                {selectedOutlet.code ?? 'Toko baru'}, {selectedOutlet.address}
+                                {[
+                                    outletCodeLabel(
+                                        selectedOutlet.code,
+                                        selectedOutlet.status,
+                                    ),
+                                    selectedOutlet.address,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                             </p>
                         {/if}
                     </div>
@@ -1365,7 +1453,7 @@
                             <button
                                 type="button"
                                 class="shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors {isSelected
-                                    ? 'border-primary bg-primary text-white'
+                                    ? 'border-primary bg-primary text-primary-foreground'
                                     : 'border-border bg-background text-foreground hover:bg-muted'}"
                                 onclick={() => {
                                     selectedOutlet =
@@ -1405,6 +1493,7 @@
                                 outlet.distance_m !== null
                                     ? outlet.distance_m <= outlet.radius_m
                                     : null}
+                            {@const codeText = outletCodeLabel(outlet.code, outlet.status)}
                             <button
                                 type="button"
                                 class="w-full cursor-pointer rounded-xl border p-3 text-left transition-colors {isSelected
@@ -1428,14 +1517,14 @@
                                                     {within ? 'Di dalam radius' : 'Di luar radius'}
                                                 </span>
                                             {/if}
-                                            <span class="text-xs font-medium tabular-nums {isSelected ? 'text-primary' : 'text-muted-foreground'}">
+                                            <span class="text-xs font-medium tabular-nums {isSelected ? 'text-primary dark:text-[#e8b882]' : 'text-muted-foreground'}">
                                                 ±{Math.round(outlet.distance_m)} m
                                             </span>
                                         </div>
                                     {/if}
                                 </div>
                                 <p class="mt-0.5 text-xs text-muted-foreground">
-                                    {outlet.code ?? 'Toko baru'}, radius
+                                    {#if codeText}{codeText}, {/if}radius
                                     <span class="tabular-nums">{outlet.radius_m} m</span>,
                                     {outletStatusLabel(outlet.status)}
                                 </p>
@@ -1469,7 +1558,9 @@
                     <div class="py-3 first:pt-0 last:pb-0">
                         <div class="flex flex-wrap items-center gap-1.5">
                             <span class={statusMeta.className}>{statusMeta.label}</span>
-                            <span class={verifMeta.className}>{verifMeta.label}</span>
+                            {#if verifMeta}
+                                <span class={verifMeta.className}>{verifMeta.label}</span>
+                            {/if}
                             <span
                                 class="{badgeBase} {visit.is_within_radius ? toneSuccess : toneWarning}"
                             >
@@ -1505,7 +1596,7 @@
                     <h2 class="text-base font-medium text-foreground">Visit In</h2>
                     {#if selectedOutlet}
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                            <p class="text-sm font-medium text-primary">
+                            <p class="text-sm font-medium text-primary dark:text-[#e8b882]">
                                 {selectedOutlet.name}
                             </p>
                             {#if selectedOutletWithinRadius !== null}
@@ -1518,7 +1609,15 @@
                         </div>
                         {#if selectedOutlet.address}
                             <p class="text-xs text-muted-foreground">
-                                {selectedOutlet.code ?? 'Toko baru'}, {selectedOutlet.address}
+                                {[
+                                    outletCodeLabel(
+                                        selectedOutlet.code,
+                                        selectedOutlet.status,
+                                    ),
+                                    selectedOutlet.address,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                             </p>
                         {/if}
                     {/if}
@@ -1582,12 +1681,14 @@
 
                 <Button
                     type="button"
-                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
-                    disabled={selectedOutlet === null || submitting || visitActionBlocked}
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
+                    disabled={selectedOutlet === null || submitting || refreshingGps || visitActionBlocked}
                     onclick={submitVisitIn}
                 >
                     {#if submitting}
                         Memproses…
+                    {:else if refreshingGps}
+                        Memuat GPS…
                     {:else if selectedOutlet !== null}
                         Kirim Visit In
                     {:else}
@@ -1705,7 +1806,7 @@
 
                 <Button
                     type="button"
-                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17]"
+                    class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     disabled={submitting || inAppWarning}
                     onclick={() => submitNoo(false)}
                 >
@@ -1724,12 +1825,20 @@
                 <div class="flex flex-col gap-4">
                     <div class="pr-8">
                         <h2 class="text-base font-medium text-foreground">Visit Out</h2>
-                        <p class="mt-0.5 text-sm font-medium text-primary">
+                        <p class="mt-0.5 text-sm font-medium text-primary dark:text-[#e8b882]">
                             {activeVisit.outlet_location?.name ?? 'Toko'}
                         </p>
                         {#if activeVisit.outlet_location?.address}
                             <p class="text-xs text-muted-foreground">
-                                {activeVisit.outlet_location.code ?? 'Toko baru'}, {activeVisit.outlet_location.address}
+                                {[
+                                    outletCodeLabel(
+                                        activeVisit.outlet_location.code,
+                                        activeVisit.outlet_location.status,
+                                    ),
+                                    activeVisit.outlet_location.address,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                             </p>
                         {/if}
                     </div>
@@ -1752,11 +1861,15 @@
                     {@render gpsBox(
                         activeOutletRadius,
                         null,
-                        visitOutPoorAccuracy
-                            ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
+                        refreshingGps
+                            ? { label: 'Memuat ulang lokasi & sesi GPS…', className: 'text-muted-foreground' }
                             : gpsUnavailable
                               ? { label: 'GPS tidak tersedia. Aktifkan GPS lalu muat ulang.', className: 'font-medium text-red-700 dark:text-red-400' }
-                              : { label: 'Sinyal GPS siap. Jika di luar radius toko, catatan wajib minimal 10 karakter.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
+                              : isGpsTokenMissing || isGpsTokenExpired
+                                ? { label: 'Sesi GPS kedaluwarsa atau belum siap. Tekan Muat ulang GPS.', className: 'font-medium text-amber-800 dark:text-amber-300' }
+                                : visitOutPoorAccuracy
+                                  ? { label: 'Sinyal GPS lemah. Wajib isi catatan minimal 10 karakter.', className: 'font-medium text-amber-800 dark:text-amber-300' }
+                                  : { label: 'Sinyal GPS siap. Jika di luar radius toko, catatan wajib minimal 10 karakter.', className: 'font-medium text-emerald-700 dark:text-emerald-400' },
                     )}
 
                     <div>
@@ -1765,7 +1878,7 @@
                                 Kategori aktivitas
                             </p>
                             {#if selectedCategoryIds.length > 0}
-                                <span class="text-[11px] font-medium tabular-nums text-primary">
+                                <span class="text-[11px] font-medium tabular-nums text-primary dark:text-[#e8b882]">
                                     {selectedCategoryIds.length} dipilih
                                 </span>
                             {/if}
@@ -1860,11 +1973,17 @@
                     <div class="flex flex-col gap-2.5">
                         <Button
                             type="button"
-                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
-                            disabled={submitting || visitActionBlocked || !hasVisitOutInput}
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
+                            disabled={submitting || refreshingGps || visitActionBlocked || !hasVisitOutInput}
                             onclick={submitVisitOut}
                         >
-                            {submitting ? 'Memproses…' : 'Simpan Visit Out'}
+                            {#if submitting}
+                                Memproses…
+                            {:else if refreshingGps}
+                                Memuat GPS…
+                            {:else}
+                                Simpan Visit Out
+                            {/if}
                         </Button>
 
                         {#if canCancelNow}
@@ -1891,7 +2010,7 @@
                 <div class="flex flex-col gap-4">
                     <div class="pr-8">
                         <h2 class="text-base font-medium text-foreground">Batalkan Visit In</h2>
-                        <p class="mt-0.5 text-sm font-medium text-primary">
+                        <p class="mt-0.5 text-sm font-medium text-primary dark:text-[#e8b882]">
                             {activeVisit.outlet_location?.name ?? 'Toko'}
                         </p>
                         <p class="mt-0.5 text-xs text-muted-foreground">

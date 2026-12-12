@@ -3,11 +3,14 @@
     import Bell from '@lucide/svelte/icons/bell';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
+    import Camera from '@lucide/svelte/icons/camera';
+    import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
     import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import Clock from '@lucide/svelte/icons/clock';
     import Compass from '@lucide/svelte/icons/compass';
     import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
     import FileCheck from '@lucide/svelte/icons/file-check';
+    import FileText from '@lucide/svelte/icons/file-text';
     import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import LogOut from '@lucide/svelte/icons/log-out';
     import MapPin from '@lucide/svelte/icons/map-pin';
@@ -67,6 +70,31 @@
     let notifError = $state<string | null>(null);
     let profileMenuOpen = $state(false);
     let profileMenuContainerEl = $state<HTMLDivElement | null>(null);
+    let consentModalOpen = $state(false);
+
+    const consentAcceptedAt = $derived(
+        (authUser as { consent_accepted_at?: string | null } | null | undefined)
+            ?.consent_accepted_at ?? null,
+    );
+
+    const formattedConsentDate = $derived.by(() => {
+        if (!consentAcceptedAt) {
+            return null;
+        }
+        const parsed = new Date(consentAcceptedAt);
+        if (Number.isNaN(parsed.getTime())) {
+            return null;
+        }
+        return new Intl.DateTimeFormat('id-ID', {
+            dateStyle: 'long',
+            timeStyle: 'short',
+        }).format(parsed);
+    });
+
+    function openConsentModal(): void {
+        profileMenuOpen = false;
+        consentModalOpen = true;
+    }
 
     function toggleNotifications(): void {
         profileMenuOpen = false;
@@ -259,7 +287,7 @@
         },
         {
             id: 'menu-master-outlets',
-            title: 'Daftar Toko & Toko Baru',
+            title: 'Daftar Toko',
             section: 'Master Data',
             href: '/admin/master-data?tab=outlets',
             keywords: 'daftar toko outlet toko baru sales kunjungan verifikasi',
@@ -849,11 +877,15 @@
             if (profileMenuOpen) {
                 profileMenuOpen = false;
             }
+            if (consentModalOpen) {
+                consentModalOpen = false;
+            }
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             notifOpen = false;
             profileMenuOpen = false;
+            consentModalOpen = false;
             inputEl?.focus();
             inputEl?.select();
             isOpen = true;
@@ -888,7 +920,7 @@
     function badgeClasses(badge: ResultBadge, active: boolean): string {
         if (badge.mono) {
             return active
-                ? 'shrink-0 text-xs font-normal tabular-nums text-white/80'
+                ? 'shrink-0 text-xs font-normal tabular-nums text-primary-foreground/80'
                 : 'shrink-0 text-xs font-normal tabular-nums text-muted-foreground';
         }
 
@@ -896,12 +928,12 @@
             'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none';
 
         if (active) {
-            return `${base} border-white/25 bg-white/15 text-white`;
+            return `${base} border-primary-foreground/25 bg-primary-foreground/15 text-primary-foreground`;
         }
 
         const toneMap: Record<BadgeTone, string> = {
             neutral: 'border-border bg-muted text-muted-foreground',
-            primary: 'border-primary/25 bg-muted text-primary',
+            primary: 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]',
             success: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
             warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
             danger: 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300',
@@ -930,7 +962,7 @@
             class="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
         >
             {#if isLoading}
-                <LoaderCircle class="size-4 shrink-0 animate-spin text-primary" strokeWidth={1.5} />
+                <LoaderCircle class="size-4 shrink-0 animate-spin text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
             {:else}
                 <Search class="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
             {/if}
@@ -986,7 +1018,7 @@
                 id={LISTBOX_ID}
                 role="listbox"
                 aria-label="Hasil pencarian HR"
-                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10"
+                class="animate-pop-in absolute top-[calc(100%+0.5rem)] right-0 z-50 w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl shadow-black/10 dark:shadow-black/40"
             >
                 <div
                     bind:this={listboxEl}
@@ -1027,7 +1059,7 @@
                                                 <div class="flex min-w-0 flex-1 items-center gap-3">
                                                     <span
                                                         class="flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors {isActive
-                                                            ? 'bg-white/15 text-white'
+                                                            ? 'bg-primary-foreground/15 text-primary-foreground'
                                                             : 'bg-muted text-muted-foreground'}"
                                                     >
                                                         <GroupIcon class="size-4" strokeWidth={1.5} />
@@ -1037,7 +1069,7 @@
                                                         <div class="flex flex-wrap items-center gap-1.5">
                                                             <span
                                                                 class="truncate text-sm font-medium {isActive
-                                                                    ? 'text-white'
+                                                                    ? 'text-primary-foreground'
                                                                     : 'text-foreground'}"
                                                             >
                                                                 {entry.item.title}
@@ -1051,7 +1083,7 @@
                                                         {#if entry.item.subtitle}
                                                             <p
                                                                 class="mt-0.5 truncate text-xs {isActive
-                                                                    ? 'text-white/80'
+                                                                    ? 'text-primary-foreground/80'
                                                                     : 'text-muted-foreground'}"
                                                             >
                                                                 {entry.item.subtitle}
@@ -1062,7 +1094,7 @@
 
                                                 {#if isActive}
                                                     <CornerDownLeft
-                                                        class="size-3.5 shrink-0 text-white/85"
+                                                        class="size-3.5 shrink-0 text-primary-foreground/85"
                                                         strokeWidth={1.5}
                                                     />
                                                 {/if}
@@ -1077,7 +1109,7 @@
                             <div
                                 class="mt-2 flex items-center gap-2 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground"
                             >
-                                <LoaderCircle class="size-3.5 animate-spin text-primary" strokeWidth={1.5} />
+                                <LoaderCircle class="size-3.5 animate-spin text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                                 <span>Memperbarui hasil pencarian…</span>
                             </div>
                         {/if}
@@ -1142,7 +1174,9 @@
             <button
                 type="button"
                 onclick={toggleNotifications}
-                aria-label="Notifikasi"
+                aria-label={unreadNotifications > 0
+                    ? `Notifikasi (${unreadNotifications} belum dibaca)`
+                    : 'Notifikasi'}
                 aria-expanded={notifOpen}
                 aria-haspopup="dialog"
                 title="Notifikasi"
@@ -1150,9 +1184,10 @@
                     ? 'border-primary/50 bg-muted/60'
                     : ''}"
             >
-                <Bell class="size-4" />
+                <Bell class="size-4" aria-hidden="true" />
                 {#if unreadNotifications > 0}
                     <span
+                        aria-hidden="true"
                         class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] leading-4 font-semibold text-destructive-foreground ring-2 ring-background"
                     >
                         {unreadNotifications > 9 ? '9+' : unreadNotifications}
@@ -1175,7 +1210,7 @@
                             </span>
                             {#if unreadNotifications > 0}
                                 <span
-                                    class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary dark:bg-primary/15"
+                                    class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary dark:bg-[#e8b882]/15 dark:text-[#e8b882]"
                                 >
                                     {unreadNotifications} baru
                                 </span>
@@ -1186,7 +1221,7 @@
                                 type="button"
                                 disabled={notifBusy}
                                 onclick={handleMarkAllRead}
-                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                                class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#e8b882]"
                             >
                                 Tandai semua dibaca
                             </button>
@@ -1269,7 +1304,7 @@
         <div bind:this={profileMenuContainerEl} class="relative shrink-0">
             <button
                 type="button"
-                aria-label="Menu profil"
+                aria-label={`Menu profil ${userName}`}
                 aria-haspopup="menu"
                 aria-expanded={profileMenuOpen}
                 title={userName}
@@ -1278,16 +1313,19 @@
                     ? 'border-primary/50 bg-muted/60'
                     : 'border-border bg-card hover:border-primary/40 hover:bg-muted/60'}"
             >
-                <Avatar class="size-7 shrink-0 border border-border/60">
-                    {#if profilePhotoUrl}
-                        <AvatarImage src={profilePhotoUrl} alt={userName} />
-                    {/if}
-                    <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary">
-                        {userInitials}
-                    </AvatarFallback>
-                </Avatar>
+                <span aria-hidden="true" class="inline-flex shrink-0">
+                    <Avatar class="size-7 shrink-0 border border-border/60">
+                        {#if profilePhotoUrl}
+                            <AvatarImage src={profilePhotoUrl} alt="" class="object-cover" />
+                        {/if}
+                        <AvatarFallback class="bg-primary/15 text-[11px] font-semibold text-primary dark:bg-[#e8b882]/15 dark:text-[#e8b882]">
+                            {userInitials}
+                        </AvatarFallback>
+                    </Avatar>
+                </span>
                 <span class="hidden max-w-36 truncate md:inline">{userName}</span>
                 <ChevronDown
+                    aria-hidden="true"
                     class="hidden size-3.5 text-muted-foreground transition-transform md:inline {profileMenuOpen ? 'rotate-180' : ''}"
                     strokeWidth={1.75}
                 />
@@ -1329,15 +1367,15 @@
                             <ShieldCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
                             <span>Keamanan</span>
                         </Link>
-                        <Link
-                            href="/consent"
+                        <button
+                            type="button"
                             role="menuitem"
-                            onclick={() => (profileMenuOpen = false)}
-                            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            onclick={openConsentModal}
+                            class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
                         >
                             <FileCheck class="size-4 text-muted-foreground" strokeWidth={1.75} />
                             <span>Perizinan</span>
-                        </Link>
+                        </button>
                         <Link
                             href="/settings/appearance"
                             role="menuitem"
@@ -1365,3 +1403,121 @@
         </div>
     </div>
 </header>
+
+{#if consentModalOpen}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="consent-modal-title"
+        tabindex="-1"
+        onclick={(event) => {
+            if (event.target === event.currentTarget) {
+                consentModalOpen = false;
+            }
+        }}
+        onkeydown={(event) => {
+            if (event.key === 'Escape') {
+                consentModalOpen = false;
+            }
+        }}
+    >
+        <div
+            class="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl"
+        >
+            <div class="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
+                <div>
+                    <h2 id="consent-modal-title" class="text-base font-semibold text-foreground">
+                        Perizinan &amp; Data Pribadi
+                    </h2>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                        Ringkasan izin data yang digunakan untuk pencatatan kehadiran PT. LSI.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onclick={() => (consentModalOpen = false)}
+                    aria-label="Tutup pop-up perizinan"
+                    class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            <div class="space-y-3.5 px-5 py-4">
+                <div
+                    class="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-xs text-emerald-800 dark:text-emerald-300"
+                >
+                    <CheckCircle2 class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <div>
+                        <p class="font-semibold">Persetujuan sudah aktif</p>
+                        <p class="mt-0.5 leading-relaxed opacity-90">
+                            {#if formattedConsentDate}
+                                Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran pada
+                                <span class="font-medium">{formattedConsentDate}</span>.
+                            {:else}
+                                Anda telah menyetujui kebijakan akses kamera, lokasi GPS, dan data kehadiran.
+                            {/if}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="divide-y divide-border/70 rounded-xl border border-border bg-muted/20">
+                    <div class="flex items-start gap-3 px-3.5 py-3">
+                        <span
+                            class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        >
+                            <MapPin class="size-4" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold text-foreground">Lokasi GPS</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Dipakai saat absen kantor atau kunjungan toko.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3 px-3.5 py-3">
+                        <span
+                            class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        >
+                            <Camera class="size-4" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold text-foreground">Foto kamera langsung</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Diambil langsung sebagai bukti kehadiran.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3 px-3.5 py-3">
+                        <span
+                            class="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        >
+                            <FileText class="size-4" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold text-foreground">Surat dokter (SKD)</p>
+                            <p class="mt-0.5 text-xs text-muted-foreground">
+                                Hanya saat Anda mengajukan izin sakit.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <p class="text-[11px] leading-relaxed text-muted-foreground">
+                    Data dikelola sesuai UU PDP dan hanya digunakan untuk keperluan absensi serta administrasi HR PT. LSI.
+                </p>
+            </div>
+
+            <div class="flex justify-end border-t border-border/70 bg-muted/20 px-5 py-3">
+                <button
+                    type="button"
+                    onclick={() => (consentModalOpen = false)}
+                    class="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                    Tutup
+                </button>
+            </div>
+        </div>
+    </div>
+{/if}

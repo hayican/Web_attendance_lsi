@@ -3,11 +3,13 @@
     import { page, router } from '@inertiajs/svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import CalendarDays from '@lucide/svelte/icons/calendar-days';
+    import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import CircleCheck from '@lucide/svelte/icons/circle-check';
     import FileText from '@lucide/svelte/icons/file-text';
     import Paperclip from '@lucide/svelte/icons/paperclip';
     import Plus from '@lucide/svelte/icons/plus';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import StatusNotificationCard from '@/components/StatusNotificationCard.svelte';
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -15,6 +17,7 @@
     import { Input } from '@/components/ui/input';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { readXsrfToken } from '@/lib/gpsClient';
+    import { getStatusHint } from '@/lib/statusHints';
     import { notify } from '@/lib/statusNotify.svelte';
 
     type LeaveType = 'CUTI' | 'IZIN' | 'SAKIT';
@@ -56,7 +59,7 @@
     };
 
     type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
-    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'neutral';
+    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'holiday' | 'neutral';
 
     type CalendarDayItem = {
         date: string;
@@ -140,8 +143,8 @@
         'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300';
     const toneError =
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
-    const toneBrand = 'border-primary/30 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
+    const toneBrand = 'border-primary/30 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     function typeMeta(type: LeaveType): { label: string; className: string } {
@@ -186,7 +189,8 @@
     }
 
     function formatDays(value: string | number): string {
-        const days = Number(value);
+        const raw = Number(value);
+        const days = Number.isFinite(raw) ? (Math.abs(raw) < 0.05 ? 0 : raw) : 0;
 
         return Number.isInteger(days) ? String(days) : days.toFixed(1);
     }
@@ -365,6 +369,7 @@
     }
 
     function openForm() {
+        isAttendanceForm = false;
         formOpen = true;
         pageFeedback = null;
         serverWarnings = [];
@@ -544,12 +549,12 @@
         type: AttendanceRequestType | null;
     } {
         const params = new URL(url, 'http://localhost').searchParams;
-        const rawDate = initialDate ?? params.get('date');
+        const rawDate = initialDate || params.get('date');
         const dateParam = rawDate ? rawDate.slice(0, 10) : null;
         const validType = normalizeRequestType(
-            initialType ?? params.get('type'),
+            initialType || params.get('type'),
         );
-        const rawTab = initialTab ?? params.get('tab');
+        const rawTab = initialTab || params.get('tab');
         const tab: ActiveTab =
             rawTab === 'absensi' || dateParam !== null ? 'absensi' : 'cuti';
 
@@ -781,8 +786,10 @@
                     return 'border-emerald-200 bg-emerald-50/60 text-emerald-700/70 opacity-60 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-400/70';
                 case 'leave':
                     return 'border-blue-200 bg-blue-50/60 text-blue-700/70 opacity-60 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-400/70';
+                case 'holiday':
+                    return 'border-stone-300 bg-stone-200/90 text-stone-700 opacity-80 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300';
                 default:
-                    return 'border-border bg-muted/50 text-muted-foreground opacity-55';
+                    return 'border-border bg-background text-muted-foreground opacity-55';
             }
         }
 
@@ -992,7 +999,7 @@
         </div>
     {/if}
 
-    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white">
+    <section class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]">
         <div class="flex items-start justify-between gap-3">
             <div>
                 <p class="text-xs text-white/80">
@@ -1060,7 +1067,9 @@
             Prorata {Number(balance.prorated_deduction) > 0
                 ? `-${formatDays(balance.prorated_deduction)}`
                 : '0'}, Cuti bersama
-            -{formatDays(balance.collective_leave_deduction)}{#if balance.adjustment_days !== 0},
+            {Number(balance.collective_leave_deduction) > 0
+                ? `-${formatDays(balance.collective_leave_deduction)}`
+                : '0'}{#if balance.adjustment_days !== 0},
                 Penyesuaian {balance.adjustment_days > 0 ? '+' : ''}{formatDays(
                     balance.adjustment_days,
                 )}{/if}
@@ -1099,43 +1108,34 @@
                 <h2 class="text-base font-medium text-foreground">
                     Riwayat pengajuan
                 </h2>
-                <div class="flex items-center gap-1 rounded-lg border border-border bg-muted p-0.5 text-[11px]">
-                    <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
-                        'all'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (historyFilter = 'all')}
+                <div class="relative shrink-0">
+                    <select
+                        bind:value={historyFilter}
+                        aria-label="Filter riwayat pengajuan"
+                        class="h-9 cursor-pointer appearance-none rounded-[10px] border border-input bg-card pr-8 pl-3 text-xs font-medium text-foreground shadow-2xs transition-colors outline-none hover:bg-muted/50 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
                     >
-                        Semua ({requests.length + attendanceRequests.length})
-                    </button>
-                    <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
-                        'leave'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (historyFilter = 'leave')}
-                    >
-                        Cuti/Izin ({requests.length})
-                    </button>
-                    <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {historyFilter ===
-                        'attendance'
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (historyFilter = 'attendance')}
-                    >
-                        Absensi ({attendanceRequests.length})
-                    </button>
+                        <option value="all">
+                            Semua ({requests.length + attendanceRequests.length})
+                        </option>
+                        <option value="leave">
+                            Cuti/Izin ({requests.length})
+                        </option>
+                        <option value="attendance">
+                            Absensi ({attendanceRequests.length})
+                        </option>
+                    </select>
+                    <ChevronDown
+                        class="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                    />
                 </div>
             </div>
 
             {#if historyFilter !== 'leave' && attendanceRequests.length > 0}
                 {#each attendanceRequests as item (item.id)}
                     {@const statusInfo = statusMeta(item.status)}
+                    {@const attStatusHint = getStatusHint(item.status)}
                     <article
                         class="rounded-2xl border border-border bg-card p-4"
                     >
@@ -1159,7 +1159,10 @@
                                 </div>
                             </div>
                             <span class={statusInfo.className}>
-                                {statusInfo.label}
+                                <span>{statusInfo.label}</span>
+                                {#if attStatusHint}
+                                    <InfoTooltip text={attStatusHint} label="Info {statusInfo.label}" />
+                                {/if}
                             </span>
                         </div>
 
@@ -1182,7 +1185,7 @@
                                         href={url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        class="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                                        class="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]"
                                     >
                                         <Paperclip class="size-3.5" strokeWidth={1.5} />
                                         {attachmentLinksOf(item).length > 1
@@ -1201,8 +1204,10 @@
                                     Ditinjau oleh {item.reviewer.name}
                                 {:else if item.status === 'CANCELLED'}
                                     Dibatalkan oleh karyawan
-                                {:else}
+                                {:else if item.status === 'PENDING'}
                                     Menunggu cek HR
+                                {:else}
+                                    {statusInfo.label}
                                 {/if}
                             </span>
 
@@ -1248,6 +1253,7 @@
                 {#each requests as item (item.id)}
                     {@const typeInfo = typeMeta(item.type)}
                     {@const statusInfo = statusMeta(item.status)}
+                    {@const leaveStatusHint = getStatusHint(item.status)}
                     {@const cancelledDays = item.days.filter(
                         (day) => day.status === 'CANCELLED',
                     )}
@@ -1272,7 +1278,10 @@
                                 </p>
                             </div>
                             <span class={statusInfo.className}>
-                                {statusInfo.label}
+                                <span>{statusInfo.label}</span>
+                                {#if leaveStatusHint}
+                                    <InfoTooltip text={leaveStatusHint} label="Info {statusInfo.label}" />
+                                {/if}
                             </span>
                         </div>
 
@@ -1311,7 +1320,7 @@
                                 href={item.attachment_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                                class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]"
                             >
                                 <Paperclip class="size-3.5" strokeWidth={1.5} />
                                 {item.type === 'SAKIT'
@@ -1332,8 +1341,10 @@
                                     Ditinjau oleh {item.reviewer.name}
                                 {:else if item.status === 'CANCELLED'}
                                     Dibatalkan oleh karyawan
-                                {:else}
+                                {:else if item.status === 'PENDING'}
                                     Menunggu cek HR
+                                {:else}
+                                    {statusInfo.label}
                                 {/if}
                             </span>
 
@@ -1391,7 +1402,7 @@
                     type="button"
                     class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {!isAttendanceForm &&
                     type === option.value
-                        ? 'border-primary bg-primary text-white'
+                        ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border bg-background text-foreground hover:bg-muted'}"
                     onclick={() => {
                         isAttendanceForm = false;
@@ -1404,7 +1415,7 @@
             <button
                 type="button"
                 class="h-11 cursor-pointer rounded-[10px] border px-3 text-xs font-medium transition-colors {isAttendanceForm
-                    ? 'border-primary bg-primary text-white'
+                    ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-border bg-background text-foreground hover:bg-muted'}"
                 onclick={() => {
                     isAttendanceForm = true;
@@ -1610,7 +1621,7 @@
 
         <Button
             type="button"
-            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
             disabled={!canSubmit}
             onclick={submitLeave}
         >
@@ -1669,7 +1680,7 @@
                         </span>
                         — {selectedAttDay.label}
                         {#if selectedAttDay.shift_start && selectedAttDay.shift_end}
-                            <span class="ml-1 font-medium text-primary tabular-nums">
+                            <span class="ml-1 font-medium text-primary tabular-nums dark:text-[#e8b882]">
                                 (Shift {selectedAttDay.shift_code ?? ''}: {selectedAttDay.shift_start}–{selectedAttDay.shift_end})
                             </span>
                         {/if}
@@ -1692,7 +1703,7 @@
                         disabled={!allowed}
                         class="h-11 rounded-[10px] border px-2 text-xs font-medium transition-colors {allowed
                             ? attRequestType === opt.value
-                                ? 'cursor-pointer border-primary bg-primary text-white'
+                                ? 'cursor-pointer border-primary bg-primary text-primary-foreground'
                                 : 'cursor-pointer border-border bg-background text-foreground hover:bg-muted'
                             : 'cursor-not-allowed border-border bg-muted/50 text-muted-foreground opacity-50'}"
                         onclick={() => {
@@ -1894,7 +1905,7 @@
 
         <Button
             type="button"
-            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
             disabled={!canSubmitAttendance}
             onclick={submitAttendanceRequest}
         >

@@ -15,4 +15,4 @@
     const props = $props();
 </script>
 
-<OfficeProfil {...props} />
+<OfficeProfil {...props} showSettingsSection={false} />

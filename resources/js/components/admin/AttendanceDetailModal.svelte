@@ -166,8 +166,10 @@
     import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import X from '@lucide/svelte/icons/x';
     import VerificationMap from '@/components/VerificationMap.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import { getStatusHint } from '@/lib/statusHints';
 
     let {
         item = null,
@@ -366,7 +368,13 @@
                             {#if flags.length > 0}
                                 <div class="mt-1.5 flex flex-wrap gap-1">
                                     {#each flags as fl (fl)}
-                                        <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
+                                        {@const hint = getStatusHint(fl)}
+                                        <span class={flagBadgeClass(fl)}>
+                                            <span>{flagLabel(fl)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(fl)}" />
+                                            {/if}
+                                        </span>
                                     {/each}
                                 </div>
                             {/if}

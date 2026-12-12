@@ -14,16 +14,11 @@
     import { onDestroy } from 'svelte';
     import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
     import Calendar from '@lucide/svelte/icons/calendar';
-    import CalendarCheck from '@lucide/svelte/icons/calendar-check';
-    import Database from '@lucide/svelte/icons/database';
-    import Download from '@lucide/svelte/icons/download';
     import FileCheck from '@lucide/svelte/icons/file-check';
-    import History from '@lucide/svelte/icons/history';
     import MapPin from '@lucide/svelte/icons/map-pin';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
-    import Store from '@lucide/svelte/icons/store';
     import AttendanceDetailModal, {
         fetchRecapDetail,
         flagBadgeClass,
@@ -33,9 +28,11 @@
         type AttendanceDetailItem,
     } from '@/components/admin/AttendanceDetailModal.svelte';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { readXsrfToken, requestFreshGps, type FreshGpsResult } from '@/lib/gpsClient';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type QueueItem = {
         kind: 'attendance';
@@ -125,8 +122,6 @@
         selectedDate: string;
         todayDate: string;
         showSingleHrBanner: boolean;
-        pendingLeaveCount: number;
-        pendingNooCount: number;
         activeHolidays: ActiveHoliday[];
         dailyRecap: RecapRow[];
         salesVisits: SalesVisitRow[];
@@ -142,8 +137,6 @@
         selectedDate,
         todayDate,
         showSingleHrBanner,
-        pendingLeaveCount,
-        pendingNooCount,
         activeHolidays,
         dailyRecap,
         salesVisits,
@@ -157,7 +150,7 @@
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
-    let filterDate = $state('');
+    let filterDate = $derived(selectedDate);
     let recapSearch = $state('');
     let filterBranch = $state('');
     let filterRole = $state('');
@@ -178,10 +171,6 @@
     let manualOut = $state('');
     let manualReason = $state('');
 
-    let exportStart = $state('');
-    let exportEnd = $state('');
-    let includeUnverifiedSales = $state(false);
-    let exportFormat = $state<'xlsx' | 'csv'>('xlsx');
     let correctTarget = $state<RecapRow | null>(null);
     let correctError = $state<string | null>(null);
     let correctReason = $state('');
@@ -190,14 +179,85 @@
     let correctVisitTarget = $state<SalesVisitRow | null>(null);
     let correctVisitError = $state<string | null>(null);
     let correctVisitReason = $state('');
-    let exportConfirm = $state<{ url: string; message: string } | null>(null);
     let bulkApproveConfirm = $state(false);
-    let exporting = $state<'office' | 'sales' | 'audit' | null>(null);
-    let exportStatus = $state<string | null>(null);
     let gpsState = $state<FreshGpsResult | null>(null);
     let gpsLoading = $state(false);
     let feedback = $state<string | null>(null);
+    let feedbackSuccess = $state<string | null>(null);
     let busy = $state(false);
+
+    let consentModalOpen = $state(false);
+    let consentScope = $state<'all' | 'user'>('all');
+    let consentUserId = $state<number | ''>('');
+    let consentBusy = $state(false);
+    let consentError = $state<string | null>(null);
+
+    const consentEligibleEmployees = $derived(
+        dailyRecap.filter((row) => row.user_id !== currentUserId),
+    );
+
+    function openConsentModal() {
+        consentScope = 'all';
+        consentUserId = '';
+        consentError = null;
+        consentModalOpen = true;
+    }
+
+    async function submitConsentRequest() {
+        if (consentScope === 'user' && !consentUserId) {
+            consentError = 'Pilih karyawan terlebih dahulu.';
+            return;
+        }
+        consentBusy = true;
+        consentError = null;
+        feedback = null;
+        feedbackSuccess = null;
+
+        try {
+            const payload =
+                consentScope === 'user'
+                    ? { scope: 'user', user_id: Number(consentUserId) }
+                    : { scope: 'all' };
+            const res = await fetch('/admin/consent/request', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            if (!res.ok) {
+                const firstErr = data.errors
+                    ? Object.values(data.errors).flat()[0]
+                    : undefined;
+                const msg =
+                    firstErr ||
+                    data.message ||
+                    'Gagal mengirim permintaan perizinan.';
+                consentError = msg;
+                feedback = msg;
+                return;
+            }
+            consentModalOpen = false;
+            feedbackSuccess =
+                data.message ||
+                (consentScope === 'all'
+                    ? 'Permintaan perizinan ulang berhasil dikirim ke semua karyawan aktif.'
+                    : 'Permintaan perizinan ulang berhasil dikirim ke karyawan terpilih.');
+        } catch {
+            const msg = 'Koneksi bermasalah. Gagal mengirim permintaan perizinan.';
+            consentError = msg;
+            feedback = msg;
+        } finally {
+            consentBusy = false;
+        }
+    }
 
     let detailItem = $state<AttendanceDetailItem | null>(null);
     let detailLoading = $state(false);
@@ -266,12 +326,7 @@
     }
 
     $effect(() => {
-        if (!filterDate) {
-            filterDate = selectedDate;
-            manualDate = selectedDate;
-            exportStart = selectedDate;
-            exportEnd = selectedDate;
-        }
+        if (!manualDate) manualDate = selectedDate;
     });
 
     const branches = $derived(
@@ -320,17 +375,26 @@
             .map((q) => ({ kind: q.kind, id: q.id, phase: q.phase })),
     );
 
-    const kpi = $derived({
-        total: dailyRecap.length,
-        hadir: dailyRecap.filter((r) => r.attendance_status === 'Hadir').length,
-        terlambat: dailyRecap.filter((r) => r.attendance_status === 'Terlambat')
-            .length,
-        absen: dailyRecap.filter(
-            (r) =>
-                r.attendance_status.startsWith('Belum Absen') ||
-                r.attendance_status.startsWith('Alpa'),
-        ).length,
-        review: pendingQueue.length,
+    const kpi = $derived.by(() => {
+        const tepatWaktu = dailyRecap.filter(
+            (r) => r.attendance_status === 'Hadir',
+        ).length;
+        const terlambat = dailyRecap.filter(
+            (r) => r.attendance_status === 'Terlambat',
+        ).length;
+
+        return {
+            total: dailyRecap.length,
+            tepatWaktu,
+            hadir: tepatWaktu + terlambat,
+            terlambat,
+            absen: dailyRecap.filter(
+                (r) =>
+                    r.attendance_status.startsWith('Belum Absen') ||
+                    r.attendance_status.startsWith('Alpa'),
+            ).length,
+            review: pendingQueue.length,
+        };
     });
 
     const badgeBase =
@@ -348,7 +412,7 @@
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-primary bg-muted border-primary/25`;
+            return `${badgeBase} text-primary bg-muted border-primary/25 dark:text-[#e8b882] dark:border-[#e8b882]/30`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
             return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
@@ -389,7 +453,14 @@
     }
 
     function applyDateFilter() {
-        if (filterDate && filterDate !== selectedDate) {
+        if (!filterDate) {
+            filterDate = todayDate;
+            if (selectedDate !== todayDate) {
+                router.get('/admin/dashboard', { date: todayDate });
+            }
+            return;
+        }
+        if (filterDate !== selectedDate) {
             router.get('/admin/dashboard', { date: filterDate });
         }
     }
@@ -538,83 +609,6 @@
         }
     }
 
-    async function saveResponse(res: Response) {
-        if (!res.ok) {
-            feedback = 'Unduhan gagal. Coba lagi.';
-            return;
-        }
-
-        const disposition = res.headers.get('Content-Disposition') ?? '';
-        const filename =
-            /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1] ??
-            `export.${exportFormat}`;
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(await res.blob());
-        link.download = filename;
-        link.click();
-        URL.revokeObjectURL(link.href);
-    }
-
-    const exportLabels: Record<'office' | 'sales' | 'audit', string> = {
-        office: 'Ekspor Kehadiran',
-        sales: 'Rekap Kunjungan',
-        audit: 'Audit Internal',
-    };
-
-    function exportKind(path: string): 'office' | 'sales' | 'audit' {
-        if (path.includes('sales-visits')) return 'sales';
-        if (path.includes('audit')) return 'audit';
-        return 'office';
-    }
-
-    async function exportFile(path: string) {
-        const kind = exportKind(path);
-        const label = exportLabels[kind];
-        let url = `${path}?start_date=${exportStart}&end_date=${exportEnd}&format=${exportFormat}`;
-        if (kind === 'sales' && includeUnverifiedSales) {
-            url += '&include_unverified=1';
-        }
-
-        exporting = kind;
-        exportStatus = `Menyiapkan ekspor ${label}…`;
-        try {
-            const res = await fetch(url, { credentials: 'same-origin' });
-            if (res.status === 409) {
-                const data = (await res.json()) as { message: string };
-                exportConfirm = { url, message: data.message };
-                exportStatus = null;
-                return;
-            }
-            // Reuse this single response: re-requesting the URL would generate the file twice.
-            await saveResponse(res);
-            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
-        } catch {
-            feedback = 'Ekspor gagal. Periksa koneksi lalu coba lagi.';
-            exportStatus = null;
-        } finally {
-            exporting = null;
-        }
-    }
-
-    async function confirmExport() {
-        if (!exportConfirm) return;
-        const targetUrl = `${exportConfirm.url}&confirm_pending=1`;
-        const kind = exportKind(targetUrl);
-        const label = exportLabels[kind];
-        exportConfirm = null;
-        busy = true;
-        exporting = kind;
-        exportStatus = `Menyiapkan ekspor ${label}…`;
-        try {
-            const res = await fetch(targetUrl, { credentials: 'same-origin' });
-            await saveResponse(res);
-            exportStatus = res.ok ? `Ekspor ${label} selesai diunduh.` : null;
-        } finally {
-            busy = false;
-            exporting = null;
-        }
-    }
-
     async function submitCorrection() {
         if (!correctTarget || !correctTarget.rejected_log_id || !correctTarget.rejected_phase) return;
         if (correctReason.trim().length < 3) {
@@ -740,7 +734,7 @@
                     </span>
                 {/each}
             </div>
-            <Link href="/admin/master-data" class="text-xs font-medium text-primary underline-offset-2 hover:underline">
+            <Link href="/admin/master-data" class="text-xs font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]">
                 Kelola hari libur
             </Link>
         </div>
@@ -755,7 +749,7 @@
             <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span class="tabular-nums">Periode: {selectedDate}</span>
                 <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-foreground">
-                    <MapPin class="size-3.5 text-primary" strokeWidth={1.5} />
+                    <MapPin class="size-3.5 text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                     {#if gpsLoading}
                         Mengambil GPS…
                     {:else if gpsState?.lat !== null && gpsState?.lng !== null && gpsState}
@@ -767,8 +761,9 @@
                     {/if}
                     <button
                         type="button"
+                        aria-label="Muat ulang GPS"
                         title="Muat ulang GPS"
-                        class="ml-0.5 cursor-pointer text-muted-foreground transition-colors hover:text-primary"
+                        class="ml-0.5 cursor-pointer text-muted-foreground transition-colors hover:text-primary dark:hover:text-[#e8b882]"
                         disabled={gpsLoading}
                         onclick={refreshAdminGps}
                     >
@@ -778,163 +773,41 @@
             </div>
         </div>
 
-        <Link
-            href="/admin/absen-saya"
-            class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17]"
-        >
-            <MapPin class="size-4" strokeWidth={1.5} />
-            Absen saya
-        </Link>
-    </div>
-
-    <!-- Export Panel -->
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
-        <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-medium text-foreground">Ekspor laporan</span>
-            <Input
-                type="date"
-                bind:value={exportStart}
-                class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
-            />
-            <span class="text-xs text-muted-foreground">–</span>
-            <Input
-                type="date"
-                bind:value={exportEnd}
-                class="h-9 w-36 rounded-[10px] bg-background text-xs tabular-nums"
-            />
-            <select
-                bind:value={exportFormat}
-                aria-label="Format ekspor"
-                class="h-9 cursor-pointer rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-                <option value="xlsx">Excel (.xlsx)</option>
-                <option value="csv">CSV (.csv)</option>
-            </select>
-            <label class="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-                <input type="checkbox" bind:checked={includeUnverifiedSales} class="rounded border-input" />
-                <span>Sertakan kunjungan perlu cek / ditolak</span>
-            </label>
-        </div>
-
         <div class="flex flex-wrap items-center gap-2">
             <Button
-                size="sm"
-                disabled={busy || exporting !== null}
-                aria-busy={exporting === 'office'}
-                class="h-9 cursor-pointer rounded-[10px] bg-primary px-3 text-xs font-medium text-white hover:bg-[#4E2E17] disabled:cursor-wait"
-                onclick={() => exportFile('/admin/exports/office-attendance')}
-            >
-                {#if exporting === 'office'}
-                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                {:else}
-                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
-                {/if}
-                Ekspor Kehadiran
-            </Button>
-            <Button
-                size="sm"
+                type="button"
                 variant="outline"
-                disabled={busy || exporting !== null}
-                aria-busy={exporting === 'sales'}
-                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
-                onclick={() => exportFile('/admin/exports/sales-visits')}
+                class="h-10 cursor-pointer rounded-[10px] px-3.5 text-xs font-medium"
+                onclick={openConsentModal}
             >
-                {#if exporting === 'sales'}
-                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                {:else}
-                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
-                {/if}
-                Rekap Kunjungan
+                <FileCheck class="mr-1.5 size-4" strokeWidth={1.5} />
+                Minta Perizinan
             </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                disabled={busy || exporting !== null}
-                aria-busy={exporting === 'audit'}
-                class="h-9 cursor-pointer rounded-[10px] px-3 text-xs font-medium disabled:cursor-wait"
-                onclick={() => exportFile('/admin/exports/audit')}
+            <Link
+                href="/admin/absen-saya"
+                class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90"
             >
-                {#if exporting === 'audit'}
-                    <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                {:else}
-                    <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
-                {/if}
-                Audit Internal
-            </Button>
+                <MapPin class="size-4" strokeWidth={1.5} />
+                Absen saya
+            </Link>
         </div>
-
-        {#if exportStatus}
-            <p
-                class="w-full text-[11px] font-medium text-muted-foreground"
-                role="status"
-                aria-live="polite"
-            >
-                {exportStatus}
-            </p>
-        {/if}
-    </div>
-
-    <!-- Quick Links & Operational Queue Strip -->
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Link
-            href="/admin/leaves"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <CalendarCheck class="size-4 text-primary" strokeWidth={1.5} />
-                Persetujuan cuti/izin
-            </span>
-            <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {pendingLeaveCount > 0
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                    : 'bg-muted text-muted-foreground'}"
-            >
-                {pendingLeaveCount}
-            </span>
-        </Link>
-        <Link
-            href="/admin/master-data"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <Store class="size-4 text-primary" strokeWidth={1.5} />
-                Data master &amp; toko
-            </span>
-            <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums {pendingNooCount > 0
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                    : 'bg-muted text-muted-foreground'}"
-            >
-                {pendingNooCount} baru
-            </span>
-        </Link>
-        <Link
-            href="/admin/export-mapping"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <FileCheck class="size-4 text-primary" strokeWidth={1.5} />
-                Mapping Kode Ekspor
-            </span>
-            <Database class="size-4 text-muted-foreground" strokeWidth={1.5} />
-        </Link>
-        <Link
-            href="/admin/audit-logs"
-            class="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs transition-colors hover:border-primary/40"
-        >
-            <span class="flex items-center gap-2.5 font-medium text-foreground">
-                <History class="size-4 text-primary" strokeWidth={1.5} />
-                Riwayat audit
-            </span>
-            <span class="text-xs text-muted-foreground">Terverifikasi</span>
-        </Link>
     </div>
 
     {#if feedback}
         <div
+            role="alert"
             class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
         >
             {feedback}
+        </div>
+    {/if}
+
+    {#if feedbackSuccess}
+        <div
+            role="status"
+            class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+        >
+            {feedbackSuccess}
         </div>
     {/if}
 
@@ -967,7 +840,7 @@
             </div>
             <div class="rounded-2xl border border-border bg-card p-4">
                 <p class="text-xs text-muted-foreground">Antrean review</p>
-                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-primary">
+                <p class="mt-2 text-2xl leading-none font-medium tabular-nums text-primary dark:text-[#e8b882]">
                     {kpi.review}
                 </p>
             </div>
@@ -977,6 +850,7 @@
             {@const pctHadir = Math.round((kpi.hadir / kpi.total) * 100)}
             {@const pctTelat = Math.round((kpi.terlambat / kpi.total) * 100)}
             {@const pctAbsen = Math.round((kpi.absen / kpi.total) * 100)}
+            {@const barScale = Math.max(100, pctHadir + pctTelat + pctAbsen)}
             <div class="rounded-2xl border border-border bg-card p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span class="font-medium text-foreground">Proporsi kehadiran hari ini</span>
@@ -997,13 +871,13 @@
                 </div>
                 <div class="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
                     {#if pctHadir > 0}
-                        <div class="h-full bg-success" style={`width: ${pctHadir}%`}></div>
+                        <div class="h-full bg-success" style={`width: ${(pctHadir / barScale) * 100}%`}></div>
                     {/if}
                     {#if pctTelat > 0}
-                        <div class="h-full bg-warning" style={`width: ${pctTelat}%`}></div>
+                        <div class="h-full bg-warning" style={`width: ${(pctTelat / barScale) * 100}%`}></div>
                     {/if}
                     {#if pctAbsen > 0}
-                        <div class="h-full bg-danger" style={`width: ${pctAbsen}%`}></div>
+                        <div class="h-full bg-danger" style={`width: ${(pctAbsen / barScale) * 100}%`}></div>
                     {/if}
                 </div>
             </div>
@@ -1020,7 +894,7 @@
                 <Button
                     size="sm"
                     disabled={busy || eligibleBulkItems.length === 0}
-                    class="h-9 cursor-pointer rounded-[10px] bg-success px-3.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    class="h-9 cursor-pointer rounded-[10px] bg-emerald-700 px-3.5 text-xs font-medium text-white hover:bg-emerald-800"
                     onclick={() => {
                         bulkApproveConfirm = true;
                     }}
@@ -1038,25 +912,36 @@
             <div class="space-y-2">
                 {#each filteredQueue as item (itemKey(item))}
                     {@const isSelf = item.user_id === currentUserId}
+                    {@const bulkDisabled = !item.bulk_eligible || isSelf}
                     <div
                         class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5"
                     >
                         <div class="flex items-center gap-2.5">
-                            <input
-                                type="checkbox"
-                                disabled={!item.bulk_eligible || isSelf}
-                                checked={selectedKeys.includes(itemKey(item))}
-                                aria-label="Pilih {item.name}"
-                                onchange={(e) => {
-                                    const checked = (
-                                        e.currentTarget as HTMLInputElement
-                                    ).checked;
-                                    const k = itemKey(item);
-                                    selectedKeys = checked
-                                        ? [...selectedKeys, k]
-                                        : selectedKeys.filter((x) => x !== k);
-                                }}
-                            />
+                            <div class="inline-flex items-center gap-1">
+                                <input
+                                    type="checkbox"
+                                    disabled={bulkDisabled}
+                                    checked={selectedKeys.includes(itemKey(item))}
+                                    aria-label="Pilih {item.name}"
+                                    onchange={(e) => {
+                                        const checked = (
+                                            e.currentTarget as HTMLInputElement
+                                        ).checked;
+                                        const k = itemKey(item);
+                                        selectedKeys = checked
+                                            ? [...selectedKeys, k]
+                                            : selectedKeys.filter((x) => x !== k);
+                                    }}
+                                />
+                                {#if bulkDisabled}
+                                    <InfoTooltip
+                                        text={isSelf
+                                            ? 'Tidak dapat menyetujui absensi milik sendiri.'
+                                            : 'Wajib ditinjau manual satu per satu karena memiliki anomali risiko tinggi.'}
+                                        label="Alasan kotak centang nonaktif"
+                                    />
+                                {/if}
+                            </div>
                             <div>
                                 <p class="text-[13px] font-medium text-foreground">
                                     <span class="text-xs tabular-nums text-muted-foreground">
@@ -1072,8 +957,12 @@
                                         {item.location_name}
                                     </span>
                                     {#each item.flags as fl (fl)}
+                                        {@const hint = getStatusHint(fl)}
                                         <span class={flagBadgeClass(fl)}>
-                                            {flagLabel(fl)}
+                                            <span>{flagLabel(fl)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(fl)}" />
+                                            {/if}
                                         </span>
                                     {/each}
                                 </div>
@@ -1135,33 +1024,16 @@
                 <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                     bind:value={recapSearch}
+                    aria-label="Cari NIK atau nama karyawan"
                     placeholder="Cari NIK atau nama…"
                     class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
                 />
             </div>
 
-            <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-                {#each [
-                    { val: '', label: 'Semua' },
-                    { val: 'Hadir', label: 'Hadir' },
-                    { val: 'Terlambat', label: 'Terlambat' },
-                    { val: 'Alpa', label: 'Alpa' },
-                ] as pill (pill.val)}
-                    <button
-                        type="button"
-                        onclick={() => (filterStatus = pill.val)}
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterStatus === pill.val
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                    >
-                        {pill.label}
-                    </button>
-                {/each}
-            </div>
-
             <Input
                 type="date"
                 bind:value={filterDate}
+                max={todayDate}
                 onchange={applyDateFilter}
                 aria-label="Tanggal rekap"
                 class="h-8 w-36 rounded-lg bg-background text-xs tabular-nums {!filterDate
@@ -1234,30 +1106,26 @@
                 <option value="MANUAL_HR">Manual HR</option>
             </select>
 
-            {#if activeFilterCount > 0}
-                <div class="ml-auto flex items-center gap-2">
-                    <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                        {activeFilterCount} filter aktif
-                    </span>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                        onclick={() => {
-                            recapSearch = '';
-                            filterBranch = '';
-                            filterRole = '';
-                            filterStatus = '';
-                            filterFlag = '';
-                            filterSource = '';
-                        }}
-                    >
-                        <RotateCcw class="mr-1 size-3" />
-                        Reset Filter
-                    </Button>
-                </div>
-            {/if}
+            <div class="ml-auto flex items-center">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={activeFilterCount === 0}
+                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                    onclick={() => {
+                        recapSearch = '';
+                        filterBranch = '';
+                        filterRole = '';
+                        filterStatus = '';
+                        filterFlag = '';
+                        filterSource = '';
+                    }}
+                >
+                    <RotateCcw class="mr-1 size-3" />
+                    Reset Filter
+                </Button>
+            </div>
         </div>
 
         {#if !filterDate}
@@ -1277,7 +1145,8 @@
                 <table class="w-full text-left">
                     <thead>
                         <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
-                            <th class="sticky left-0 bg-background px-3 font-medium">NIK / Nama</th>
+                            <th class="sticky left-0 bg-background px-3 font-medium">NIK</th>
+                            <th class="px-3 font-medium">Nama</th>
                             <th class="px-3 font-medium">Cabang</th>
                             <th class="px-3 font-medium">Shift</th>
                             <th class="px-3 font-medium">Masuk</th>
@@ -1288,6 +1157,8 @@
                     </thead>
                     <tbody class="divide-y divide-border text-[13px] text-foreground">
                         {#each filteredRecap.slice(0, 15) as row (row.user_id)}
+                            {@const attHint = getStatusHint(row.attendance_status)}
+                            {@const verHint = getStatusHint(row.verification_status)}
                             <tr
                                 class="group cursor-pointer transition-colors hover:bg-muted"
                                 tabindex="0"
@@ -1308,11 +1179,13 @@
                                     <span class="text-xs tabular-nums text-muted-foreground">
                                         {row.nik}
                                     </span>
-                                    <span class="ml-1.5 font-medium text-foreground">
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap">
+                                    <span class="font-medium text-foreground">
                                         {row.name}
                                     </span>
                                     {#if row.source === 'MANUAL_HR'}
-                                        <span class="{badgeBase} ml-1.5 border-primary/25 bg-muted text-primary">
+                                        <span class="{badgeBase} ml-1.5 border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]">
                                             Input manual HR
                                         </span>
                                     {/if}
@@ -1331,13 +1204,22 @@
                                 </td>
                                 <td class="px-2.5 py-1.5">
                                     <span class={statusBadgeClass(row.attendance_status)}>
-                                        {row.attendance_status}
+                                        <span>{row.attendance_status}</span>
+                                        {#if attHint}
+                                            <InfoTooltip text={attHint} label="Info {row.attendance_status}" />
+                                        {/if}
                                     </span>
                                 </td>
                                 <td class="px-2.5 py-1.5">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class={statusBadgeClass(row.verification_status)}>
-                                            {verificationLabel(row.verification_status)}
+                                            <span>{verificationLabel(row.verification_status)}</span>
+                                            {#if verHint}
+                                                <InfoTooltip
+                                                    text={verHint}
+                                                    label="Info {verificationLabel(row.verification_status)}"
+                                                />
+                                            {/if}
                                         </span>
                                         {#if row.rejected_log_id !== null && row.user_id !== currentUserId}
                                             <Button
@@ -1367,7 +1249,7 @@
                     Menampilkan 15 dari {filteredRecap.length} karyawan.
                     <Link
                         href={`/admin/rekap-harian?date=${selectedDate}`}
-                        class="ml-1 font-medium text-primary underline-offset-2 hover:underline"
+                        class="ml-1 font-medium text-primary underline-offset-2 hover:underline dark:text-[#e8b882]"
                     >
                         Lihat selengkapnya di Rekap Harian
                     </Link>
@@ -1402,7 +1284,13 @@
                         </thead>
                         <tbody class="divide-y divide-border text-[13px] text-foreground">
                             {#each salesVisits as v (v.id)}
-                                <tr class="hover:bg-background/60">
+                                {@const visitStatusHint =
+                                    getStatusHint(v.visit_status) ??
+                                    getStatusHint(v.verification_status)}
+                                {@const radiusHint = !v.is_within_radius
+                                    ? getStatusHint('OUT_OF_RADIUS')
+                                    : null}
+                                <tr class="hover:bg-muted/60">
                                     <td class="px-3 py-2.5 whitespace-nowrap">
                                         <span class="text-xs tabular-nums text-muted-foreground">{v.nik}</span>
                                         <span class="ml-1.5 font-medium">{v.name}</span>
@@ -1421,7 +1309,13 @@
                                     <td class="px-3 py-2.5">
                                         <div class="flex flex-wrap items-center gap-1.5">
                                             <span class={statusBadgeClass(v.verification_status)}>
-                                                {visitStatusLabel(v.visit_status)}, {verificationLabel(v.verification_status)}
+                                                <span>{visitStatusLabel(v.visit_status)}, {verificationLabel(v.verification_status)}</span>
+                                                {#if visitStatusHint}
+                                                    <InfoTooltip
+                                                        text={visitStatusHint}
+                                                        label="Info {visitStatusLabel(v.visit_status)}"
+                                                    />
+                                                {/if}
                                             </span>
                                             {#if v.radius_label}
                                                 <span
@@ -1429,11 +1323,20 @@
                                                         ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300'
                                                         : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'}"
                                                 >
-                                                    {v.radius_label}
+                                                    <span>{v.radius_label}</span>
+                                                    {#if radiusHint}
+                                                        <InfoTooltip text={radiusHint} label="Info {v.radius_label}" />
+                                                    {/if}
                                                 </span>
                                             {/if}
                                             {#each visitDisplayFlags(v) as fl (fl)}
-                                                <span class={flagBadgeClass(fl)}>{flagLabel(fl)}</span>
+                                                {@const flagHint = getStatusHint(fl)}
+                                                <span class={flagBadgeClass(fl)}>
+                                                    <span>{flagLabel(fl)}</span>
+                                                    {#if flagHint}
+                                                        <InfoTooltip text={flagHint} label="Info {flagLabel(fl)}" />
+                                                    {/if}
+                                                </span>
                                             {/each}
                                             {#if v.verification_status === 'REJECTED' && (v.user_id ?? 0) !== currentUserId}
                                                 <Button
@@ -1469,6 +1372,7 @@
                 <div class="grid gap-2 md:grid-cols-6">
                     <select
                         bind:value={manualUserId}
+                        aria-label="Pilih karyawan untuk input absen manual"
                         class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Pilih Karyawan</option>
@@ -1482,10 +1386,12 @@
                         type="date"
                         bind:value={manualDate}
                         max={todayDate}
+                        aria-label="Tanggal kerja absen manual"
                         class="h-9 border-input font-mono text-xs"
                     />
                     <select
                         bind:value={manualShiftId}
+                        aria-label="Pilih shift absen manual"
                         class="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                     >
                         <option value="">Shift</option>
@@ -1496,16 +1402,18 @@
                     <Input
                         type="time"
                         bind:value={manualIn}
+                        aria-label="Jam masuk absen manual"
                         class="h-9 border-input font-mono text-xs"
                     />
                     <Input
                         type="time"
                         bind:value={manualOut}
+                        aria-label="Jam pulang absen manual"
                         class="h-9 border-input font-mono text-xs"
                     />
                     <Button
                         disabled={busy}
-                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                        class="h-9 bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                         onclick={submitManual}
                     >
                         Simpan Manual
@@ -1513,6 +1421,7 @@
                 </div>
                 <Input
                     bind:value={manualReason}
+                    aria-label="Alasan input absen manual"
                     placeholder="Tulis alasan input manual (min. 10 karakter)"
                     class="mt-2 h-9 border-input text-xs"
                 />
@@ -1662,7 +1571,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={submitCorrection}
                 >
                     Simpan Koreksi
@@ -1720,7 +1629,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={submitVisitCorrection}
                 >
                     Simpan Koreksi
@@ -1759,7 +1668,7 @@
                 <Button
                     size="sm"
                     disabled={busy || eligibleBulkItems.length === 0}
-                    class="h-8 cursor-pointer bg-success px-3 text-xs text-white hover:bg-emerald-700"
+                    class="h-8 cursor-pointer bg-emerald-700 px-3 text-xs text-white hover:bg-emerald-800"
                     onclick={runBulkApprove}
                 >
                     {busy ? 'Memproses…' : 'Ya, Setujui Semua'}
@@ -1769,48 +1678,98 @@
     </div>
 {/if}
 
-<!-- Export Warning Confirmation Modal -->
-{#if exportConfirm}
+<!-- Request Consent Confirmation Modal -->
+{#if consentModalOpen}
     <div
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="request-consent-title"
     >
-        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
-            <div class="flex items-start gap-2.5">
-                <AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <div>
-                    <h3 class="text-sm font-semibold text-foreground">
-                        Konfirmasi Ekspor Data
-                    </h3>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                        {exportConfirm.message}
-                    </p>
-                </div>
+        <div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
+            <h3 id="request-consent-title" class="text-sm font-semibold text-foreground">
+                Kirim Permintaan Perizinan
+            </h3>
+            <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                Karyawan terpilih akan menerima notifikasi dan wajib menyetujui ulang halaman Persetujuan Data Pribadi (GPS, Kamera, SKD) saat membuka aplikasi.
+            </p>
+
+            <div class="mt-3.5 space-y-2.5 text-xs">
+                <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
+                    <input
+                        type="radio"
+                        name="consent_scope"
+                        value="all"
+                        bind:group={consentScope}
+                        class="accent-primary"
+                    />
+                    <span class="font-medium text-foreground">Semua karyawan aktif</span>
+                </label>
+
+                <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
+                    <input
+                        type="radio"
+                        name="consent_scope"
+                        value="user"
+                        bind:group={consentScope}
+                        class="accent-primary"
+                    />
+                    <span class="font-medium text-foreground">Karyawan tertentu</span>
+                </label>
+
+                {#if consentScope === 'user'}
+                    <div class="pt-0.5">
+                        <label class="block text-xs">
+                            <span class="mb-1 block font-medium text-foreground">
+                                Pilih karyawan
+                            </span>
+                            <select
+                                bind:value={consentUserId}
+                                class="h-9 w-full rounded-[10px] border border-input bg-background px-2.5 text-xs text-foreground"
+                            >
+                                <option value="">— Pilih karyawan aktif —</option>
+                                {#each consentEligibleEmployees as emp (emp.user_id)}
+                                    <option value={emp.user_id}>
+                                        {emp.nik} — {emp.name} ({emp.branch})
+                                    </option>
+                                {/each}
+                            </select>
+                        </label>
+                    </div>
+                {/if}
             </div>
+
+            {#if consentError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {consentError}
+                </div>
+            {/if}
+
             <div class="mt-4 flex justify-end gap-2">
                 <Button
+                    type="button"
                     size="sm"
                     variant="outline"
-                    class="h-8 px-3 text-xs"
+                    disabled={consentBusy}
+                    class="h-8 cursor-pointer px-3 text-xs"
                     onclick={() => {
-                        exportConfirm = null;
+                        consentModalOpen = false;
+                        consentError = null;
                     }}
                 >
                     Batal
                 </Button>
                 <Button
+                    type="button"
                     size="sm"
-                    disabled={busy}
-                    class="h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
-                    onclick={confirmExport}
+                    disabled={consentBusy || (consentScope === 'user' && !consentUserId)}
+                    class="h-8 cursor-pointer bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
+                    onclick={() => void submitConsentRequest()}
                 >
-                    {#if busy}
-                        <RefreshCw class="mr-1.5 size-3.5 animate-spin" strokeWidth={1.5} />
-                        Mengunduh…
-                    {:else}
-                        Tetap Export
-                    {/if}
+                    {consentBusy ? 'Mengirim…' : 'Kirim Permintaan'}
                 </Button>
             </div>
         </div>

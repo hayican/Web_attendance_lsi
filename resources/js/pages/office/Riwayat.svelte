@@ -6,10 +6,12 @@
     import ChevronRight from '@lucide/svelte/icons/chevron-right';
     import Plus from '@lucide/svelte/icons/plus';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type AttendanceRequestType = 'BOTH' | 'CLOCK_OUT' | 'CLOCK_IN';
-    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'neutral';
+    type CalendarTone = 'green' | 'yellow' | 'red' | 'leave' | 'holiday' | 'neutral';
 
     type CalendarDayItem = {
         date: string;
@@ -96,7 +98,7 @@
         'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300';
     const toneFraud =
         'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
@@ -141,9 +143,14 @@
                 text: 'Cuti / Izin / Sakit',
             },
             {
+                tone: 'holiday',
+                dot: 'bg-stone-400 dark:bg-stone-500',
+                text: 'Libur',
+            },
+            {
                 tone: 'neutral',
-                dot: 'bg-muted-foreground/40',
-                text: 'Libur / Mendatang',
+                dot: 'bg-muted-foreground/25',
+                text: 'Mendatang',
             },
         ];
 
@@ -157,8 +164,10 @@
                 return 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-800/70 dark:bg-red-950/60 dark:text-red-200 dark:hover:bg-red-950';
             case 'leave':
                 return 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-200 dark:hover:bg-blue-950';
+            case 'holiday':
+                return 'border-stone-300 bg-stone-200/90 text-stone-700 hover:bg-stone-300/80 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300 dark:hover:bg-stone-700';
             default:
-                return 'border-border bg-muted/50 text-muted-foreground hover:bg-muted';
+                return 'border-border bg-background text-muted-foreground hover:bg-muted/50';
         }
     }
 
@@ -172,6 +181,8 @@
                 return `${badgeBase} ${toneError}`;
             case 'leave':
                 return `${badgeBase} ${toneLeave}`;
+            case 'holiday':
+                return `${badgeBase} border-stone-300 bg-stone-200/90 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300`;
             default:
                 return `${badgeBase} ${toneNeutral}`;
         }
@@ -502,7 +513,7 @@
         : ''}"
 >
     <section
-        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
+        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]"
     >
         <div class="flex items-start justify-between gap-3">
             <div>
@@ -664,13 +675,15 @@
         {/if}
 
         {#if quickRequestUrl}
-            <Link
-                href={quickRequestUrl}
-                class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
-            >
-                <Plus class="size-4" strokeWidth={1.5} />
-                <span>Ajukan Absensi</span>
-            </Link>
+            {#key quickRequestUrl}
+                <Link
+                    href={quickRequestUrl}
+                    class="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
+                >
+                    <Plus class="size-4" strokeWidth={1.5} />
+                    <span>Ajukan Absensi</span>
+                </Link>
+            {/key}
         {/if}
 
         {#if selectedAttendanceLogs.length === 0 && selectedSalesVisits.length === 0}
@@ -805,13 +818,21 @@
                             {#if item.clock_in_flags.length > 0 || item.clock_out_flags.length > 0}
                                 <div class="mt-2.5 flex flex-wrap gap-1.5">
                                     {#each item.clock_in_flags as flag (flag)}
+                                        {@const hint = getStatusHint(flag)}
                                         <span class={flagBadge(flag)}>
-                                            {flagLabel(flag)}
+                                            <span>{flagLabel(flag)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(flag)}" />
+                                            {/if}
                                         </span>
                                     {/each}
                                     {#each item.clock_out_flags as flag (flag)}
+                                        {@const hint = getStatusHint(flag)}
                                         <span class={flagBadge(flag)}>
-                                            {flagLabel(flag)}
+                                            <span>{flagLabel(flag)}</span>
+                                            {#if hint}
+                                                <InfoTooltip text={hint} label="Info {flagLabel(flag)}" />
+                                            {/if}
                                         </span>
                                     {/each}
                                 </div>
@@ -904,6 +925,10 @@
                             visit.verification_status,
                         )}
                         {@const categories = visitCategoriesOf(visit)}
+                        {@const visitStatusHint = getStatusHint(visit.visit_status)}
+                        {@const visitRadiusHint = !visit.is_within_radius
+                            ? getStatusHint('OUT_OF_RADIUS')
+                            : null}
                         <article
                             class="rounded-xl border border-border bg-background p-3.5"
                         >
@@ -935,7 +960,10 @@
                                     class="flex shrink-0 flex-col items-end gap-1"
                                 >
                                     <span class={visitMeta.className}>
-                                        {visitMeta.label}
+                                        <span>{visitMeta.label}</span>
+                                        {#if visitStatusHint}
+                                            <InfoTooltip text={visitStatusHint} label="Info {visitMeta.label}" />
+                                        {/if}
                                     </span>
                                     <span class={verification.className}>
                                         {verification.label}
@@ -945,7 +973,10 @@
                                             ? toneSuccess
                                             : toneWarning}"
                                     >
-                                        {visit.radius_label}
+                                        <span>{visit.radius_label}</span>
+                                        {#if visitRadiusHint}
+                                            <InfoTooltip text={visitRadiusHint} label="Info {visit.radius_label}" />
+                                        {/if}
                                     </span>
                                 </div>
                             </div>

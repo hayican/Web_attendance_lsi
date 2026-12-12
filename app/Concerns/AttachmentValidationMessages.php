@@ -18,6 +18,9 @@ trait AttachmentValidationMessages
             'attachments.*.file' => 'Lampiran harus berupa file yang valid.',
             'attachments.*.mimes' => 'Lampiran harus berupa file JPG, JPEG, PNG, atau PDF.',
             'attachments.*.max' => 'Ukuran tiap lampiran maksimal 2 MB.',
+            'attachment.file' => 'Lampiran harus berupa file yang valid.',
+            'attachment.mimes' => 'Lampiran harus berupa file JPG, JPEG, PNG, atau PDF.',
+            'attachment.max' => 'Ukuran lampiran maksimal 2 MB.',
         ];
     }
 }

@@ -1,7 +1,12 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import {
         activeBadge,
         DAY_LABELS,
@@ -27,6 +32,152 @@
     function shiftLabel(shiftId: number | null): string {
         if (!shiftId) return 'LIBUR';
         return shifts.find((s) => s.id === shiftId)?.code ?? `#${shiftId}`;
+    }
+
+    function buildPatternActions(p: PatternItem): RowActionItem[] {
+        const isInactive = !p.is_active;
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => openPatternModal(p),
+            },
+        ];
+        if (p.is_active) {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shift-patterns/${p.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Pola ${p.name} dinonaktifkan.`,
+                    ),
+            });
+        } else {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shift-patterns/${p.id}`,
+                        'PATCH',
+                        { is_active: true },
+                        `Pola ${p.name} diaktifkan kembali.`,
+                    ),
+            });
+        }
+        items.push({
+            label: 'Hapus Permanen',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            disabledReason: !isInactive
+                ? 'Nonaktifkan terlebih dahulu sebelum menghapus permanen'
+                : undefined,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deletePatternTarget = p;
+            },
+        });
+        return items;
+    }
+
+    function buildShiftActions(s: ShiftItem): RowActionItem[] {
+        const isInactive = !s.is_active;
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => openShiftModal(s),
+            },
+        ];
+        if (s.is_active) {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shifts/${s.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Shift ${s.code} dinonaktifkan.`,
+                    ),
+            });
+        } else {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/shifts/${s.id}`,
+                        'PATCH',
+                        { is_active: true },
+                        `Shift ${s.code} diaktifkan kembali.`,
+                    ),
+            });
+        }
+        items.push({
+            label: 'Hapus Permanen',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            disabledReason: !isInactive
+                ? 'Nonaktifkan terlebih dahulu sebelum menghapus permanen'
+                : undefined,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deleteShiftTarget = s;
+            },
+        });
+        return items;
+    }
+
+    let deleteShiftTarget = $state<ShiftItem | null>(null);
+    let deletePatternTarget = $state<PatternItem | null>(null);
+    let deleteError = $state<string | null>(null);
+
+    async function confirmDeleteShift() {
+        if (!deleteShiftTarget) return;
+        const target = deleteShiftTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/shifts/${target.id}`,
+            'DELETE',
+            {},
+            `Shift ${target.code} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteShiftTarget = null;
+    }
+
+    async function confirmDeletePattern() {
+        if (!deletePatternTarget) return;
+        const target = deletePatternTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/shift-patterns/${target.id}`,
+            'DELETE',
+            {},
+            `Pola jadwal ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deletePatternTarget = null;
     }
 
     // Shift Modal State
@@ -151,7 +302,7 @@
             </div>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 onclick={() => openPatternModal(null)}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Pola
@@ -170,7 +321,7 @@
                         <th class="px-2.5">Sab</th>
                         <th class="px-2.5">Min</th>
                         <th class="px-2.5">Status</th>
-                        <th class="px-2.5">Aksi</th>
+                        <th class="px-2.5 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
@@ -189,34 +340,8 @@
                                     {p.is_active ? 'AKTIF' : 'NONAKTIF'}
                                 </span>
                             </td>
-                            <td class="px-2.5 py-2">
-                                <div class="flex flex-wrap gap-1">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => openPatternModal(p)}
-                                    >
-                                        Edit
-                                    </Button>
-                                    {#if p.is_active}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() =>
-                                                sendJson(
-                                                    `/admin/shift-patterns/${p.id}/deactivate`,
-                                                    'POST',
-                                                    {},
-                                                    `Pola ${p.name} dinonaktifkan.`,
-                                                )}
-                                        >
-                                            Nonaktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                            <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildPatternActions(p)} />
                             </td>
                         </tr>
                     {/each}
@@ -230,7 +355,7 @@
             <h2 class="text-sm font-semibold">Master Jam Shift</h2>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 onclick={() => openShiftModal(null)}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Shift
@@ -246,7 +371,7 @@
                         <th class="px-2.5">Toleransi</th>
                         <th class="px-2.5">Tutup Otomatis</th>
                         <th class="px-2.5">Status</th>
-                        <th class="px-2.5">Aksi</th>
+                        <th class="px-2.5 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
@@ -264,34 +389,8 @@
                                     {s.is_active ? 'AKTIF' : 'NONAKTIF'}
                                 </span>
                             </td>
-                            <td class="px-2.5 py-2">
-                                <div class="flex gap-1.5">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => openShiftModal(s)}
-                                    >
-                                        Edit
-                                    </Button>
-                                    {#if s.is_active}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() =>
-                                                sendJson(
-                                                    `/admin/shifts/${s.id}/deactivate`,
-                                                    'POST',
-                                                    {},
-                                                    `Shift ${s.code} dinonaktifkan.`,
-                                                )}
-                                        >
-                                            Nonaktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                            <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildShiftActions(s)} />
                             </td>
                         </tr>
                     {/each}
@@ -350,7 +449,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitShift}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitShift}>
                     Simpan
                 </Button>
             </div>
@@ -400,10 +499,38 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitPattern}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitPattern}>
                     Simpan Pola
                 </Button>
             </div>
         </div>
     </div>
 {/if}
+
+<ConfirmDeleteModal
+    open={deleteShiftTarget !== null}
+    title="Hapus Permanen Jam Shift?"
+    itemLabel="Jam Shift"
+    itemName={deleteShiftTarget ? `${deleteShiftTarget.code} — ${deleteShiftTarget.name}` : ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteShiftTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteShift()}
+/>
+
+<ConfirmDeleteModal
+    open={deletePatternTarget !== null}
+    title="Hapus Permanen Pola Jadwal?"
+    itemLabel="Pola Jadwal"
+    itemName={deletePatternTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deletePatternTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeletePattern()}
+/>

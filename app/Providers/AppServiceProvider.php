@@ -6,10 +6,13 @@ use App\Models\AttendanceLog;
 use App\Models\SalesVisit;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -40,6 +43,16 @@ class AppServiceProvider extends ServiceProvider
             'ATTENDANCE_LOG' => AttendanceLog::class,
             'SALES_VISIT' => SalesVisit::class,
         ]);
+
+        RateLimiter::for('exports', function (Request $request): Limit {
+            $key = $request->user() !== null ? $request->user()->id : $request->ip();
+
+            if ($request->boolean('preview')) {
+                return Limit::perMinute(60)->by('export-preview:'.$key);
+            }
+
+            return Limit::perMinute(10)->by('export-download:'.$key);
+        });
     }
 
     /**

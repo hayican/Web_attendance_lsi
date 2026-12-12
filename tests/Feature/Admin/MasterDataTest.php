@@ -12,6 +12,7 @@ use App\Enums\UserRole;
 use App\Http\Middleware\EnsureSingleSession;
 use App\Models\ActivityCategory;
 use App\Models\AuditLog;
+use App\Models\Division;
 use App\Models\ExportMapping;
 use App\Models\Holiday;
 use App\Models\LeaveBalance;
@@ -28,6 +29,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 test('HR admin cannot manipulate self and system enforces minimum 2 active HR admins', function () {
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
@@ -927,12 +929,26 @@ test('HR can delete a user without history and is blocked for self or users with
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
     $clean = User::factory()->create(['office_location_id' => $office->id]);
+    DB::table('sessions')->insert([
+        'id' => 'session-'.$clean->id,
+        'user_id' => $clean->id,
+        'payload' => 'test',
+        'last_activity' => now('UTC')->timestamp,
+    ]);
+    DB::table('password_reset_tokens')->insert([
+        'email' => $clean->email,
+        'token' => 'test-token',
+        'created_at' => now('UTC'),
+    ]);
+
     $this->actingAs($hr)
         ->deleteJson("/admin/users/{$clean->id}")
         ->assertOk()
         ->assertJsonPath('message', 'Akun karyawan berhasil dihapus.');
 
     expect(User::query()->whereKey($clean->id)->exists())->toBeFalse()
+        ->and(DB::table('sessions')->where('user_id', $clean->id)->exists())->toBeFalse()
+        ->and(DB::table('password_reset_tokens')->where('email', $clean->email)->exists())->toBeFalse()
         ->and(AuditLog::query()
             ->where('entity', 'users')
             ->where('record_id', $clean->id)
@@ -968,7 +984,7 @@ test('HR can delete a location without relations and is blocked when visits exis
     $office = Location::factory()->create(['type' => LocationType::OFFICE]);
     $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
 
-    $clean = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $clean = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
     $this->actingAs($hr)
         ->deleteJson("/admin/locations/{$clean->id}")
         ->assertOk()
@@ -981,7 +997,7 @@ test('HR can delete a location without relations and is blocked when visits exis
             ->where('action', AuditAction::DELETE)
             ->exists())->toBeTrue();
 
-    $used = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $used = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
     DB::table('sales_visits')->insert([
         'user_id' => $hr->id,
         'outlet_location_id' => $used->id,
@@ -999,4 +1015,750 @@ test('HR can delete a location without relations and is blocked when visits exis
         );
 
     expect(Location::query()->whereKey($used->id)->exists())->toBeTrue();
+});
+
+test('destroyLocation blocks a location used as clock-out location', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['office_location_id' => $office->id]);
+
+    DB::table('attendance_logs')->insert([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'clock_out_location_id' => $outlet->id,
+        'work_date' => '2026-03-02',
+        'clock_in_status' => 'APPROVED',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/locations/{$outlet->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.location.0',
+            'Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.',
+        );
+
+    expect(Location::query()->whereKey($outlet->id)->exists())->toBeTrue();
+});
+
+test('destroyUser blocks users referenced by restrict-on-delete foreign keys', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $other = User::factory()->create(['office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+
+    $references = [
+        'audit_logs.actor_id' => function (User $target): void {
+            DB::table('audit_logs')->insert([
+                'actor_id' => $target->id,
+                'entity' => 'users',
+                'record_id' => $target->id,
+                'action' => 'CREATE',
+                'created_at' => now('UTC'),
+            ]);
+        },
+        'user_shift_schedules.created_by' => function (User $target) use ($other): void {
+            DB::table('user_shift_schedules')->insert([
+                'user_id' => $other->id,
+                'work_date' => '2026-02-02',
+                'is_day_off' => true,
+                'source' => 'PATTERN',
+                'created_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'leave_requests.reviewed_by' => function (User $target) use ($other): void {
+            DB::table('leave_requests')->insert([
+                'user_id' => $other->id,
+                'type' => 'ANNUAL',
+                'start_date' => '2026-02-02',
+                'end_date' => '2026-02-02',
+                'total_days' => 1,
+                'reason' => 'Regression',
+                'status' => 'APPROVED',
+                'reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'leave_request_days.cancelled_by' => function (User $target) use ($other): void {
+            $leaveRequestId = DB::table('leave_requests')->insertGetId([
+                'user_id' => $other->id,
+                'type' => 'ANNUAL',
+                'start_date' => '2026-02-03',
+                'end_date' => '2026-02-03',
+                'total_days' => 1,
+                'reason' => 'Regression',
+                'status' => 'CANCELLED',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+
+            DB::table('leave_request_days')->insert([
+                'leave_request_id' => $leaveRequestId,
+                'user_id' => $other->id,
+                'leave_date' => '2026-02-03',
+                'day_value' => 1,
+                'status' => 'CANCELLED',
+                'cancelled_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'attendance_logs.clock_in_reviewed_by' => function (User $target) use ($other, $office): void {
+            DB::table('attendance_logs')->insert([
+                'user_id' => $other->id,
+                'location_id' => $office->id,
+                'work_date' => '2026-02-04',
+                'clock_in_status' => 'APPROVED',
+                'clock_in_reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'attendance_logs.clock_out_reviewed_by' => function (User $target) use ($other, $office): void {
+            DB::table('attendance_logs')->insert([
+                'user_id' => $other->id,
+                'location_id' => $office->id,
+                'work_date' => '2026-02-05',
+                'clock_in_status' => 'APPROVED',
+                'clock_out_reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'sales_visits.reviewed_by' => function (User $target) use ($other, $outlet): void {
+            DB::table('sales_visits')->insert([
+                'user_id' => $other->id,
+                'outlet_location_id' => $outlet->id,
+                'visit_date' => '2026-02-06',
+                'reviewed_by' => $target->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        },
+        'export_mappings.updated_by' => function (User $target): void {
+            DB::table('export_mappings')->insert([
+                'mapping_key' => 'regression-'.$target->id,
+                'mapping_value' => 'x',
+                'updated_by' => $target->id,
+            ]);
+        },
+    ];
+
+    foreach ($references as $label => $seed) {
+        $target = User::factory()->create(['office_location_id' => $office->id]);
+        $seed($target);
+
+        $this->actingAs($hr)
+            ->deleteJson("/admin/users/{$target->id}")
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'errors.user.0',
+                'Karyawan masih menjadi referensi data audit, jadwal, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.',
+            );
+
+        expect(User::query()->whereKey($target->id)->exists())
+            ->toBeTrue("Failed asserting reference guard for {$label}.");
+    }
+});
+
+test('destroyUser keeps at least two active HR admins', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr1 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $hr2 = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr1)
+        ->deleteJson("/admin/users/{$hr2->id}")
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Gagal menghapus akun. Sistem mewajibkan minimal 2 HR Admin aktif agar proses saling verifikasi (peer review) tetap berjalan. Silakan tunjuk atau aktifkan HR Admin pengganti terlebih dahulu.',
+        );
+
+    expect(User::query()->whereKey($hr2->id)->exists())->toBeTrue();
+
+    User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $this->actingAs($hr1)
+        ->deleteJson("/admin/users/{$hr2->id}")
+        ->assertOk();
+
+    expect(User::query()->whereKey($hr2->id)->exists())->toBeFalse();
+});
+
+test('force delete removes inactive employee history and files while keeping audit logs', function () {
+    Storage::fake('local');
+
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'is_active' => false,
+        'reference_photo_url' => 'users/ref.jpg',
+    ]);
+
+    $files = [
+        'users/ref.jpg',
+        'attendance/in.jpg',
+        'attendance/out.jpg',
+        'visits/in.jpg',
+        'leave/att.pdf',
+        'leave/att2.pdf',
+        'requests/att.pdf',
+        'requests/att2.pdf',
+    ];
+    foreach ($files as $path) {
+        Storage::disk('local')->put($path, 'evidence');
+    }
+
+    $attendanceLogId = DB::table('attendance_logs')->insertGetId([
+        'user_id' => $employee->id,
+        'location_id' => $office->id,
+        'work_date' => '2026-04-01',
+        'clock_in_status' => 'APPROVED',
+        'clock_in_photo_url' => 'attendance/in.jpg',
+        'clock_out_photo_url' => 'attendance/out.jpg',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $leaveRequestId = DB::table('leave_requests')->insertGetId([
+        'user_id' => $employee->id,
+        'type' => 'ANNUAL',
+        'start_date' => '2026-04-02',
+        'end_date' => '2026-04-02',
+        'total_days' => 1,
+        'reason' => 'Cuti tahunan',
+        'status' => 'APPROVED',
+        'attachment_path' => 'leave/att.pdf',
+        'attachment_paths' => json_encode(['leave/att2.pdf']),
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+    DB::table('leave_request_days')->insert([
+        'leave_request_id' => $leaveRequestId,
+        'user_id' => $employee->id,
+        'leave_date' => '2026-04-02',
+        'day_value' => 1,
+        'status' => 'APPROVED',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'visit_date' => '2026-04-03',
+        'visit_in_photo_url' => 'visits/in.jpg',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    DB::table('attendance_requests')->insert([
+        'user_id' => $employee->id,
+        'work_date' => '2026-04-04',
+        'request_type' => 'CLOCK_IN',
+        'reason' => 'Lupa absen',
+        'status' => 'APPROVED',
+        'attachment_path' => 'requests/att.pdf',
+        'attachment_paths' => json_encode(['requests/att2.pdf']),
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    DB::table('audit_logs')->insert([
+        'actor_id' => $hr->id,
+        'entity' => 'attendance_logs',
+        'record_id' => $attendanceLogId,
+        'action' => 'UPDATE',
+        'created_at' => now('UTC'),
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$employee->id}", [
+            'force' => true,
+            'confirmation' => 'HAPUS',
+        ])
+        ->assertOk()
+        ->assertJsonPath('message', 'Akun karyawan beserta riwayat berhasil dihapus permanen.');
+
+    expect(User::query()->whereKey($employee->id)->exists())->toBeFalse()
+        ->and(DB::table('attendance_logs')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('leave_requests')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('leave_request_days')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('sales_visits')->where('user_id', $employee->id)->exists())->toBeFalse()
+        ->and(DB::table('attendance_requests')->where('user_id', $employee->id)->exists())->toBeFalse();
+
+    foreach ($files as $path) {
+        Storage::disk('local')->assertMissing($path);
+    }
+
+    $audit = AuditLog::query()
+        ->where('entity', 'users')
+        ->where('record_id', $employee->id)
+        ->where('action', AuditAction::DELETE)
+        ->latest('id')
+        ->first();
+
+    expect($audit)->not->toBeNull()
+        ->and($audit->new_values['force'])->toBeTrue()
+        ->and($audit->new_values['deleted_records']['attendance_logs'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['leave_requests'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['leave_request_days'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['sales_visits'])->toBe(1)
+        ->and($audit->new_values['deleted_records']['attendance_requests'])->toBe(1)
+        ->and(AuditLog::query()
+            ->where('entity', 'attendance_logs')
+            ->where('record_id', $attendanceLogId)
+            ->exists())->toBeTrue();
+});
+
+test('force delete requires confirmation, inactive employee, and non-HR role', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $inactive = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'is_active' => false,
+    ]);
+    $active = User::factory()->create([
+        'role' => UserRole::EMPLOYEE,
+        'office_location_id' => $office->id,
+        'is_active' => true,
+    ]);
+    $hrTarget = User::factory()->create([
+        'role' => UserRole::HR_ADMIN,
+        'office_location_id' => $office->id,
+        'is_active' => false,
+    ]);
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$inactive->id}", [
+            'force' => true,
+            'confirmation' => 'SALAH',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.confirmation.0', 'Ketik HAPUS untuk mengonfirmasi penghapusan permanen.');
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$active->id}", [
+            'force' => true,
+            'confirmation' => 'HAPUS',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Nonaktifkan (Resign) karyawan terlebih dahulu sebelum menghapus permanen beserta riwayat.',
+        );
+
+    $this->actingAs($hr)
+        ->deleteJson("/admin/users/{$hrTarget->id}", [
+            'force' => true,
+            'confirmation' => 'HAPUS',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath(
+            'errors.user.0',
+            'Akun HR Admin tidak dapat dihapus paksa beserta riwayat. Gunakan Nonaktifkan.',
+        );
+
+    expect(User::query()->whereKey($inactive->id)->exists())->toBeTrue()
+        ->and(User::query()->whereKey($active->id)->exists())->toBeTrue()
+        ->and(User::query()->whereKey($hrTarget->id)->exists())->toBeTrue();
+});
+
+test('strict delete blocks active master data records', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $division = Division::query()->create(['name' => 'Divisi Aktif', 'is_active' => true]);
+    $shift = Shift::query()->create([
+        'code' => 'SA',
+        'name' => 'Shift Aktif',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'is_active' => true,
+    ]);
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Aktif', 'is_active' => true]);
+    $category = ActivityCategory::query()->create([
+        'name' => 'Kategori Aktif',
+        'exempt_short_duration' => false,
+        'is_active' => true,
+    ]);
+    $location = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::ACTIVE]);
+
+    $cases = [
+        ["/admin/divisions/{$division->id}", 'division'],
+        ["/admin/shifts/{$shift->id}", 'shift'],
+        ["/admin/shift-patterns/{$pattern->id}", 'pattern'],
+        ["/admin/activity-categories/{$category->id}", 'category'],
+        ["/admin/locations/{$location->id}", 'location'],
+    ];
+
+    foreach ($cases as [$url, $key]) {
+        $this->actingAs($hr)
+            ->deleteJson($url)
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                "errors.{$key}.0",
+                'Nonaktifkan data terlebih dahulu sebelum menghapus permanen.',
+            );
+    }
+
+    expect(Division::query()->whereKey($division->id)->exists())->toBeTrue()
+        ->and(Shift::query()->whereKey($shift->id)->exists())->toBeTrue()
+        ->and(ShiftPattern::query()->whereKey($pattern->id)->exists())->toBeTrue()
+        ->and(ActivityCategory::query()->whereKey($category->id)->exists())->toBeTrue()
+        ->and(Location::query()->whereKey($location->id)->exists())->toBeTrue();
+});
+
+test('strict delete blocks referenced master data records', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create(['office_location_id' => $office->id]);
+    $outlet = Location::factory()->create(['type' => LocationType::OUTLET]);
+
+    $division = Division::query()->create(['name' => 'Divisi Dipakai', 'is_active' => false]);
+    User::factory()->create(['office_location_id' => $office->id, 'division_id' => $division->id]);
+
+    $shift = Shift::query()->create([
+        'code' => 'SU',
+        'name' => 'Shift Dipakai',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'is_active' => false,
+    ]);
+    ShiftPattern::query()->create(['name' => 'Pola Pemakai Shift', 'mon_shift_id' => $shift->id, 'is_active' => false]);
+
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Dipakai User', 'is_active' => false]);
+    User::factory()->create(['office_location_id' => $office->id, 'default_shift_pattern_id' => $pattern->id]);
+
+    $category = ActivityCategory::query()->create([
+        'name' => 'Kategori Dipakai FK',
+        'exempt_short_duration' => false,
+        'is_active' => false,
+    ]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'visit_date' => '2026-05-01',
+        'activity_category_id' => $category->id,
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $jsonCategory = ActivityCategory::query()->create([
+        'name' => 'Kategori Dipakai JSON',
+        'exempt_short_duration' => false,
+        'is_active' => false,
+    ]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $outlet->id,
+        'visit_date' => '2026-05-02',
+        'activity_category_ids' => json_encode([$jsonCategory->id]),
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $location = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
+    DB::table('sales_visits')->insert([
+        'user_id' => $employee->id,
+        'outlet_location_id' => $location->id,
+        'visit_date' => '2026-05-03',
+        'created_at' => now('UTC'),
+        'updated_at' => now('UTC'),
+    ]);
+
+    $cases = [
+        ["/admin/divisions/{$division->id}", 'division', 'Divisi masih dipakai oleh data karyawan. Alihkan karyawan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/shifts/{$shift->id}", 'shift', 'Shift masih dipakai di pola jadwal, jadwal karyawan, atau riwayat absensi. Alihkan atau hapus data terkait terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/shift-patterns/{$pattern->id}", 'pattern', 'Pola jadwal masih dipakai oleh karyawan atau lokasi. Alihkan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/activity-categories/{$category->id}", 'category', 'Kategori aktivitas masih dipakai pada data kunjungan sales. Alihkan atau hapus data kunjungan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/activity-categories/{$jsonCategory->id}", 'category', 'Kategori aktivitas masih dipakai pada data kunjungan sales. Alihkan atau hapus data kunjungan terlebih dahulu sebelum menghapus permanen.'],
+        ["/admin/locations/{$location->id}", 'location', 'Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+    ];
+
+    foreach ($cases as [$url, $key, $message]) {
+        $this->actingAs($hr)
+            ->deleteJson($url)
+            ->assertUnprocessable()
+            ->assertJsonPath("errors.{$key}.0", $message);
+    }
+});
+
+test('strict delete removes inactive unreferenced master data records', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+
+    $division = Division::query()->create(['name' => 'Divisi Bersih', 'is_active' => false]);
+    $shift = Shift::query()->create([
+        'code' => 'SC',
+        'name' => 'Shift Bersih',
+        'start_time' => '08:00:00',
+        'end_time' => '16:00:00',
+        'is_active' => false,
+    ]);
+    $pattern = ShiftPattern::query()->create(['name' => 'Pola Bersih', 'is_active' => false]);
+    $category = ActivityCategory::query()->create([
+        'name' => 'Kategori Bersih',
+        'exempt_short_duration' => false,
+        'is_active' => false,
+    ]);
+    $location = Location::factory()->create(['type' => LocationType::OUTLET, 'status' => LocationStatus::INACTIVE]);
+
+    $cases = [
+        ["/admin/divisions/{$division->id}", 'Divisi berhasil dihapus.', Division::class, $division->id],
+        ["/admin/shifts/{$shift->id}", 'Shift berhasil dihapus.', Shift::class, $shift->id],
+        ["/admin/shift-patterns/{$pattern->id}", 'Pola jadwal berhasil dihapus.', ShiftPattern::class, $pattern->id],
+        ["/admin/activity-categories/{$category->id}", 'Kategori aktivitas berhasil dihapus.', ActivityCategory::class, $category->id],
+        ["/admin/locations/{$location->id}", 'Lokasi berhasil dihapus.', Location::class, $location->id],
+    ];
+
+    foreach ($cases as [$url, $message, $model, $id]) {
+        $this->actingAs($hr)
+            ->deleteJson($url)
+            ->assertOk()
+            ->assertJsonPath('message', $message);
+
+        expect($model::query()->whereKey($id)->exists())->toBeFalse();
+    }
+
+    expect(AuditLog::query()
+        ->where('entity', 'locations')
+        ->where('record_id', $location->id)
+        ->where('action', AuditAction::DELETE)
+        ->exists())->toBeTrue();
+});
+
+test('HR can request consent from all active users without resetting self', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $activeA = User::factory()->create(['office_location_id' => $office->id]);
+    $activeB = User::factory()->create(['office_location_id' => $office->id]);
+    $inactive = User::factory()->create(['office_location_id' => $office->id, 'is_active' => false]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'all'])
+        ->assertOk()
+        ->assertJsonPath('ok', true)
+        ->assertJsonPath('affected_count', 2)
+        ->assertJsonPath('message', 'Permintaan perizinan berhasil dikirim ke 2 karyawan aktif.');
+
+    expect($activeA->fresh()?->consent_accepted_at)->toBeNull()
+        ->and($activeB->fresh()?->consent_accepted_at)->toBeNull()
+        ->and($inactive->fresh()?->consent_accepted_at)->not->toBeNull()
+        ->and($hr->fresh()?->consent_accepted_at)->not->toBeNull();
+
+    foreach ([$activeA, $activeB] as $target) {
+        expect($target->notifications()->count())->toBe(1)
+            ->and($target->notifications()->first()->data['title'])->toBe('Permintaan Persetujuan Data Pribadi')
+            ->and($target->notifications()->first()->data['message'])->toBe('HR meminta Anda meninjau dan menyetujui ulang kebijakan persetujuan data pribadi.')
+            ->and($target->notifications()->first()->data['url'])->toBe(route('consent.show'));
+    }
+
+    expect($inactive->notifications()->count())->toBe(0)
+        ->and($hr->notifications()->count())->toBe(0);
+
+    $audit = AuditLog::query()->latest('id')->firstOrFail();
+    expect($audit->new_values['action'])->toBe('request_consent')
+        ->and($audit->new_values['scope'])->toBe('all')
+        ->and($audit->new_values['affected_count'])->toBe(2)
+        ->and($audit->new_values['subject_id'])->toBeNull();
+});
+
+test('HR can request consent from one user and blocks self or inactive target', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $target = User::factory()->create(['office_location_id' => $office->id]);
+    $other = User::factory()->create(['office_location_id' => $office->id]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'user', 'user_id' => $target->id])
+        ->assertOk()
+        ->assertJsonPath('affected_count', 1)
+        ->assertJsonPath('message', 'Permintaan perizinan berhasil dikirim ke 1 karyawan aktif.');
+
+    expect($target->fresh()?->consent_accepted_at)->toBeNull()
+        ->and($other->fresh()?->consent_accepted_at)->not->toBeNull()
+        ->and($target->notifications()->count())->toBe(1)
+        ->and($target->notifications()->first()->data['title'])->toBe('Permintaan Persetujuan Data Pribadi')
+        ->and($other->notifications()->count())->toBe(0);
+
+    $this->actingAs($target->fresh())
+        ->get('/attendance/office')
+        ->assertRedirect('/consent');
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'user', 'user_id' => $hr->id])
+        ->assertForbidden();
+
+    $inactive = User::factory()->create(['office_location_id' => $office->id, 'is_active' => false]);
+
+    $this->actingAs($hr)
+        ->postJson('/admin/consent/request', ['scope' => 'user', 'user_id' => $inactive->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.user_id.0', 'Karyawan nonaktif tidak dapat dikirimi permintaan perizinan.');
+
+    expect($inactive->fresh()?->consent_accepted_at)->not->toBeNull();
+});
+
+test('storeUser normalizes +62 phone and validates phone and bank account formats', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $phoneShift = Shift::query()->create(['code' => 'PHVS1', 'name' => 'Phone Shift', 'start_time' => '08:00:00', 'end_time' => '16:00:00']);
+    $pattern = ShiftPattern::query()->create([
+        'name' => 'Phone Pattern',
+        'mon_shift_id' => $phoneShift->id,
+        'tue_shift_id' => $phoneShift->id,
+        'wed_shift_id' => $phoneShift->id,
+        'thu_shift_id' => $phoneShift->id,
+        'fri_shift_id' => $phoneShift->id,
+        'sat_shift_id' => $phoneShift->id,
+        'sun_shift_id' => $phoneShift->id,
+    ]);
+
+    $payload = function (string $suffix, array $overrides = []) use ($office, $pattern): array {
+        return array_merge([
+            'nik' => 'PHV'.$suffix,
+            'name' => 'Phone Validasi',
+            'email' => 'phv'.$suffix.'@lsi.co.id',
+            'password' => 'TempPass123!',
+            'password_confirmation' => 'TempPass123!',
+            'role' => UserRole::EMPLOYEE->value,
+            'office_location_id' => $office->id,
+            'default_shift_pattern_id' => $pattern->id,
+            'join_date' => '2026-01-10',
+            'phone' => '081234567890',
+            'nik_ktp' => '12345678901234'.$suffix,
+            'birth_date' => '2000-01-01',
+            'marital_status' => 'BELUM_MENIKAH',
+            'religion' => 'ISLAM',
+            'ktp_address' => 'Jl. KTP',
+            'current_address' => 'Jl. Domisili',
+            'employment_status' => 'TETAP',
+            'bank_account_number' => '1234567890',
+            'bank_name' => 'BCA',
+        ], $overrides);
+    };
+
+    $created = $this->actingAs($hr)
+        ->postJson('/admin/users', $payload('01', ['phone' => '+62812-3456-7890']))
+        ->assertCreated();
+
+    expect($created->json('user.phone'))->toBe('081234567890');
+
+    $this->actingAs($hr)
+        ->postJson('/admin/users', $payload('02', ['phone' => '0812345678']))
+        ->assertCreated();
+
+    foreach (['08123', '071234567890', '08123456789012'] as $invalidPhone) {
+        $this->actingAs($hr)
+            ->postJson('/admin/users', $payload('03', ['phone' => $invalidPhone]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.phone.0', 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.');
+    }
+
+    foreach (['1234567', '123456789012345678901', '1234ABCD90'] as $invalidBank) {
+        $this->actingAs($hr)
+            ->postJson('/admin/users', $payload('04', ['bank_account_number' => $invalidBank]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.bank_account_number.0', 'Nomor rekening bank harus terdiri dari 8–20 digit angka.');
+    }
+});
+
+test('updateUser validates phone and bank formats and allows null', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $employee = User::factory()->create([
+        'office_location_id' => $office->id,
+        'phone' => '081200000000',
+        'bank_account_number' => '1234567890',
+    ]);
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['phone' => '+62813-4567-8901'])
+        ->assertOk();
+
+    expect($employee->fresh()->phone)->toBe('081345678901');
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['phone' => '08123'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.phone.0', 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.');
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", ['bank_account_number' => '1234567'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.bank_account_number.0', 'Nomor rekening bank harus terdiri dari 8–20 digit angka.');
+
+    $this->actingAs($hr)
+        ->patchJson("/admin/users/{$employee->id}", [
+            'phone' => null,
+            'bank_account_number' => null,
+        ])
+        ->assertOk();
+
+    expect($employee->fresh()->phone)->toBeNull()
+        ->and($employee->fresh()->bank_account_number)->toBeNull();
+});
+
+test('storeUser validation errors are Indonesian for all employee fields', function () {
+    $office = Location::factory()->create(['type' => LocationType::OFFICE, 'status' => LocationStatus::ACTIVE]);
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN, 'office_location_id' => $office->id]);
+    $existing = User::factory()->create(['nik' => 'I18NEXIST']);
+
+    $empty = $this->actingAs($hr)->postJson('/admin/users', [])->assertUnprocessable();
+
+    expect($empty->getContent())->not->toContain('field is required')
+        ->and($empty->json('errors.nik.0'))->toBe('NIK wajib diisi.')
+        ->and($empty->json('errors.email.0'))->toBe('Email wajib diisi.')
+        ->and($empty->json('errors.name.0'))->toBe('Nama wajib diisi.')
+        ->and($empty->json('errors.nik_ktp.0'))->toBe('NIK KTP wajib diisi.')
+        ->and($empty->json('errors.password.0'))->toBe('Kata sandi wajib diisi.')
+        ->and($empty->json('errors.role.0'))->toBe('Role wajib diisi.')
+        ->and($empty->json('errors.office_location_id.0'))->toBe('Kantor cabang wajib diisi.')
+        ->and($empty->json('errors.bank_account_number.0'))->toBe('Nomor rekening bank wajib diisi.');
+
+    $invalid = $this->actingAs($hr)->postJson('/admin/users', [
+        'nik' => $existing->nik,
+        'email' => 'bukan-email',
+        'name' => 'Tes',
+        'phone' => '081234567890',
+        'nik_ktp' => '123',
+        'birth_date' => '2999-01-01',
+        'marital_status' => 'LAINNYA',
+        'religion' => 'ISLAM',
+        'ktp_address' => 'Jl. KTP',
+        'current_address' => 'Jl. Domisili',
+        'password' => 'short',
+        'password_confirmation' => 'beda',
+        'role' => 'SUPERUSER',
+        'office_location_id' => 999999,
+        'join_date' => 'bukan-tanggal',
+        'employment_status' => 'KONTRAK',
+        'bank_account_number' => '1234567890',
+    ])->assertUnprocessable();
+
+    expect($invalid->getContent())->not->toContain('field is required')
+        ->and($invalid->json('errors.nik.0'))->toBe('NIK sudah digunakan.')
+        ->and($invalid->json('errors.email.0'))->toBe('Email harus berupa alamat email yang valid.')
+        ->and($invalid->json('errors.nik_ktp.0'))->toBe('NIK KTP harus terdiri dari 16 digit angka.')
+        ->and($invalid->json('errors.birth_date.0'))->toBe('Tanggal lahir harus sebelum hari ini.')
+        ->and($invalid->json('errors.marital_status.0'))->toBe('Status perkawinan yang dipilih tidak valid.')
+        ->and($invalid->json('errors.role.0'))->toBe('Role yang dipilih tidak valid.')
+        ->and($invalid->json('errors.office_location_id.0'))->toBe('Kantor cabang yang dipilih tidak valid.')
+        ->and($invalid->json('errors.join_date.0'))->toBe('Tanggal masuk harus berupa tanggal yang valid.');
+
+    $passwordErrors = collect($invalid->json('errors.password'))
+        ->merge(collect($invalid->json('errors.password_confirmation')));
+
+    expect($passwordErrors->contains('Konfirmasi Kata sandi tidak cocok.'))->toBeTrue();
 });

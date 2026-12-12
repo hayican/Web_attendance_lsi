@@ -139,7 +139,7 @@
             </p>
         </div>
         <Link
-            href="/admin/master-data"
+            href="/admin/employees"
             class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:bg-muted"
         >
             Profil karyawan
@@ -214,7 +214,7 @@
                                 <Button
                                     size="sm"
                                     disabled={savingId !== null || !dirty}
-                                    class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs font-medium text-white hover:bg-[#4E2E17]"
+                                    class="h-9 cursor-pointer rounded-[10px] bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                                     onclick={() => saveMapping(m)}
                                 >
                                     <Save class="mr-1.5 size-3.5" strokeWidth={1.5} />

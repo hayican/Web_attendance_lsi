@@ -269,7 +269,7 @@
             icon: MapPin,
         },
         {
-            label: 'Cuti & Izin',
+            label: 'Pengajuan',
             href: toUrl(leaveIndex()),
             icon: CalendarCheck,
         },
@@ -319,7 +319,7 @@
                 {#if isHrAdmin}
                     <Link
                         href="/admin/dashboard"
-                        class="-ml-1 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary"
+                        class="-ml-1 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary dark:hover:text-[#e8b882]"
                         aria-label="Kembali ke dashboard HR"
                     >
                         <ArrowLeft class="size-4" />
@@ -332,7 +332,7 @@
                         {office?.name ?? 'Absensi'}
                     </p>
                     <span
-                        class="shrink-0 rounded-md border border-primary/20 bg-muted px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                        class="shrink-0 rounded-md border border-primary/20 bg-muted px-1.5 py-0.5 text-[10px] font-medium text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]"
                     >
                         {timezoneLabel}
                     </span>
@@ -342,13 +342,13 @@
             <div class="flex items-center gap-1.5">
                 <button
                     type="button"
-                    class="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary active:scale-95"
+                    class="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary dark:hover:text-[#e8b882] active:scale-95"
                     aria-label="Notifikasi"
                     onclick={openNotifications}
                 >
                     <Bell
                         class="size-4 {unreadNotifications > 0
-                            ? 'animate-bell-wiggle text-primary'
+                            ? 'animate-bell-wiggle text-primary dark:text-[#e8b882]'
                             : ''}"
                     />
                     {#if unreadNotifications > 0}
@@ -375,7 +375,7 @@
                     </h2>
                     {#if notifications.length > 0}
                         <span
-                            class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-primary"
+                            class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-primary dark:text-[#e8b882]"
                         >
                             {notifications.length} pesan
                         </span>
@@ -386,7 +386,7 @@
                         type="button"
                         disabled={notifBusy}
                         onclick={handleMarkAllRead}
-                        class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                        class="text-xs font-medium text-primary transition hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#e8b882]"
                     >
                         Tandai semua dibaca
                     </button>
@@ -466,7 +466,7 @@
             {@const camMeta = permissionStatusMeta(permissions.camera)}
             <div class="pr-8">
                 <p class="flex items-center gap-1.5 text-base font-semibold text-foreground">
-                    <ShieldCheck class="size-4 text-primary" />
+                    <ShieldCheck class="size-4 text-primary dark:text-[#e8b882]" />
                     Izin Lokasi &amp; Kamera
                 </p>
                 <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
@@ -481,7 +481,7 @@
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs dark:text-[#e8b882]"
                         >
                             <MapPin class="size-4" />
                         </span>
@@ -509,7 +509,7 @@
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <span
-                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-primary shadow-2xs dark:text-[#e8b882]"
                         >
                             <Camera class="size-4" />
                         </span>

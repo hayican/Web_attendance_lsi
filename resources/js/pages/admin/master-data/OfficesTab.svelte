@@ -1,7 +1,12 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { timezoneLabel } from '@/lib/timezone';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import LocationModal from './LocationModal.svelte';
     import {
         locStatusBadge,
@@ -24,6 +29,79 @@
     } = $props();
 
     let locModal = $state<ReturnType<typeof LocationModal>>();
+    let deleteOfficeTarget = $state<LocationItem | null>(null);
+    let deleteError = $state<string | null>(null);
+
+    function buildOfficeActions(loc: LocationItem): RowActionItem[] {
+        const isInactive = loc.status === 'INACTIVE';
+        const items: RowActionItem[] = [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => locModal?.open('OFFICE', loc),
+            },
+        ];
+        if (loc.status === 'ACTIVE') {
+            items.push({
+                label: 'Nonaktifkan',
+                icon: Power,
+                variant: 'warning',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/locations/${loc.id}/deactivate`,
+                        'POST',
+                        {},
+                        `Kantor ${loc.name} dinonaktifkan.`,
+                    ),
+            });
+        } else if (loc.status === 'INACTIVE') {
+            items.push({
+                label: 'Aktifkan',
+                icon: Power,
+                variant: 'success',
+                disabled: busy,
+                onclick: () =>
+                    void sendJson(
+                        `/admin/locations/${loc.id}`,
+                        'PATCH',
+                        { status: 'ACTIVE' },
+                        `Kantor ${loc.name} diaktifkan kembali.`,
+                    ),
+            });
+        }
+        items.push({
+            label: 'Hapus Permanen',
+            icon: Trash2,
+            variant: 'danger',
+            disabled: busy || !isInactive,
+            disabledReason: !isInactive
+                ? 'Nonaktifkan terlebih dahulu sebelum menghapus permanen'
+                : undefined,
+            separatorBefore: true,
+            onclick: () => {
+                deleteError = null;
+                deleteOfficeTarget = loc;
+            },
+        });
+        return items;
+    }
+
+    async function confirmDeleteOffice() {
+        if (!deleteOfficeTarget) return;
+        const target = deleteOfficeTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/locations/${target.id}`,
+            'DELETE',
+            {},
+            `Kantor ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteOfficeTarget = null;
+    }
 </script>
 
 <section class="rounded-2xl border border-border bg-card">
@@ -31,7 +109,7 @@
         <h2 class="text-sm font-semibold">Lokasi Kantor Cabang</h2>
         <Button
             size="sm"
-            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
             onclick={() => locModal?.open('OFFICE', null)}
         >
             <Plus class="mr-1 size-3.5" /> Tambah Kantor
@@ -48,7 +126,7 @@
                     <th class="px-2.5">Pola Shift Default</th>
                     <th class="px-2.5">Hari Kerja</th>
                     <th class="px-2.5">Status</th>
-                    <th class="px-2.5">Aksi</th>
+                    <th class="px-2.5 text-right">Aksi</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
@@ -70,50 +148,8 @@
                         <td class="px-2.5 py-2">
                             <span class={locStatusBadge(loc.status)}>{locStatusLabel(loc.status)}</span>
                         </td>
-                        <td class="px-2.5 py-2">
-                            <div class="flex gap-1.5">
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-7 cursor-pointer px-2 text-[11px]"
-                                    onclick={() => locModal?.open('OFFICE', loc)}
-                                >
-                                    Edit
-                                </Button>
-                                {#if loc.status === 'ACTIVE'}
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busy}
-                                        class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                        onclick={() =>
-                                            sendJson(
-                                                `/admin/locations/${loc.id}/deactivate`,
-                                                'POST',
-                                                {},
-                                                `Kantor ${loc.name} dinonaktifkan.`,
-                                            )}
-                                    >
-                                        Nonaktifkan
-                                    </Button>
-                                {:else if loc.status === 'INACTIVE'}
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busy}
-                                        class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                                        onclick={() =>
-                                            sendJson(
-                                                `/admin/locations/${loc.id}`,
-                                                'PATCH',
-                                                { status: 'ACTIVE' },
-                                                `Kantor ${loc.name} diaktifkan kembali.`,
-                                            )}
-                                    >
-                                        Aktifkan
-                                    </Button>
-                                {/if}
-                            </div>
+                        <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                            <RowActionMenu items={buildOfficeActions(loc)} />
                         </td>
                     </tr>
                 {/each}
@@ -123,3 +159,17 @@
 </section>
 
 <LocationModal bind:this={locModal} patterns={activePatterns} {busy} {sendJson} />
+
+<ConfirmDeleteModal
+    open={deleteOfficeTarget !== null}
+    title="Hapus Permanen Kantor Cabang?"
+    itemLabel="Kantor"
+    itemName={deleteOfficeTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteOfficeTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteOffice()}
+/>

@@ -11,7 +11,9 @@ use App\Services\AuditLogger;
 use App\Services\LeaveBalanceService;
 use App\Services\ShiftScheduleGeneratorService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -158,6 +160,62 @@ class ShiftPatternController extends Controller
         });
 
         return response()->json(['pattern' => $shiftPattern->fresh()]);
+    }
+
+    public function destroyShiftPattern(Request $request, ShiftPattern $shiftPattern): JsonResponse|RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        try {
+            DB::transaction(function () use ($shiftPattern, $actor): void {
+                $locked = ShiftPattern::query()->whereKey($shiftPattern->id)->lockForUpdate()->firstOrFail();
+
+                if ($locked->is_active) {
+                    throw ValidationException::withMessages([
+                        'pattern' => ['Nonaktifkan data terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $isReferenced = User::query()
+                    ->where('default_shift_pattern_id', $locked->id)
+                    ->lockForUpdate()
+                    ->exists()
+                    || Location::query()
+                        ->where('default_shift_pattern_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists();
+
+                if ($isReferenced) {
+                    throw ValidationException::withMessages([
+                        'pattern' => ['Pola jadwal masih dipakai oleh karyawan atau lokasi. Alihkan terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'shift_patterns',
+                    recordId: $locked->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $locked->only(['name', 'is_active']),
+                    reason: 'Hapus pola jadwal tanpa relasi',
+                );
+
+                $locked->delete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'pattern' => ['Pola jadwal gagal dihapus karena masih terkait data lain. Pastikan tidak ada relasi sebelum menghapus permanen.'],
+            ]);
+        }
+
+        $message = 'Pola jadwal berhasil dihapus.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
     }
 
     /**

@@ -13,7 +13,9 @@
     import { Link, page, router } from '@inertiajs/svelte';
     import { onDestroy, untrack } from 'svelte';
     import { SvelteURL } from 'svelte/reactivity';
+    import Download from '@lucide/svelte/icons/download';
     import ExternalLink from '@lucide/svelte/icons/external-link';
+    import Eye from '@lucide/svelte/icons/eye';
     import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
@@ -22,9 +24,15 @@
         verificationLabel,
         type AttendanceDetailItem,
     } from '@/components/admin/AttendanceDetailModal.svelte';
+    import ExportReportModal, {
+        type ExportFilterOption,
+    } from '@/components/admin/ExportReportModal.svelte';
+    import RowActionMenu from '@/components/admin/RowActionMenu.svelte';
     import AppHead from '@/components/AppHead.svelte';
+    import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import { getStatusHint } from '@/lib/statusHints';
 
     type RecapRow = {
         user_id: number;
@@ -86,12 +94,19 @@
         todayDate,
         dailyRecap,
         dailyVisits = [],
+        offices = [],
+        divisions = [],
     }: {
         selectedDate: string;
         todayDate: string;
         dailyRecap: RecapRow[];
         dailyVisits?: DailyVisitRow[];
+        offices?: ExportFilterOption[];
+        divisions?: ExportFilterOption[];
     } = $props();
+
+    let exportModalOpen = $state(false);
+    let exportNotice = $state<string | null>(null);
 
     let activeTab = $state<RecapTab>('clock');
 
@@ -241,7 +256,7 @@
             status === 'MANUAL_HR' ||
             status === 'PARTIALLY_CANCELLED'
         ) {
-            return `${badgeBase} text-primary bg-muted border-primary/25`;
+            return `${badgeBase} text-primary bg-muted border-primary/25 dark:text-[#e8b882] dark:border-[#e8b882]/30`;
         }
         if (status.startsWith('Alpa') || status === 'REJECTED') {
             return `${badgeBase} text-red-700 bg-red-50 border-red-200 dark:text-red-300 dark:bg-red-950/50 dark:border-red-800/60`;
@@ -297,7 +312,17 @@
     }
 
     function applyDateFilter() {
-        if (filterDate && filterDate !== selectedDate) {
+        if (!filterDate) {
+            filterDate = todayDate;
+            if (selectedDate !== todayDate) {
+                router.get('/admin/rekap-harian', {
+                    date: todayDate,
+                    tab: activeTab,
+                });
+            }
+            return;
+        }
+        if (filterDate !== selectedDate) {
             router.get('/admin/rekap-harian', {
                 date: filterDate,
                 tab: activeTab,
@@ -440,13 +465,36 @@
                 {/if}
             </p>
         </div>
-        <Link
-            href={`/admin/dashboard?date=${selectedDate}`}
-            class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
-        >
-            Kembali ke dashboard
-        </Link>
+        <div class="flex flex-wrap items-center gap-2">
+            <Button
+                type="button"
+                size="sm"
+                class="h-10 cursor-pointer rounded-[10px] bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
+                onclick={() => {
+                    exportNotice = null;
+                    exportModalOpen = true;
+                }}
+            >
+                <Download class="mr-1.5 size-3.5" strokeWidth={1.5} />
+                Ekspor Laporan
+            </Button>
+            <Link
+                href={`/admin/dashboard?date=${selectedDate}`}
+                class="inline-flex h-10 items-center rounded-[10px] border border-border bg-card px-4 text-xs font-medium text-foreground transition-colors hover:border-primary/40"
+            >
+                Kembali ke dashboard
+            </Link>
+        </div>
     </div>
+
+    {#if exportNotice}
+        <div
+            role="status"
+            class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+        >
+            {exportNotice}
+        </div>
+    {/if}
 
     <!-- Tabs -->
     <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
@@ -484,25 +532,6 @@
                     placeholder="Cari NIK atau nama…"
                     class="h-8 rounded-lg bg-background pl-8 text-xs text-foreground"
                 />
-            </div>
-
-            <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-                {#each [
-                    { val: '', label: 'Semua' },
-                    { val: 'Hadir', label: 'Hadir' },
-                    { val: 'Terlambat', label: 'Terlambat' },
-                    { val: 'Alpa', label: 'Alpa' },
-                ] as pill (pill.val)}
-                    <button
-                        type="button"
-                        onclick={() => (filterStatus = pill.val)}
-                        class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterStatus === pill.val
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:text-foreground'}"
-                    >
-                        {pill.label}
-                    </button>
-                {/each}
             </div>
 
             <Input
@@ -548,28 +577,24 @@
                 <option value="Libur">Libur</option>
             </select>
 
-            {#if activeClockFilterCount > 0}
-                <div class="ml-auto flex items-center gap-2">
-                    <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                        {activeClockFilterCount} filter aktif
-                    </span>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                        onclick={() => {
-                            clockSearch = '';
-                            filterBranch = '';
-                            filterRole = '';
-                            filterStatus = '';
-                        }}
-                    >
-                        <RotateCcw class="mr-1 size-3" />
-                        Reset Filter
-                    </Button>
-                </div>
-            {/if}
+            <div class="ml-auto flex items-center">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={activeClockFilterCount === 0}
+                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                    onclick={() => {
+                        clockSearch = '';
+                        filterBranch = '';
+                        filterRole = '';
+                        filterStatus = '';
+                    }}
+                >
+                    <RotateCcw class="mr-1 size-3" />
+                    Reset Filter
+                </Button>
+            </div>
         </div>
 
         <div class="overflow-x-auto">
@@ -581,7 +606,8 @@
             <table class="w-full text-left">
                 <thead>
                     <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
-                        <th class="sticky left-0 bg-background px-3 font-medium">NIK / Nama</th>
+                        <th class="sticky left-0 bg-background px-3 font-medium">NIK</th>
+                        <th class="px-3 font-medium">Nama</th>
                         <th class="px-3 font-medium">Cabang</th>
                         <th class="px-3 font-medium">Shift</th>
                         <th class="px-3 font-medium">Masuk</th>
@@ -592,6 +618,8 @@
                 </thead>
                 <tbody class="divide-y divide-border text-[13px] text-foreground">
                     {#each filteredRecap as row (row.user_id)}
+                        {@const attHint = getStatusHint(row.attendance_status)}
+                        {@const verHint = getStatusHint(row.verification_status)}
                         <tr
                             class="group cursor-pointer transition-colors hover:bg-muted"
                             tabindex="0"
@@ -607,7 +635,9 @@
                                 <span class="text-xs tabular-nums text-muted-foreground">
                                     {row.nik}
                                 </span>
-                                <span class="ml-1.5 font-medium text-foreground">
+                            </td>
+                            <td class="px-3 py-2.5 whitespace-nowrap">
+                                <span class="font-medium text-foreground">
                                     {row.name}
                                 </span>
                             </td>
@@ -625,18 +655,27 @@
                             </td>
                             <td class="px-2.5 py-1.5">
                                 <span class={statusBadgeClass(row.attendance_status)}>
-                                    {row.attendance_status}
+                                    <span>{row.attendance_status}</span>
+                                    {#if attHint}
+                                        <InfoTooltip text={attHint} label="Info {row.attendance_status}" />
+                                    {/if}
                                 </span>
                             </td>
                             <td class="px-2.5 py-1.5">
                                 <span class={statusBadgeClass(row.verification_status)}>
-                                    {verificationLabel(row.verification_status)}
+                                    <span>{verificationLabel(row.verification_status)}</span>
+                                    {#if verHint}
+                                        <InfoTooltip
+                                            text={verHint}
+                                            label="Info {verificationLabel(row.verification_status)}"
+                                        />
+                                    {/if}
                                 </span>
                             </td>
                         </tr>
                     {:else}
                         <tr>
-                            <td colspan="7" class="px-4 py-6 text-center text-xs text-muted-foreground">
+                            <td colspan="8" class="px-4 py-6 text-center text-xs text-muted-foreground">
                                 Tidak ada karyawan yang cocok dengan filter.
                             </td>
                         </tr>
@@ -723,29 +762,25 @@
                     <option value="CANCELLED">Dibatalkan</option>
                 </select>
 
-                {#if activeVisitFilterCount > 0}
-                    <div class="ml-auto flex items-center gap-2">
-                        <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                            {activeVisitFilterCount} filter aktif
-                        </span>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                            onclick={() => {
-                                visitSearch = '';
-                                visitBranchFilter = '';
-                                visitCategoryFilter = '';
-                                visitRadiusFilter = '';
-                                visitStatusFilter = '';
-                            }}
-                        >
-                            <RotateCcw class="mr-1 size-3" />
-                            Reset Filter
-                        </Button>
-                    </div>
-                {/if}
+                <div class="ml-auto flex items-center">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={activeVisitFilterCount === 0}
+                        class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                        onclick={() => {
+                            visitSearch = '';
+                            visitBranchFilter = '';
+                            visitCategoryFilter = '';
+                            visitRadiusFilter = '';
+                            visitStatusFilter = '';
+                        }}
+                    >
+                        <RotateCcw class="mr-1 size-3" />
+                        Reset Filter
+                    </Button>
+                </div>
             </div>
 
             <div class="overflow-x-auto">
@@ -769,6 +804,10 @@
                     </thead>
                     <tbody class="divide-y divide-border text-[13px] text-foreground">
                         {#each filteredVisits as v (v.id)}
+                            {@const radiusHint = !v.is_within_radius
+                                ? getStatusHint('OUT_OF_RADIUS')
+                                : null}
+                            {@const visitHint = getStatusHint(v.visit_status)}
                             <tr class="transition-colors hover:bg-muted/40">
                                 <td class="px-3 py-2.5 whitespace-nowrap">
                                     <span class="font-mono text-xs tabular-nums text-muted-foreground">
@@ -798,7 +837,10 @@
                                 <td class="px-3 py-2.5 text-xs">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class={radiusBadgeClass(v.is_within_radius)}>
-                                            {v.radius_label}
+                                            <span>{v.radius_label}</span>
+                                            {#if radiusHint}
+                                                <InfoTooltip text={radiusHint} label="Info {v.radius_label}" />
+                                            {/if}
                                         </span>
                                         {#if v.distance_m !== null}
                                             <span class="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -809,19 +851,25 @@
                                 </td>
                                 <td class="px-3 py-2.5">
                                     <span class={visitStatusBadgeClass(v.visit_status)}>
-                                        {visitStatusLabel(v.visit_status)}
+                                        <span>{visitStatusLabel(v.visit_status)}</span>
+                                        {#if visitHint}
+                                            <InfoTooltip
+                                                text={visitHint}
+                                                label="Info {visitStatusLabel(v.visit_status)}"
+                                            />
+                                        {/if}
                                     </span>
                                 </td>
-                                <td class="px-3 py-2.5 text-right">
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2.5 text-[11px]"
-                                        onclick={() => openVisitDetail(v)}
-                                    >
-                                        Detail
-                                    </Button>
+                                <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                                    <RowActionMenu
+                                        items={[
+                                            {
+                                                label: 'Lihat Detail',
+                                                icon: Eye,
+                                                onclick: () => void openVisitDetail(v),
+                                            },
+                                        ]}
+                                    />
                                 </td>
                             </tr>
                         {:else}
@@ -846,16 +894,6 @@
     {/if}
 </div>
 
-<AttendanceDetailModal
-    item={detailItem}
-    readonly={true}
-    loading={detailLoading}
-    notFoundMessage={detailNotFound}
-    errorMessage={detailError}
-    subjectLabel={detailSubject}
-    onClose={closeDetailModal}
-/>
-
 {#if visitDetailOpen}
     <div
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
@@ -869,7 +907,7 @@
             <div class="mb-4 flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                     <h3 id="visit-detail-title" class="text-base font-semibold">
-                        Detail Kunjungan Sales
+                        Detail Kunjungan Toko
                     </h3>
                     {#if visitDetailSubject}
                         <p class="text-xs text-muted-foreground">{visitDetailSubject}</p>
@@ -900,15 +938,30 @@
                 {@const inMap = mapsUrl(visitDetail.visit_in_lat, visitDetail.visit_in_lng)}
                 {@const outMap = mapsUrl(visitDetail.visit_out_lat, visitDetail.visit_out_lng)}
                 {@const detailCats = visitCategoriesOf(visitDetail)}
+                {@const detailVisitHint = getStatusHint(visitDetail.visit_status)}
+                {@const detailRadiusHint = !visitDetail.is_within_radius
+                    ? getStatusHint('OUT_OF_RADIUS')
+                    : null}
                 <div class="space-y-4 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class={visitStatusBadgeClass(visitDetail.visit_status)}>
-                            {visitStatusLabel(visitDetail.visit_status)} ({visitDetail.visit_status})
+                            <span>{visitStatusLabel(visitDetail.visit_status)}</span>
+                            {#if detailVisitHint}
+                                <InfoTooltip
+                                    text={detailVisitHint}
+                                    label="Info {visitStatusLabel(visitDetail.visit_status)}"
+                                />
+                            {/if}
                         </span>
                         <span class={radiusBadgeClass(visitDetail.is_within_radius)}>
-                            {visitDetail.radius_label}
-                            {#if visitDetail.distance_m !== null}
-                                · {visitDetail.distance_m} m
+                            <span>
+                                {visitDetail.radius_label}
+                                {#if visitDetail.distance_m !== null}
+                                    · {visitDetail.distance_m} m
+                                {/if}
+                            </span>
+                            {#if detailRadiusHint}
+                                <InfoTooltip text={detailRadiusHint} label="Info {visitDetail.radius_label}" />
                             {/if}
                         </span>
                     </div>
@@ -925,7 +978,7 @@
                             <dd class="mt-0.5 font-medium">{visitDetail.branch ?? '—'}</dd>
                         </div>
                         <div>
-                            <dt class="text-muted-foreground">Outlet</dt>
+                            <dt class="text-muted-foreground">Toko</dt>
                             <dd class="mt-0.5 font-medium">
                                 {visitDetail.outlet_name}
                                 {#if visitDetail.outlet_code}
@@ -950,7 +1003,7 @@
                                     <div class="flex flex-wrap gap-1.5">
                                         {#each detailCats as cat (cat)}
                                             <span
-                                                class="{badgeBase} border-primary/25 bg-muted text-primary"
+                                                class="{badgeBase} border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]"
                                             >
                                                 {cat}
                                             </span>
@@ -977,7 +1030,7 @@
                                             href={inMap}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2"
+                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2 dark:text-[#e8b882]"
                                         >
                                             Maps <ExternalLink class="size-3" />
                                         </a>
@@ -997,7 +1050,7 @@
                                             href={outMap}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2"
+                                            class="ml-1.5 inline-flex items-center gap-0.5 font-sans font-medium text-primary underline underline-offset-2 dark:text-[#e8b882]"
                                         >
                                             Maps <ExternalLink class="size-3" />
                                         </a>
@@ -1069,4 +1122,16 @@
     errorMessage={detailError}
     subjectLabel={detailSubject}
     onClose={closeDetailModal}
+/>
+
+<ExportReportModal
+    bind:open={exportModalOpen}
+    defaultType={activeTab === 'visit' ? 'sales' : 'office'}
+    defaultDate={selectedDate}
+    {todayDate}
+    {offices}
+    {divisions}
+    onExported={(message) => {
+        exportNotice = message;
+    }}
 />

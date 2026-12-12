@@ -56,6 +56,55 @@ export type EmployeeProfileDetail = {
     reference_photo_url: string | null;
 };
 
+export const PHONE_VALIDATION_MESSAGE =
+    'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.';
+export const BANK_ACCOUNT_VALIDATION_MESSAGE =
+    'Nomor rekening bank harus terdiri dari 8–20 digit angka.';
+
+const PHONE_REGEX = /^08[0-9]{8,11}$/;
+const BANK_ACCOUNT_REGEX = /^[0-9]{8,20}$/;
+
+/** Strip all non-digit characters and cap at maxLength. */
+export function sanitizeDigits(raw: string, maxLength: number): string {
+    return raw.replace(/\D/g, '').slice(0, maxLength);
+}
+
+/** Strip non-digits, normalize leading '+62'/'62' to '0', and cap at 13 digits. */
+export function sanitizeIndonesianPhone(raw: string): string {
+    let digits = raw.replace(/\D/g, '');
+    if (digits.startsWith('62')) {
+        digits = `0${digits.slice(2)}`;
+    }
+    return digits.slice(0, 13);
+}
+
+export function isValidIndonesianPhone(value: string): boolean {
+    return PHONE_REGEX.test(value);
+}
+
+export function isValidBankAccountNumber(value: string): boolean {
+    return BANK_ACCOUNT_REGEX.test(value);
+}
+
+/** Apply sanitized paste directly against selection so maxlength never truncates formatted input prematurely. */
+export function applySanitizedPaste(
+    event: ClipboardEvent & { currentTarget: HTMLInputElement },
+    sanitizer: (raw: string) => string,
+    applyValue: (next: string) => void,
+): void {
+    const pasted = event.clipboardData?.getData('text') ?? '';
+    if (!pasted) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const next = sanitizer(
+        input.value.slice(0, start) + pasted + input.value.slice(end),
+    );
+    input.value = next;
+    applyValue(next);
+}
+
 export const DEFAULT_EMPLOYEE_OPTIONS: Required<EmployeeOptions> = {
     employment_status: ['KONTRAK', 'TETAP'],
     marital_status: ['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'],

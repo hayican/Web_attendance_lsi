@@ -11,7 +11,7 @@ Acuan tunggal untuk tampilan. Rute, payload, dan aturan bisnis mengikuti `docs/P
 - **Ciri khas:** satu titik status hidup (hijau, kuning, merah) di samping jam server. Dipakai konsisten untuk status GPS, absen, dan antrean HR.
 
 ## 2. Aturan
-1. Permukaan netral: kanvas putih susu, kartu putih murni di mode terang; stone gelap hangat (`#141210` / `#1E1B18`) di mode gelap. Tidak ada krem atau coklat di latar konten.
+1. Permukaan netral: kanvas putih susu, kartu putih murni di mode terang; warm charcoal bertingkat (`#161514` kanvas, `#201E1C` kartu/popover, `#2B2825` muted/secondary, `#3B3631` border) di mode gelap. Tidak ada krem atau coklat di latar konten.
 2. Satu aksen (coklat singkong `#8B5A2B`) untuk aksi utama, item aktif, dan data penting. Pengecualian yang disengaja: sidebar HR berwarna coklat penuh, sesuai referensi.
 3. Karyawan (`EMPLOYEE`) mobile-first, HR (`HR_ADMIN`) desktop-first. Bahasa antarmuka hanya Bahasa Indonesia. Mendukung mode terang, gelap, dan sistem.
 4. Semua jarak kelipatan 4px. Elemen sejenis punya ukuran sama.
@@ -38,7 +38,24 @@ Acuan tunggal untuk tampilan. Rute, payload, dan aturan bisnis mengikuti `docs/P
 | `--warning` | `#E8A317` | PENDING_REVIEW, terlambat |
 | `--danger` | `#D64545` | REJECTED, alpa, error |
 
-Teks pada tombol coklat putih (kontras di atas 4.5:1). Badge status memakai latar lembut dari warna status dengan teks versi tua, bukan teks putih di atas kuning. Token mode gelap (`.dark`) didefinisikan di `resources/css/app.css`.
+Teks pada tombol coklat memakai `--primary-foreground` (putih di mode terang, `#1A1510` di atas `#D4965A` pada mode gelap, kontras di atas 4.5:1). Badge status memakai latar lembut dari warna status dengan teks versi tua di mode terang dan teks pastel terang (`-300`/`-400`) di mode gelap, bukan teks putih di atas kuning.
+
+### Kalibrasi Mode Gelap (`.dark` di `resources/css/app.css`)
+| Token | Nilai | Pemakaian & Kontras |
+|---|---|---|
+| `--background` | `#161514` | Kanvas utama warm charcoal (tidak pekat `#000`) |
+| `--card`, `--popover` | `#201E1C` | Elevasi kartu dan popover di atas kanvas |
+| `--muted`, `--secondary`, `--accent` | `#2B2825` | Permukaan sekunder, hover baris, pill netral |
+| `--border` / `--input` | `#3B3631` / `#453F39` | Garis pemisah & bingkai input yang terbaca lembut |
+| `--foreground`, `--card-foreground` | `#F2EFEA` | Teks utama lembut (>14:1 di atas kartu, tidak silau `#FFF`) |
+| `--muted-foreground` | `#B5AFA6` | Teks sekunder (≥6:1 di atas kartu dan muted) |
+| `--primary` / `--primary-foreground` | `#D4965A` / `#1A1510` | Warm caramel untuk `text-primary`, ikon, link (≥6.5:1 di atas kartu) & tombol (7.0:1) |
+| `--destructive` / `--destructive-foreground` | `#F87171` / `#1A1111` | Aksi & teks destructive terbaca jelas di atas kartu gelap |
+| `--sidebar` / `--sidebar-accent` | `#4E3118` / `#633F20` | Sidebar cassava gelap hangat dengan teks `#F2EFEA` |
+| `--success` / `--warning` / `--danger` | `#34D399` / `#FBBF24` / `#F87171` | Indikator status & angka KPI berkonstanta tinggi |
+| `--notif-success` / `--notif-error` | `#15803D` / `#C93B3B` | Lencana notifikasi dengan ikon putih & border `#2E8555` / `#B93838` |
+
+Kartu hero berlatar coklat penuh (`bg-primary` pada status absen, riwayat, pengajuan, panel login) menggunakan `dark:bg-[#5C3A1B]` agar teks putih dan lencana status di atasnya tetap kontras tinggi di mode gelap.
 
 ### Tipografi
 - **Onest** untuk seluruh antarmuka (Google Fonts, bobot 400, 500, 600).

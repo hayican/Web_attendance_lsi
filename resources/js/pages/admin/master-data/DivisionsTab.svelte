@@ -1,7 +1,12 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Power from '@lucide/svelte/icons/power';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import ConfirmDeleteModal from './ConfirmDeleteModal.svelte';
     import { activeBadge, type DivisionItem, type SendJsonFn } from './shared';
 
     let {
@@ -19,6 +24,8 @@
     let actionError = $state<string | null>(null);
     let editingDivision = $state<DivisionItem | null>(null);
     let divName = $state('');
+    let deleteDivisionTarget = $state<DivisionItem | null>(null);
+    let deleteError = $state<string | null>(null);
 
     function openModal(division: DivisionItem | null) {
         editingDivision = division;
@@ -87,6 +94,62 @@
             },
         );
     }
+
+    function buildDivisionActions(division: DivisionItem, isActive: boolean): RowActionItem[] {
+        const isInactive = !isActive;
+        return [
+            {
+                label: 'Ubah Nama',
+                icon: Pencil,
+                onclick: () => openModal(division),
+            },
+            isActive
+                ? {
+                      label: 'Nonaktifkan',
+                      icon: Power,
+                      variant: 'warning',
+                      disabled: busy,
+                      onclick: () => void deactivate(division),
+                  }
+                : {
+                      label: 'Aktifkan',
+                      icon: Power,
+                      variant: 'success',
+                      disabled: busy,
+                      onclick: () => void activate(division),
+                  },
+            {
+                label: 'Hapus Permanen',
+                icon: Trash2,
+                variant: 'danger',
+                disabled: busy || !isInactive,
+                disabledReason: !isInactive
+                    ? 'Nonaktifkan terlebih dahulu sebelum menghapus permanen'
+                    : undefined,
+                separatorBefore: true,
+                onclick: () => {
+                    deleteError = null;
+                    deleteDivisionTarget = division;
+                },
+            },
+        ];
+    }
+
+    async function confirmDeleteDivision() {
+        if (!deleteDivisionTarget) return;
+        const target = deleteDivisionTarget;
+        deleteError = null;
+        const ok = await sendJson(
+            `/admin/divisions/${target.id}`,
+            'DELETE',
+            {},
+            `Divisi ${target.name} berhasil dihapus permanen.`,
+            (msg) => {
+                deleteError = msg;
+            },
+        );
+        if (ok) deleteDivisionTarget = null;
+    }
 </script>
 
 <section class="rounded-2xl border border-border bg-card">
@@ -94,7 +157,7 @@
         <h2 class="text-sm font-semibold">Divisi Karyawan</h2>
         <Button
             size="sm"
-            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+            class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
             onclick={() => openModal(null)}
         >
             <Plus class="mr-1 size-3.5" /> Tambah Divisi
@@ -138,38 +201,8 @@
                                     {isActive ? 'Aktif' : 'Nonaktif'}
                                 </span>
                             </td>
-                            <td class="px-3 py-2 text-right">
-                                <div class="inline-flex gap-1.5">
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="h-7 cursor-pointer px-2 text-[11px]"
-                                        onclick={() => openModal(division)}
-                                    >
-                                        Rename
-                                    </Button>
-                                    {#if isActive}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                            onclick={() => deactivate(division)}
-                                        >
-                                            Nonaktifkan
-                                        </Button>
-                                    {:else}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            class="h-7 cursor-pointer border-emerald-300 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                                            onclick={() => activate(division)}
-                                        >
-                                            Aktifkan
-                                        </Button>
-                                    {/if}
-                                </div>
+                            <td class="px-3 py-2 text-right whitespace-nowrap">
+                                <RowActionMenu items={buildDivisionActions(division, isActive)} />
                             </td>
                         </tr>
                     {/each}
@@ -222,7 +255,7 @@
                 <Button
                     size="sm"
                     disabled={busy}
-                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17]"
+                    class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                     onclick={submitDivision}
                 >
                     Simpan
@@ -231,3 +264,17 @@
         </div>
     </div>
 {/if}
+
+<ConfirmDeleteModal
+    open={deleteDivisionTarget !== null}
+    title="Hapus Permanen Divisi?"
+    itemLabel="Divisi"
+    itemName={deleteDivisionTarget?.name ?? ''}
+    {busy}
+    error={deleteError}
+    onCancel={() => {
+        deleteDivisionTarget = null;
+        deleteError = null;
+    }}
+    onConfirm={() => void confirmDeleteDivision()}
+/>

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
 use App\Services\CsvSanitizer;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -132,6 +133,14 @@ class LocationController extends Controller
                     throw ValidationException::withMessages(['code' => ['Kode kantor wajib diisi.']]);
                 }
                 $validated['code'] = $trimmedCode !== '' ? strtoupper($trimmedCode) : null;
+            }
+            $prospectiveStatus = $validated['status'] ?? $locked->status->value;
+            if ($locked->type === LocationType::OUTLET && $prospectiveStatus === LocationStatus::ACTIVE->value) {
+                if (array_key_exists('code', $validated) && $validated['code'] === null) {
+                    $validated['code'] = $locked->code ?? $this->generateOutletCode();
+                } elseif (! array_key_exists('code', $validated) && $locked->code === null) {
+                    $validated['code'] = $this->generateOutletCode();
+                }
             }
             if (isset($validated['work_days'])) {
                 $validated['work_days'] = array_values(array_unique(array_map('intval', $validated['work_days'])));
@@ -391,43 +400,61 @@ class LocationController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        DB::transaction(function () use ($location, $actor): void {
-            $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
+        try {
+            DB::transaction(function () use ($location, $actor): void {
+                $locked = Location::query()->whereKey($location->id)->lockForUpdate()->firstOrFail();
 
-            $inUse = SalesVisit::query()
-                ->where('outlet_location_id', $locked->id)
-                ->lockForUpdate()
-                ->exists()
-                || User::query()
-                    ->where('office_location_id', $locked->id)
+                if ($locked->status === LocationStatus::ACTIVE) {
+                    throw ValidationException::withMessages([
+                        'location' => ['Nonaktifkan data terlebih dahulu sebelum menghapus permanen.'],
+                    ]);
+                }
+
+                $inUse = SalesVisit::query()
+                    ->where('outlet_location_id', $locked->id)
                     ->lockForUpdate()
                     ->exists()
-                || Holiday::query()
-                    ->where('location_id', $locked->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || AttendanceLog::query()
-                    ->where('location_id', $locked->id)
-                    ->lockForUpdate()
-                    ->exists();
+                    || User::query()
+                        ->where('office_location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || Holiday::query()
+                        ->where('location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || AttendanceLog::query()
+                        ->where('location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists()
+                    || AttendanceLog::query()
+                        ->where('clock_out_location_id', $locked->id)
+                        ->lockForUpdate()
+                        ->exists();
 
-            if ($inUse) {
-                throw ValidationException::withMessages([
-                    'location' => ['Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
-                ]);
-            }
+                if ($inUse) {
+                    throw ValidationException::withMessages([
+                        'location' => ['Lokasi/toko sudah memiliki data kunjungan atau relasi terkait. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+                    ]);
+                }
 
-            $this->audit->log(
-                actorId: $actor->id,
-                entity: 'locations',
-                recordId: $locked->id,
-                action: AuditAction::DELETE,
-                oldValues: $locked->only(['code', 'name', 'type', 'status']),
-                reason: 'Hapus lokasi/toko tanpa relasi',
-            );
+                $this->audit->log(
+                    actorId: $actor->id,
+                    entity: 'locations',
+                    recordId: $locked->id,
+                    action: AuditAction::DELETE,
+                    oldValues: $locked->only(['code', 'name', 'type', 'status']),
+                    reason: 'Hapus lokasi/toko tanpa relasi',
+                );
 
-            $locked->delete();
-        });
+                $locked->delete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'location' => ['Lokasi/toko gagal dihapus karena masih terkait data lain. Gunakan Nonaktifkan agar riwayat tetap terjaga.'],
+            ]);
+        }
 
         $message = 'Lokasi berhasil dihapus.';
 

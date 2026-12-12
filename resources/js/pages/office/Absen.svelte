@@ -137,7 +137,7 @@
         'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300';
     const toneFraud =
         'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300';
-    const toneInfo = 'border-primary/25 bg-muted text-primary';
+    const toneInfo = 'border-primary/25 bg-muted text-primary dark:border-[#e8b882]/30 dark:text-[#e8b882]';
     const toneNeutral = 'border-border bg-muted text-muted-foreground';
 
     const flagLabels: Record<string, string> = {
@@ -158,10 +158,8 @@
     function verificationMeta(status: VerificationStatus | null): {
         label: string;
         className: string;
-    } {
+    } | null {
         switch (status) {
-            case 'AUTO_APPROVED':
-                return { label: 'Otomatis disetujui', className: `${badgeBase} ${toneSuccess}` };
             case 'APPROVED':
                 return { label: 'Disetujui', className: `${badgeBase} ${toneSuccess}` };
             case 'PENDING_REVIEW':
@@ -169,7 +167,7 @@
             case 'REJECTED':
                 return { label: 'Ditolak', className: `${badgeBase} ${toneError}` };
             default:
-                return { label: 'Belum absen', className: `${badgeBase} ${toneWarning}` };
+                return null;
         }
     }
 
@@ -292,6 +290,7 @@
     });
     let clockOffsetMs = 0;
     let clockTickMs = $state(0);
+    let localTickMs = $state(Date.now());
     let timer: ReturnType<typeof setInterval> | null = null;
 
     const nowMs = $derived(
@@ -320,9 +319,11 @@
         clockOffsetMs =
             (serverTimeIso !== null ? Date.parse(serverTimeIso) : Date.now()) -
             Date.now();
-        clockTickMs = Date.now() + clockOffsetMs;
+        localTickMs = Date.now();
+        clockTickMs = localTickMs + clockOffsetMs;
         timer = setInterval(() => {
-            clockTickMs = Date.now() + clockOffsetMs;
+            localTickMs = Date.now();
+            clockTickMs = localTickMs + clockOffsetMs;
         }, 1000);
         inAppWarning = isInAppBrowser();
         window.addEventListener(
@@ -455,7 +456,13 @@
 
         refreshingGps = true;
         if (gps !== null) {
-            gps = { ...gps, gpsSessionToken: null };
+            gps = {
+                ...gps,
+                gpsSessionToken: null,
+                issuedAt: null,
+                receivedAtMs: null,
+                ttlSeconds: null,
+            };
         }
         const startedAt = Date.now();
 
@@ -706,7 +713,11 @@
         }
 
         if (latePermission) {
-            return 'Tulis alasan izin masuk siang (min. 10 karakter)...';
+            return 'Tulis alasan izin masuk siang (minimal 10 karakter)...';
+        }
+
+        if (isRetry || clockOutRetryAfterEnd) {
+            return 'Tulis alasan absen ulang (minimal 10 karakter)...';
         }
 
         return 'Tulis catatan tambahan (opsional)...';
@@ -752,7 +763,7 @@
         }
 
         if (rejectedLog !== null) {
-            return verificationMeta('REJECTED');
+            return { label: 'Ditolak', className: `${badgeBase} ${toneError}` };
         }
 
         if (activeLog === null) {
@@ -769,9 +780,21 @@
             };
         }
 
-        return verificationMeta(
-            activeLog.clock_out_status ?? activeLog.clock_in_status,
-        );
+        const latestStatus = activeLog.clock_out_status ?? activeLog.clock_in_status;
+        if (latestStatus === 'PENDING_REVIEW') {
+            return {
+                label: 'Menunggu cek HR',
+                className: `${badgeBase} ${toneWarning}`,
+            };
+        }
+        if (latestStatus === 'REJECTED') {
+            return { label: 'Ditolak', className: `${badgeBase} ${toneError}` };
+        }
+
+        return {
+            label: isFinishedToday ? 'Selesai absen' : 'Sudah Clock-In',
+            className: `${badgeBase} ${toneSuccess}`,
+        };
     });
 
     const gpsConsoleState = $derived.by<{ label: string; dotClass: string }>(
@@ -991,7 +1014,13 @@
                             /gps|sesi|token/i.test(errMsg)))
                 ) {
                     if (gps !== null) {
-                        gps = { ...gps, gpsSessionToken: null };
+                        gps = {
+                            ...gps,
+                            gpsSessionToken: null,
+                            issuedAt: null,
+                            receivedAtMs: null,
+                            ttlSeconds: null,
+                        };
                     }
                     void refreshGps(false);
                 }
@@ -1011,7 +1040,13 @@
             sheetOpen = false;
             feedback = null;
             if (gps !== null) {
-                gps = { ...gps, gpsSessionToken: null };
+                gps = {
+                    ...gps,
+                    gpsSessionToken: null,
+                    issuedAt: null,
+                    receivedAtMs: null,
+                    ttlSeconds: null,
+                };
             }
             void refreshGps(false);
             notify.success(
@@ -1039,18 +1074,28 @@
     at: string | null,
     status: VerificationStatus | null,
     flags: string[],
+    durationBadge: string | null = null,
 )}
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="w-12 text-xs text-muted-foreground">{label}</span>
-        <span class="text-xs font-medium tabular-nums text-foreground">
-            {formatTime(at)}
-        </span>
-        {#if status}
-            {@const meta = verificationMeta(status)}
-            <span class={meta.className}>{meta.label}</span>
-        {/if}
-        {#if flags.length > 0}
-            <div class="flex w-full flex-wrap gap-1 pl-14">
+    <div class="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-muted-foreground">{label}</span>
+            <span class="text-xs font-semibold tabular-nums text-foreground">
+                {formatTime(at)}
+            </span>
+        </div>
+        {#if status || durationBadge !== null || flags.length > 0}
+            <div class="flex flex-wrap items-center gap-1.5">
+                {#if status}
+                    {@const meta = verificationMeta(status)}
+                    {#if meta}
+                        <span class={meta.className}>{meta.label}</span>
+                    {/if}
+                {/if}
+                {#if durationBadge !== null}
+                    <span class={`${badgeBase} ${toneWarning}`}>
+                        {durationBadge}
+                    </span>
+                {/if}
                 {#each flags as flag (flag)}
                     <span class={flagBadge(flag)}>{flagLabel(flag)}</span>
                 {/each}
@@ -1072,7 +1117,7 @@
                 aria-selected={currentTab === 'absensi'}
                 class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
                 'absensi'
-                    ? 'bg-primary text-white'
+                    ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
                 onclick={() => {
                     currentTab = 'absensi';
@@ -1087,7 +1132,7 @@
                 aria-selected={currentTab === 'kunjungan'}
                 class="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors {currentTab ===
                 'kunjungan'
-                    ? 'bg-primary text-white'
+                    ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
                 onclick={() => {
                     currentTab = 'kunjungan';
@@ -1104,7 +1149,7 @@
                     <span
                         class="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums {currentTab ===
                         'kunjungan'
-                            ? 'bg-white/20 text-white'
+                            ? 'bg-primary-foreground/20 text-primary-foreground'
                             : 'bg-muted text-muted-foreground'}"
                     >
                         {visitData.todayVisits.length}
@@ -1140,7 +1185,19 @@
             {gps}
             {refreshingGps}
             {nowMs}
+            localNowMs={localTickMs}
             onRefreshGps={() => refreshGps(true)}
+            onInvalidateGpsToken={() => {
+                if (gps !== null) {
+                    gps = {
+                        ...gps,
+                        gpsSessionToken: null,
+                        issuedAt: null,
+                        receivedAtMs: null,
+                        ttlSeconds: null,
+                    };
+                }
+            }}
             onSwitchToAbsensi={() => {
                 currentTab = 'absensi';
             }}
@@ -1148,7 +1205,7 @@
     {:else}
 
     <section
-        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white"
+        class="relative overflow-hidden rounded-[20px] bg-primary p-5 text-white dark:bg-[#5C3A1B]"
     >
         <div class="relative flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -1216,12 +1273,15 @@
                         Catatan hari ini (Percobaan #{activeLog.attempt_no})
                     </p>
                     <div class="rounded-xl bg-card p-3 text-foreground">
-                        <div class="space-y-2">
+                        <div class="divide-y divide-border/70">
                             {@render phaseRow(
                                 'Masuk',
                                 activeLog.clock_in_at,
                                 activeLog.clock_in_status,
                                 activeLog.clock_in_anomaly_flags,
+                                activeLog.late_minutes > 0
+                                    ? `Terlambat ${activeLog.late_minutes} menit`
+                                    : null,
                             )}
                             {#if activeLog.clock_out_at !== null || activeLog.clock_out_status !== null}
                                 {@render phaseRow(
@@ -1229,21 +1289,10 @@
                                     activeLog.clock_out_at,
                                     activeLog.clock_out_status,
                                     activeLog.clock_out_anomaly_flags,
+                                    activeLog.early_leave_minutes > 0
+                                        ? `Pulang awal ${activeLog.early_leave_minutes} menit`
+                                        : null,
                                 )}
-                            {/if}
-                            {#if activeLog.late_minutes > 0 || activeLog.early_leave_minutes > 0}
-                                <div class="flex flex-wrap gap-1.5 pt-0.5">
-                                    {#if activeLog.late_minutes > 0}
-                                        <span class={`${badgeBase} ${toneWarning}`}>
-                                            Terlambat {activeLog.late_minutes} menit
-                                        </span>
-                                    {/if}
-                                    {#if activeLog.early_leave_minutes > 0}
-                                        <span class={`${badgeBase} ${toneWarning}`}>
-                                            Pulang awal {activeLog.early_leave_minutes} menit
-                                        </span>
-                                    {/if}
-                                </div>
                             {/if}
                         </div>
                     </div>
@@ -1251,7 +1300,7 @@
             {:else if rejectedLog !== null}
                 <div class="mt-3 border-t border-white/15 pt-3">
                     <div class="rounded-xl bg-card p-3 text-foreground">
-                        <div class="space-y-2">
+                        <div class="divide-y divide-border/70">
                             {@render phaseRow(
                                 'Masuk',
                                 rejectedLog.clock_in_at,
@@ -1340,7 +1389,9 @@
                 class="relative flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-[10px] border border-white/15 bg-white/10 text-xs font-medium text-white select-none touch-manipulation transition-colors hover:bg-white/20 active:scale-95 disabled:opacity-60 {holdingGps
                     ? 'ring-2 ring-highlight/80'
                     : ''} {refreshingGps ? 'px-3' : 'min-w-11'}"
-                aria-label="Muat ulang GPS (tahan 3 detik untuk cek izin)"
+                aria-label={refreshingGps
+                    ? 'Memuat… Muat ulang GPS'
+                    : 'Muat ulang GPS (tahan 3 detik untuk cek izin)'}
                 disabled={refreshingGps || submitting}
                 onpointerdown={startGpsHold}
                 onpointerup={clearHoldTimer}
@@ -1617,16 +1668,20 @@
                                         {/if}
                                     </p>
                                 </div>
-                                <div class="flex flex-wrap justify-end gap-1">
-                                    <span class={inMeta.className}>
-                                        {inMeta.label}
-                                    </span>
-                                    {#if outMeta}
-                                        <span class={outMeta.className}>
-                                            {outMeta.label}
-                                        </span>
-                                    {/if}
-                                </div>
+                                {#if inMeta || outMeta}
+                                    <div class="flex flex-wrap justify-end gap-1">
+                                        {#if inMeta}
+                                            <span class={inMeta.className}>
+                                                {inMeta.label}
+                                            </span>
+                                        {/if}
+                                        {#if outMeta}
+                                            <span class={outMeta.className}>
+                                                {outMeta.label}
+                                            </span>
+                                        {/if}
+                                    </div>
+                                {/if}
                             </div>
                             {#if recentFlags(log).length > 0}
                                 <div class="mt-2 flex flex-wrap gap-1">
@@ -1673,7 +1728,7 @@
                             <p
                                 class="flex items-center gap-1.5 text-xs font-medium text-foreground"
                             >
-                                <MapPin class="size-4 text-primary" strokeWidth={1.5} />
+                                <MapPin class="size-4 text-primary dark:text-[#e8b882]" strokeWidth={1.5} />
                                 Lokasi GPS
                             </p>
                             <Button
@@ -1796,7 +1851,7 @@
                                         ? 'text-emerald-700 dark:text-emerald-400'
                                         : 'text-red-600 dark:text-red-400'}"
                                 >
-                                    Wajib ({notes.trim().length}/10 karakter)
+                                    Wajib (minimal 10 karakter) · {notes.trim().length}/10
                                 </span>
                             {:else}
                                 <span class="text-xs text-muted-foreground">Opsional</span>
@@ -1807,9 +1862,17 @@
                             bind:value={notes}
                             rows="2"
                             maxlength="500"
+                            aria-invalid={requiresNotes && notes.trim().length > 0 && notes.trim().length < 10}
                             placeholder={notesPlaceholder}
-                            class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                            class="mt-1.5 w-full rounded-[10px] border bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none {requiresNotes && notes.trim().length > 0 && notes.trim().length < 10
+                                ? 'border-red-500 dark:border-red-500'
+                                : 'border-input'}"
                         ></textarea>
+                        {#if requiresNotes && notes.trim().length > 0 && notes.trim().length < 10}
+                            <p role="alert" class="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                Catatan wajib diisi minimal 10 karakter sebelum mengirim absensi.
+                            </p>
+                        {/if}
                         {#if notesReasons.length > 0}
                             <ul
                                 class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-amber-800 dark:text-amber-300"
@@ -1833,7 +1896,7 @@
                     <div>
                         <Button
                             type="button"
-                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-white transition-colors hover:bg-[#4E2E17] active:scale-[0.98]"
+                            class="h-14 w-full cursor-pointer rounded-[10px] bg-primary text-base font-medium text-primary-foreground transition-colors hover:bg-[#4E2E17] dark:hover:bg-primary/90 active:scale-[0.98]"
                             disabled={submitDisabled}
                             onclick={submitAttendance}
                         >

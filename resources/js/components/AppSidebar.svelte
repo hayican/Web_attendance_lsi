@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Link, router } from '@inertiajs/svelte';
+    import { Link, page, router } from '@inertiajs/svelte';
     import CalendarCheck from '@lucide/svelte/icons/calendar-check';
     import ClipboardList from '@lucide/svelte/icons/clipboard-list';
     import Clock from '@lucide/svelte/icons/clock';
@@ -26,6 +26,29 @@
 
     function isItemActive(href: string): boolean {
         return url.isCurrentUrl(href, url.currentUrl);
+    }
+
+    type HrSidebarCounts = {
+        pending_reviews?: number;
+        pending_requests?: number;
+        pending_outlets?: number;
+    };
+
+    const hrCounts = $derived(
+        (page.props.hrSidebarCounts as HrSidebarCounts | null | undefined) ??
+            null,
+    );
+
+    function badgeCountFor(href: string): number {
+        if (!hrCounts) return 0;
+        if (href === '/admin/dashboard') return hrCounts.pending_reviews ?? 0;
+        if (href === '/admin/leaves') return hrCounts.pending_requests ?? 0;
+        if (href === '/admin/master-data') return hrCounts.pending_outlets ?? 0;
+        return 0;
+    }
+
+    function formatBadgeCount(count: number): string {
+        return count > 99 ? '99+' : String(count);
     }
 
     const sections = [
@@ -68,7 +91,7 @@
     <div class="flex min-h-full w-full text-white">
         <!-- Left lighter cassava icon rail -->
         <div
-            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] dark:bg-[#6E4621] py-5 {isCollapsed
+            class="flex shrink-0 flex-col items-center bg-[#9E6B3B] dark:bg-sidebar-accent py-5 {isCollapsed
                 ? 'w-full rounded-r-[24px]'
                 : 'w-14 rounded-r-[24px]'}"
         >
@@ -94,9 +117,12 @@
                         </div>
                         {#each section.items as item (item.href)}
                             {@const active = isItemActive(item.href)}
+                            {@const count = badgeCountFor(item.href)}
                             <Link
                                 href={toUrl(item.href)}
-                                title={item.title}
+                                title={count > 0
+                                    ? `${item.title} (${formatBadgeCount(count)})`
+                                    : item.title}
                                 aria-current={active ? 'page' : undefined}
                                 onclick={() => setOpenMobile(false)}
                                 class="relative flex h-10 w-full items-center justify-center transition-colors {active
@@ -110,6 +136,12 @@
                                     ></span>
                                 {/if}
                                 <item.icon class="size-[18px]" strokeWidth={active ? 2 : 1.5} />
+                                {#if isCollapsed && count > 0}
+                                    <span
+                                        class="absolute top-2 right-2.5 size-2 rounded-full bg-amber-400 ring-2 ring-[#9E6B3B] dark:ring-sidebar-accent"
+                                        aria-hidden="true"
+                                    ></span>
+                                {/if}
                             </Link>
                         {/each}
                     </div>
@@ -141,7 +173,7 @@
                             <p class="truncate text-sm font-semibold text-white">
                                 Ladang Lima
                             </p>
-                            <p class="truncate text-[11px] text-white/70">
+                            <p class="truncate text-[11px] text-white/70 dark:text-sidebar-foreground/80">
                                 Kehadiran HR
                             </p>
                         </div>
@@ -164,20 +196,28 @@
                 >
                     {#each sections as section, idx (section.title)}
                         <div class="flex flex-col gap-1 {idx > 0 ? 'mt-4' : ''}">
-                            <p class="flex h-6 items-center px-4 text-[11px] font-medium text-white/55">
+                            <p class="flex h-6 items-center px-4 text-[11px] font-medium text-white/55 dark:text-sidebar-foreground/75">
                                 {section.title}
                             </p>
                             {#each section.items as item (item.href)}
                                 {@const active = url.isCurrentUrl(item.href, url.currentUrl)}
+                                {@const count = badgeCountFor(item.href)}
                                 <Link
                                     href={toUrl(item.href)}
                                     aria-current={active ? 'page' : undefined}
                                     onclick={() => setOpenMobile(false)}
-                                    class="flex h-10 items-center px-4 text-[13px] transition-colors {active
+                                    class="flex h-10 items-center justify-between gap-2 px-4 text-[13px] transition-colors {active
                                         ? 'lsi-sidebar-active font-semibold'
-                                        : 'rounded-l-full font-medium text-white/85 hover:bg-white/10 hover:text-white'}"
+                                        : 'rounded-l-full font-medium text-white/85 hover:bg-white/10 hover:text-white dark:text-sidebar-foreground/90'}"
                                 >
                                     <span class="truncate">{item.title}</span>
+                                    {#if count > 0}
+                                        <span
+                                            class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold tabular-nums text-stone-950"
+                                        >
+                                            {formatBadgeCount(count)}
+                                        </span>
+                                    {/if}
                                 </Link>
                             {/each}
                         </div>

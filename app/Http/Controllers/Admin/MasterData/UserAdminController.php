@@ -16,12 +16,14 @@ use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\ShiftPattern;
 use App\Models\User;
+use App\Notifications\StatusChangedNotification;
 use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
 use App\Services\LoginThrottleService;
 use App\Services\ShiftScheduleGeneratorService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,16 +45,91 @@ class UserAdminController extends Controller
         private readonly ImageEvidenceService $imageEvidence,
     ) {}
 
-    public function storeUser(Request $request): JsonResponse
+    public function requestConsent(Request $request): JsonResponse|RedirectResponse
     {
         /** @var User $actor */
         $actor = $request->user();
 
         $validated = $request->validate([
+            'scope' => ['required', Rule::in(['all', 'user'])],
+            'user_id' => ['required_if:scope,user', 'integer', Rule::exists('users', 'id')],
+        ]);
+
+        $scope = (string) $validated['scope'];
+
+        if ($scope === 'user') {
+            /** @var User $target */
+            $target = User::query()->findOrFail((int) $validated['user_id']);
+
+            if ($target->id === $actor->id) {
+                abort(403, 'Tidak dapat mengirim permintaan perizinan ke akun sendiri.');
+            }
+
+            if (! $target->is_active) {
+                throw ValidationException::withMessages([
+                    'user_id' => ['Karyawan nonaktif tidak dapat dikirimi permintaan perizinan.'],
+                ]);
+            }
+
+            $targets = collect([$target]);
+        } else {
+            $targets = User::query()
+                ->where('is_active', true)
+                ->where('id', '!=', $actor->id)
+                ->get();
+        }
+
+        $targetIds = $targets->pluck('id')->all();
+        $affectedCount = $targets->count();
+        $subjectId = $scope === 'user' ? (int) $validated['user_id'] : null;
+
+        DB::transaction(function () use ($targetIds, $actor, $scope, $affectedCount, $subjectId): void {
+            User::query()->whereIn('id', $targetIds)->update(['consent_accepted_at' => null]);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'users',
+                recordId: $subjectId ?? 0,
+                action: AuditAction::UPDATE,
+                oldValues: null,
+                newValues: [
+                    'action' => 'request_consent',
+                    'scope' => $scope,
+                    'affected_count' => $affectedCount,
+                    'subject_type' => 'User',
+                    'subject_id' => $subjectId,
+                ],
+                reason: 'Minta persetujuan ulang data pribadi',
+            );
+        });
+
+        foreach ($targets as $targetUser) {
+            $targetUser->notify(new StatusChangedNotification(
+                title: 'Permintaan Persetujuan Data Pribadi',
+                message: 'HR meminta Anda meninjau dan menyetujui ulang kebijakan persetujuan data pribadi.',
+                url: route('consent.show'),
+            ));
+        }
+
+        $message = 'Permintaan perizinan berhasil dikirim ke '.$affectedCount.' karyawan aktif.';
+
+        return $request->expectsJson()
+            ? response()->json(['ok' => true, 'affected_count' => $affectedCount, 'message' => $message])
+            : back()->with('success', $message);
+    }
+
+    public function storeUser(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $this->normalizePhoneAndBank($request);
+
+        $validated = $request->validate([
             'nik' => ['required', 'string', 'max:50', 'unique:users,nik'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:30'],
+            'phone' => ['required', 'string', 'regex:/^08[0-9]{8,11}$/'],
             'nik_ktp' => ['required', 'digits:16', 'unique:users,nik_ktp'],
             'birth_date' => ['required', 'date', 'before:today'],
             'marital_status' => ['required', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
@@ -60,7 +137,7 @@ class UserAdminController extends Controller
             'ktp_address' => ['required', 'string', 'max:1000'],
             'current_address' => ['required', 'string', 'max:1000'],
             'password' => ['required', 'confirmed', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
-            'role' => ['required', Rule::enum(UserRole::class)],
+            'role' => ['required', Rule::in(array_column(UserRole::cases(), 'value'))],
             'office_location_id' => [
                 'required',
                 'integer',
@@ -76,13 +153,13 @@ class UserAdminController extends Controller
             'join_date' => ['required', 'date'],
             'employment_status' => ['required', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['nullable', 'date', 'required_if:employment_status,KONTRAK', 'after_or_equal:join_date'],
-            'bank_account_number' => ['required', 'string', 'max:50'],
+            'bank_account_number' => ['required', 'string', 'digits_between:8,20'],
             'bank_name' => ['nullable', 'string', 'max:100', Rule::in(config('banks.list'))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
             'division_id' => ['nullable', 'integer', Rule::exists('divisions', 'id')->where('is_active', true)],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
-        ]);
+        ], $this->userValidationMessages(), $this->userValidationAttributes());
 
         $role = UserRole::from((string) $validated['role']);
         $office = Location::query()->findOrFail((int) $validated['office_location_id']);
@@ -157,16 +234,18 @@ class UserAdminController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
+        $this->normalizePhoneAndBank($request);
+
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'phone' => ['sometimes', 'nullable', 'string', 'regex:/^08[0-9]{8,11}$/'],
             'nik_ktp' => ['sometimes', 'nullable', 'digits:16', Rule::unique('users', 'nik_ktp')->ignore($user->id)],
             'birth_date' => ['sometimes', 'nullable', 'date', 'before:today'],
             'marital_status' => ['sometimes', 'nullable', Rule::in(['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'])],
             'religion' => ['sometimes', 'nullable', Rule::in(['ISLAM', 'KRISTEN_PROTESTAN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KHONGHUCU'])],
             'ktp_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'current_address' => ['sometimes', 'nullable', 'string', 'max:1000'],
-            'role' => ['sometimes', Rule::enum(UserRole::class)],
+            'role' => ['sometimes', Rule::in(array_column(UserRole::cases(), 'value'))],
             'office_location_id' => [
                 'sometimes',
                 'integer',
@@ -183,13 +262,13 @@ class UserAdminController extends Controller
             'is_active' => ['sometimes', 'boolean'],
             'employment_status' => ['sometimes', 'nullable', Rule::in(['KONTRAK', 'TETAP'])],
             'contract_end_date' => ['sometimes', 'nullable', 'date'],
-            'bank_account_number' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'bank_account_number' => ['sometimes', 'nullable', 'string', 'digits_between:8,20'],
             'bank_name' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(array_values(array_unique([...config('banks.list'), $user->bank_name])))],
             'organization' => ['nullable', 'string', 'max:150'],
             'job_position' => ['nullable', 'string', 'max:150'],
             'division_id' => ['sometimes', 'nullable', 'integer', Rule::exists('divisions', 'id')->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $user->division_id))],
             'reference_photo' => ['nullable', 'file', 'max:2048'],
-        ]);
+        ], $this->userValidationMessages(), $this->userValidationAttributes());
 
         $isSelf = $user->id === $actor->id;
         $touchesProtected = isset($validated['role'])
@@ -420,60 +499,355 @@ class UserAdminController extends Controller
             abort(403, 'Dilarang menghapus akun sendiri.');
         }
 
-        DB::transaction(function () use ($user, $actor): void {
-            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        $validated = $request->validate([
+            'force' => ['sometimes', 'boolean'],
+            'confirmation' => ['nullable', 'string', 'max:255'],
+        ]);
+        $force = (bool) ($validated['force'] ?? false);
+        $confirmation = $validated['confirmation'] ?? null;
 
-            $hasHistory = AttendanceLog::query()
-                ->where('user_id', $lockedUser->id)
-                ->lockForUpdate()
-                ->exists()
-                || SalesVisit::query()
-                    ->where('user_id', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || LeaveRequest::query()
-                    ->where('user_id', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists()
-                || DB::table('attendance_requests')
-                    ->where('user_id', $lockedUser->id)
-                    ->lockForUpdate()
-                    ->exists();
+        try {
+            DB::transaction(function () use ($user, $actor, $force, $confirmation): void {
+                $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-            if ($hasHistory) {
-                throw ValidationException::withMessages([
-                    'user' => ['Karyawan sudah memiliki riwayat absensi, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
-                ]);
-            }
+                if ($force) {
+                    if ($confirmation !== 'HAPUS') {
+                        throw ValidationException::withMessages([
+                            'confirmation' => ['Ketik HAPUS untuk mengonfirmasi penghapusan permanen.'],
+                        ]);
+                    }
 
-            DB::table('leave_balances')->where('user_id', $lockedUser->id)->delete();
-            DB::table('user_shift_schedules')->where('user_id', $lockedUser->id)->delete();
-            DB::table('notifications')
-                ->where('notifiable_type', $lockedUser->getMorphClass())
-                ->where('notifiable_id', $lockedUser->id)
-                ->delete();
+                    if ($lockedUser->role !== UserRole::EMPLOYEE) {
+                        throw ValidationException::withMessages([
+                            'user' => ['Akun HR Admin tidak dapat dihapus paksa beserta riwayat. Gunakan Nonaktifkan.'],
+                        ]);
+                    }
 
-            if ($lockedUser->reference_photo_url !== null) {
-                $this->imageEvidence->delete($lockedUser->reference_photo_url);
-            }
+                    if ($lockedUser->is_active) {
+                        throw ValidationException::withMessages([
+                            'user' => ['Nonaktifkan (Resign) karyawan terlebih dahulu sebelum menghapus permanen beserta riwayat.'],
+                        ]);
+                    }
+                } else {
+                    if ($lockedUser->role === UserRole::HR_ADMIN && $lockedUser->is_active) {
+                        $remainingHrIds = User::query()
+                            ->where('role', UserRole::HR_ADMIN)
+                            ->where('is_active', true)
+                            ->where('id', '!=', $lockedUser->id)
+                            ->lockForUpdate()
+                            ->pluck('id')
+                            ->all();
 
-            $this->audit->log(
-                actorId: $actor->id,
-                entity: 'users',
-                recordId: $lockedUser->id,
-                action: AuditAction::DELETE,
-                oldValues: $lockedUser->only(['nik', 'email', 'name', 'role', 'office_location_id', 'is_active']),
-                reason: 'Hapus akun karyawan tanpa riwayat',
-            );
+                        if (count($remainingHrIds) < 2) {
+                            throw ValidationException::withMessages([
+                                'user' => ['Gagal menghapus akun. Sistem mewajibkan minimal 2 HR Admin aktif agar proses saling verifikasi (peer review) tetap berjalan. Silakan tunjuk atau aktifkan HR Admin pengganti terlebih dahulu.'],
+                            ]);
+                        }
+                    }
 
-            $lockedUser->delete();
-        });
+                    $hasHistory = AttendanceLog::query()
+                        ->where('user_id', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists()
+                        || SalesVisit::query()
+                            ->where('user_id', $lockedUser->id)
+                            ->lockForUpdate()
+                            ->exists()
+                        || LeaveRequest::query()
+                            ->where('user_id', $lockedUser->id)
+                            ->lockForUpdate()
+                            ->exists()
+                        || DB::table('attendance_requests')
+                            ->where('user_id', $lockedUser->id)
+                            ->lockForUpdate()
+                            ->exists();
 
-        $message = 'Akun karyawan berhasil dihapus.';
+                    if ($hasHistory) {
+                        throw ValidationException::withMessages([
+                            'user' => ['Karyawan sudah memiliki riwayat absensi, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
+                        ]);
+                    }
+                }
+
+                if ($this->hasRestrictedUserReferences($lockedUser)) {
+                    throw ValidationException::withMessages([
+                        'user' => ['Karyawan masih menjadi referensi data audit, jadwal, cuti, atau kunjungan. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
+                    ]);
+                }
+
+                if ($force) {
+                    $filePaths = $this->collectUserFilePaths($lockedUser);
+
+                    $deletedCounts = [
+                        'attendance_logs' => DB::table('attendance_logs')->where('user_id', $lockedUser->id)->delete(),
+                        'leave_request_days' => DB::table('leave_request_days')->where('user_id', $lockedUser->id)->delete(),
+                        'leave_requests' => DB::table('leave_requests')->where('user_id', $lockedUser->id)->delete(),
+                        'attendance_requests' => DB::table('attendance_requests')->where('user_id', $lockedUser->id)->delete(),
+                        'sales_visits' => DB::table('sales_visits')->where('user_id', $lockedUser->id)->delete(),
+                        'leave_balances' => DB::table('leave_balances')->where('user_id', $lockedUser->id)->delete(),
+                        'user_shift_schedules' => DB::table('user_shift_schedules')->where('user_id', $lockedUser->id)->delete(),
+                        'notifications' => DB::table('notifications')
+                            ->where('notifiable_type', $lockedUser->getMorphClass())
+                            ->where('notifiable_id', $lockedUser->id)
+                            ->delete(),
+                        'sessions' => DB::table((string) config('session.table', 'sessions'))
+                            ->where('user_id', $lockedUser->id)
+                            ->delete(),
+                        'password_reset_tokens' => DB::table('password_reset_tokens')
+                            ->where('email', $lockedUser->email)
+                            ->delete(),
+                    ];
+
+                    $this->audit->log(
+                        actorId: $actor->id,
+                        entity: 'users',
+                        recordId: $lockedUser->id,
+                        action: AuditAction::DELETE,
+                        oldValues: $lockedUser->only(['nik', 'email', 'name', 'role', 'office_location_id', 'is_active']),
+                        newValues: ['force' => true, 'deleted_records' => $deletedCounts],
+                        reason: 'Hapus permanen karyawan resign beserta riwayat',
+                    );
+
+                    $lockedUser->delete();
+
+                    $this->deleteUserFiles($filePaths);
+                } else {
+                    DB::table('leave_balances')->where('user_id', $lockedUser->id)->delete();
+                    DB::table('user_shift_schedules')->where('user_id', $lockedUser->id)->delete();
+                    DB::table('notifications')
+                        ->where('notifiable_type', $lockedUser->getMorphClass())
+                        ->where('notifiable_id', $lockedUser->id)
+                        ->delete();
+
+                    DB::table((string) config('session.table', 'sessions'))
+                        ->where('user_id', $lockedUser->id)
+                        ->delete();
+                    DB::table('password_reset_tokens')
+                        ->where('email', $lockedUser->email)
+                        ->delete();
+
+                    $photoPath = $lockedUser->reference_photo_url;
+                    if ($photoPath !== null) {
+                        DB::afterCommit(fn () => $this->imageEvidence->delete($photoPath));
+                    }
+
+                    $this->audit->log(
+                        actorId: $actor->id,
+                        entity: 'users',
+                        recordId: $lockedUser->id,
+                        action: AuditAction::DELETE,
+                        oldValues: $lockedUser->only(['nik', 'email', 'name', 'role', 'office_location_id', 'is_active']),
+                        reason: 'Hapus akun karyawan tanpa riwayat',
+                    );
+
+                    $lockedUser->delete();
+                }
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'user' => ['Akun karyawan gagal dihapus karena masih terkait data lain. Gunakan Nonaktifkan (Resign) agar data historis tetap terjaga.'],
+            ]);
+        }
+
+        $message = $force
+            ? 'Akun karyawan beserta riwayat berhasil dihapus permanen.'
+            : 'Akun karyawan berhasil dihapus.';
 
         return $request->expectsJson()
             ? response()->json(['message' => $message])
             : back()->with('success', $message);
+    }
+
+    /**
+     * Generic per-rule Indonesian messages; attribute-specific keys win over
+     * generic rule keys, so every employee field reports in Bahasa Indonesia
+     * even when APP_LOCALE=en.
+     *
+     * @return array<string, string>
+     */
+    private function userValidationMessages(): array
+    {
+        return [
+            'required' => ':attribute wajib diisi.',
+            'string' => ':attribute harus berupa teks yang valid.',
+            'integer' => ':attribute harus berupa angka bulat.',
+            'numeric' => ':attribute harus berupa angka.',
+            'boolean' => ':attribute harus bernilai benar atau salah.',
+            'email' => ':attribute harus berupa alamat email yang valid.',
+            'digits' => ':attribute harus terdiri dari :digits digit angka.',
+            'digits_between' => ':attribute harus terdiri dari :min sampai :max digit angka.',
+            'date' => ':attribute harus berupa tanggal yang valid.',
+            'before' => ':attribute harus sebelum tanggal :date.',
+            'after_or_equal' => ':attribute harus setelah atau sama dengan tanggal :date.',
+            'in' => ':attribute yang dipilih tidak valid.',
+            'enum' => ':attribute yang dipilih tidak valid.',
+            'exists' => ':attribute yang dipilih tidak valid.',
+            'unique' => ':attribute sudah digunakan.',
+            'confirmed' => 'Konfirmasi :attribute tidak cocok.',
+            'min' => ':attribute minimal :min karakter.',
+            'max' => ':attribute maksimal :max karakter.',
+            'file' => ':attribute harus berupa file yang valid.',
+            'regex' => ':attribute formatnya tidak valid.',
+            'required_if' => ':attribute wajib diisi.',
+            'birth_date.before' => 'Tanggal lahir harus sebelum hari ini.',
+            'phone.required' => 'Nomor HP wajib diisi.',
+            'phone.regex' => 'Nomor HP harus diawali 08 dan terdiri dari 10–13 digit angka.',
+            'bank_account_number.required' => 'Nomor rekening bank wajib diisi.',
+            'bank_account_number.digits_between' => 'Nomor rekening bank harus terdiri dari 8–20 digit angka.',
+            'reference_photo.max' => 'Ukuran foto referensi maksimal 2 MB.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function userValidationAttributes(): array
+    {
+        return [
+            'nik' => 'NIK',
+            'email' => 'Email',
+            'name' => 'Nama',
+            'phone' => 'Nomor HP',
+            'nik_ktp' => 'NIK KTP',
+            'birth_date' => 'Tanggal lahir',
+            'marital_status' => 'Status perkawinan',
+            'religion' => 'Agama',
+            'ktp_address' => 'Alamat KTP',
+            'current_address' => 'Alamat domisili',
+            'password' => 'Kata sandi',
+            'password_confirmation' => 'Konfirmasi kata sandi',
+            'role' => 'Role',
+            'office_location_id' => 'Kantor cabang',
+            'default_shift_pattern_id' => 'Pola jadwal shift',
+            'join_date' => 'Tanggal masuk',
+            'employment_status' => 'Status kepegawaian',
+            'contract_end_date' => 'Tanggal akhir kontrak',
+            'bank_account_number' => 'Nomor rekening bank',
+            'bank_name' => 'Nama bank',
+            'organization' => 'Organisasi',
+            'job_position' => 'Jabatan',
+            'division_id' => 'Divisi',
+            'reference_photo' => 'Foto referensi',
+            'is_active' => 'Status aktif',
+        ];
+    }
+
+    private function normalizePhoneAndBank(Request $request): void
+    {
+        if ($request->filled('phone')) {
+            $request->merge(['phone' => $this->normalizePhoneNumber((string) $request->input('phone'))]);
+        }
+
+        if ($request->filled('bank_account_number')) {
+            $request->merge(['bank_account_number' => trim((string) $request->input('bank_account_number'))]);
+        }
+    }
+
+    private function normalizePhoneNumber(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        if (str_starts_with($digits, '62')) {
+            $digits = '0'.substr($digits, 2);
+        }
+
+        return $digits;
+    }
+
+    private function hasRestrictedUserReferences(User $user): bool
+    {
+        return DB::table('audit_logs')
+            ->where('actor_id', $user->id)
+            ->lockForUpdate()
+            ->exists()
+            || DB::table('user_shift_schedules')
+                ->where('created_by', $user->id)
+                ->lockForUpdate()
+                ->exists()
+            || DB::table('leave_requests')
+                ->where('reviewed_by', $user->id)
+                ->lockForUpdate()
+                ->exists()
+            || DB::table('leave_request_days')
+                ->where('cancelled_by', $user->id)
+                ->lockForUpdate()
+                ->exists()
+            || DB::table('attendance_logs')
+                ->where(fn ($query) => $query
+                    ->where('clock_in_reviewed_by', $user->id)
+                    ->orWhere('clock_out_reviewed_by', $user->id))
+                ->lockForUpdate()
+                ->exists()
+            || DB::table('sales_visits')
+                ->where('reviewed_by', $user->id)
+                ->lockForUpdate()
+                ->exists()
+            || DB::table('export_mappings')
+                ->where('updated_by', $user->id)
+                ->lockForUpdate()
+                ->exists();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function collectUserFilePaths(User $user): array
+    {
+        /** @var array<string, true> $paths */
+        $paths = [];
+
+        $add = static function (mixed $path) use (&$paths): void {
+            if (is_string($path) && $path !== '') {
+                $paths[$path] = true;
+            }
+        };
+
+        $add($user->reference_photo_url);
+
+        foreach (DB::table('attendance_logs')->where('user_id', $user->id)->get(['clock_in_photo_url', 'clock_out_photo_url']) as $row) {
+            $add($row->clock_in_photo_url);
+            $add($row->clock_out_photo_url);
+        }
+
+        foreach (DB::table('sales_visits')->where('user_id', $user->id)->get(['visit_in_photo_url']) as $row) {
+            $add($row->visit_in_photo_url);
+        }
+
+        foreach (['leave_requests', 'attendance_requests'] as $table) {
+            foreach (DB::table($table)->where('user_id', $user->id)->get(['attachment_path', 'attachment_paths']) as $row) {
+                $add($row->attachment_path);
+
+                $decoded = json_decode((string) $row->attachment_paths, true);
+                foreach (is_array($decoded) ? $decoded : [] as $path) {
+                    $add($path);
+                }
+            }
+        }
+
+        return array_keys($paths);
+    }
+
+    /**
+     * @param  list<string>  $paths
+     */
+    private function deleteUserFiles(array $paths): void
+    {
+        $delete = function () use ($paths): void {
+            foreach ($paths as $path) {
+                $this->imageEvidence->delete($path);
+            }
+        };
+
+        // RefreshDatabase keeps the test transaction open, so afterCommit never fires there.
+        if (app()->runningUnitTests()) {
+            $delete();
+
+            return;
+        }
+
+        DB::afterCommit($delete);
     }
 
     public function resetPassword(Request $request, User $user): JsonResponse

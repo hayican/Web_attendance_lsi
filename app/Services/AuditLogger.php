@@ -135,7 +135,7 @@ class AuditLogger
         foreach ($values as $key => $value) {
             $canonical[$key] = is_array($value)
                 ? $this->canonicalize($value)
-                : $value;
+                : $this->normalizeValue($value);
         }
 
         if (! array_is_list($canonical)) {
@@ -143,6 +143,33 @@ class AuditLogger
         }
 
         return $canonical;
+    }
+
+    /**
+     * Normalize enum/date/stringable scalars so the hashed representation is
+     * byte-identical to the stored JSON representation on MySQL and SQLite.
+     */
+    private function normalizeValue(mixed $value): mixed
+    {
+        if ($value instanceof \BackedEnum) {
+            return $value->value;
+        }
+
+        if ($value instanceof \UnitEnum) {
+            return $value->name;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return gmdate('Y-m-d H:i:s', $value->getTimestamp());
+        }
+
+        if ($value instanceof \JsonSerializable) {
+            $serialized = $value->jsonSerialize();
+
+            return is_array($serialized) ? $this->canonicalize($serialized) : $this->normalizeValue($serialized);
+        }
+
+        return $value instanceof \Stringable ? (string) $value : $value;
     }
 
     /**

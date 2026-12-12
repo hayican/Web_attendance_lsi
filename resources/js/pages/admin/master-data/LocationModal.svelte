@@ -103,14 +103,14 @@
                   `/admin/locations/${editingLoc.id}`,
                   'PATCH',
                   payload,
-                  `${lType === 'OFFICE' ? 'Kantor' : 'Outlet'} berhasil diperbarui.`,
+                  `${lType === 'OFFICE' ? 'Kantor' : 'Toko'} berhasil diperbarui.`,
                   onErr,
               )
             : await sendJson(
                   '/admin/locations',
                   'POST',
                   payload,
-                  `${lType === 'OFFICE' ? 'Kantor' : 'Outlet'} baru berhasil ditambahkan.`,
+                  `${lType === 'OFFICE' ? 'Kantor' : 'Toko'} baru berhasil ditambahkan.`,
                   onErr,
               );
         if (ok) locModalOpen = false;
@@ -121,7 +121,7 @@
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
         <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg">
             <h3 class="text-sm font-semibold">
-                {editingLoc ? `Edit ${lType === 'OFFICE' ? 'Kantor' : 'Outlet'}` : `Tambah ${lType === 'OFFICE' ? 'Kantor' : 'Outlet'}`}
+                {editingLoc ? `Edit ${lType === 'OFFICE' ? 'Kantor' : 'Toko'}` : `Tambah ${lType === 'OFFICE' ? 'Kantor' : 'Toko'}`}
             </h3>
             <div class="mt-3 grid gap-2.5 text-xs md:grid-cols-2">
                 <label class="block">
@@ -214,7 +214,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitLocation}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitLocation}>
                     Simpan
                 </Button>
             </div>

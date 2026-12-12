@@ -11,6 +11,8 @@ export type FreshGpsResult = {
     accuracyM: number | null;
     gpsSessionToken: string | null;
     issuedAt: number | null;
+    receivedAtMs: number | null;
+    ttlSeconds: number | null;
     message: string | null;
 };
 
@@ -101,6 +103,8 @@ export async function requestFreshGps(
             accuracyM: null,
             gpsSessionToken: null,
             issuedAt: null,
+            receivedAtMs: null,
+            ttlSeconds: null,
             message: 'Perangkat tidak mendukung fitur lokasi GPS.',
         };
     }
@@ -124,6 +128,8 @@ export async function requestFreshGps(
                 accuracyM: null,
                 gpsSessionToken: null,
                 issuedAt: null,
+                receivedAtMs: null,
+                ttlSeconds: null,
                 message:
                     'Izin lokasi GPS ditolak. Aktifkan izin lokasi di pengaturan browser untuk melanjutkan absen.',
             };
@@ -136,6 +142,8 @@ export async function requestFreshGps(
             accuracyM: null,
             gpsSessionToken: null,
             issuedAt: null,
+            receivedAtMs: null,
+            ttlSeconds: null,
             message:
                 'Gagal mendapatkan lokasi GPS. Pastikan GPS aktif lalu tekan Muat Ulang GPS.',
         };
@@ -143,12 +151,19 @@ export async function requestFreshGps(
 
     let gpsSessionToken: string | null = null;
     let issuedAt: number | null = null;
+    let receivedAtMs: number | null = null;
+    let ttlSeconds: number | null = null;
 
     if (issueToken) {
         try {
             const tokenPayload = await issueGpsSessionToken();
             gpsSessionToken = tokenPayload.token;
             issuedAt = tokenPayload.issued_at;
+            receivedAtMs = Date.now();
+            const rawTtl =
+                Number(tokenPayload.expires_at) -
+                Number(tokenPayload.issued_at);
+            ttlSeconds = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 600;
         } catch (error) {
             if (
                 error instanceof GpsTokenHttpError &&
@@ -161,6 +176,8 @@ export async function requestFreshGps(
                     accuracyM: null,
                     gpsSessionToken: null,
                     issuedAt: null,
+                    receivedAtMs: null,
+                    ttlSeconds: null,
                     message:
                         'Sesi Anda telah berakhir. Silakan muat ulang halaman dan login kembali.',
                 };
@@ -173,6 +190,8 @@ export async function requestFreshGps(
                 accuracyM: null,
                 gpsSessionToken: null,
                 issuedAt: null,
+                receivedAtMs: null,
+                ttlSeconds: null,
                 message:
                     'Gagal menghubungi server untuk token GPS. Periksa koneksi internet Anda.',
             };
@@ -189,6 +208,8 @@ export async function requestFreshGps(
         accuracyM,
         gpsSessionToken,
         issuedAt,
+        receivedAtMs,
+        ttlSeconds,
         message: isPoor
             ? `Sinyal GPS kurang akurat (+/-${Math.round(accuracyM)}m). Anda dapat menekan Muat Ulang GPS atau tetap melanjutkan dengan mengisi alasan.`
             : null,

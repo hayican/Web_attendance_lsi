@@ -26,7 +26,7 @@
 
 <div class="grid min-h-svh bg-background lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] lg:p-4">
     <aside
-        class="relative flex flex-col justify-between overflow-hidden bg-primary px-6 pt-9 pb-14 text-white lg:rounded-3xl lg:p-12"
+        class="relative flex flex-col justify-between overflow-hidden bg-primary px-6 pt-9 pb-14 text-white dark:bg-[#5C3A1B] lg:rounded-3xl lg:p-12"
     >
         <svg
             class="pointer-events-none absolute inset-0 size-full"

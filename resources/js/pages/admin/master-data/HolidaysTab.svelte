@@ -1,7 +1,11 @@
 <script lang="ts">
+    import Pencil from '@lucide/svelte/icons/pencil';
     import Plus from '@lucide/svelte/icons/plus';
+    import Trash2 from '@lucide/svelte/icons/trash-2';
+    import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
+    import { todayIsoDate } from '@/lib/timezone';
     import {
         BADGE_BASE,
         type HolidayItem,
@@ -75,7 +79,7 @@
 
     function openHolidayModal(h: HolidayItem | null) {
         editingHoliday = h;
-        hDate = h ? h.holiday_date.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        hDate = h ? h.holiday_date.slice(0, 10) : todayIsoDate();
         hType = h?.holiday_type ?? 'NATIONAL';
         hLocationId = h?.location_id ?? activeOffices[0]?.id ?? '';
         hDesc = h?.description ?? '';
@@ -115,6 +119,27 @@
               );
         if (ok) holidayModalOpen = false;
     }
+
+    function buildHolidayActions(h: HolidayItem): RowActionItem[] {
+        return [
+            {
+                label: 'Edit',
+                icon: Pencil,
+                onclick: () => openHolidayModal(h),
+            },
+            {
+                label: 'Hapus',
+                icon: Trash2,
+                variant: 'danger',
+                disabled: busy,
+                separatorBefore: true,
+                onclick: () => {
+                    modalError = null;
+                    deleteHolidayTarget = h;
+                },
+            },
+        ];
+    }
 </script>
 
 <section class="rounded-2xl border border-border bg-card">
@@ -138,7 +163,7 @@
             </select>
             <Button
                 size="sm"
-                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                class="h-8 cursor-pointer bg-primary text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 onclick={() => openHolidayModal(null)}
             >
                 <Plus class="mr-1 size-3.5" /> Tambah Hari Libur
@@ -153,7 +178,7 @@
                     <th class="px-2.5">Tipe</th>
                     <th class="px-2.5">Cabang</th>
                     <th class="px-2.5">Keterangan</th>
-                    <th class="px-2.5">Aksi</th>
+                    <th class="px-2.5 text-right">Aksi</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
@@ -174,29 +199,8 @@
                         </td>
                         <td class="px-2.5 py-2 text-xs">{h.location?.name ?? 'Semua Cabang'}</td>
                         <td class="px-2.5 py-2">{h.description}</td>
-                        <td class="px-2.5 py-2">
-                            <div class="flex gap-1.5">
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-7 cursor-pointer px-2 text-[11px]"
-                                    onclick={() => openHolidayModal(h)}
-                                >
-                                    Edit
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={busy}
-                                    class="h-7 cursor-pointer border-red-300 px-2 text-[11px] text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
-                                    onclick={() => {
-                                        modalError = null;
-                                        deleteHolidayTarget = h;
-                                    }}
-                                >
-                                    Hapus
-                                </Button>
-                            </div>
+                        <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                            <RowActionMenu items={buildHolidayActions(h)} />
                         </td>
                     </tr>
                 {/each}
@@ -258,7 +262,7 @@
                 >
                     Batal
                 </Button>
-                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17]" onclick={submitHoliday}>
+                <Button size="sm" disabled={busy} class="bg-primary text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90" onclick={submitHoliday}>
                     Simpan
                 </Button>
             </div>

@@ -195,7 +195,7 @@ test('leave, attendance request, and NOO store notify active HR admins excluding
     ])->assertCreated();
 
     $nooNotif = $hr->notifications()->latest()->first();
-    expect($nooNotif->data['title'])->toBe('Pengajuan Toko Baru (NOO)')
+    expect($nooNotif->data['title'])->toBe('Pengajuan Toko Baru')
         ->and($nooNotif->data['url'])->toBe('/admin/master-data?tab=outlets')
         ->and($nooNotif->data['message'])->toContain('Toko Berkah Jaya');
 

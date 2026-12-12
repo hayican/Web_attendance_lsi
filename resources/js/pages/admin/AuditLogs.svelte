@@ -131,9 +131,11 @@
 
     const entityLabels: Record<string, string> = {
         users: 'Karyawan',
+        divisions: 'Divisi',
         attendance_logs: 'Absensi Kantor',
-        sales_visits: 'Kunjungan Sales',
-        leave_requests: 'Pengajuan Cuti/Izin',
+        attendance_requests: 'Pengajuan Absensi',
+        sales_visits: 'Kunjungan Toko',
+        leave_requests: 'Pengajuan Cuti / Izin',
         leave_balances: 'Saldo Cuti',
         locations: 'Kantor & Toko',
         shifts: 'Jam Shift',
@@ -142,13 +144,17 @@
         holidays: 'Hari Libur',
         activity_categories: 'Kategori Aktivitas',
         export_mappings: 'Kode Ekspor',
+        talenta_mappings: 'Pemetaan Talenta',
+        audit_logs: 'Riwayat Audit',
+        consent: 'Persetujuan Data',
     };
 
     const actionLabels: Record<string, string> = {
         CREATE: 'Tambah data',
         UPDATE: 'Ubah data',
+        DELETE: 'Hapus data',
         SOFT_DELETE: 'Nonaktifkan',
-        RESET_PASSWORD: 'Reset password',
+        RESET_PASSWORD: 'Reset kata sandi',
         UNLOCK_ACCOUNT: 'Buka kunci akun',
         CORRECT_STATUS: 'Koreksi status',
         MANUAL_ATTENDANCE: 'Input absen manual',
@@ -159,7 +165,12 @@
     };
 
     function entityLabel(entity: string): string {
-        return entityLabels[entity] ?? entity.replaceAll('_', ' ');
+        const normalized = entity.trim().toLowerCase().replaceAll(' ', '_');
+        return (
+            entityLabels[entity] ??
+            entityLabels[normalized] ??
+            entity.replaceAll('_', ' ')
+        );
     }
 
     function actionLabel(action: string): string {
@@ -176,6 +187,7 @@
             case 'UPDATE':
             case 'CORRECT_STATUS':
                 return `${base} border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300`;
+            case 'DELETE':
             case 'SOFT_DELETE':
                 return `${base} border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300`;
             case 'RESET_PASSWORD':
@@ -228,28 +240,6 @@
             />
         </div>
 
-        <div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-[11px]">
-            {#each [
-                { val: '', label: 'Semua' },
-                { val: 'CREATE', label: 'Tambah' },
-                { val: 'UPDATE', label: 'Ubah' },
-                { val: 'SOFT_DELETE', label: 'Nonaktif' },
-            ] as pill (pill.val)}
-                <button
-                    type="button"
-                    onclick={() => {
-                        filterAction = pill.val;
-                        applyFilters();
-                    }}
-                    class="cursor-pointer rounded-md px-2 py-1 font-medium transition-colors {filterAction === pill.val
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground'}"
-                >
-                    {pill.label}
-                </button>
-            {/each}
-        </div>
-
         <select
             bind:value={filterEntity}
             onchange={applyFilters}
@@ -286,23 +276,19 @@
         />
 
         <div class="ml-auto flex items-center gap-2">
-            {#if activeFilterCount > 0}
-                <span class="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                    {activeFilterCount} filter aktif
-                </span>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-8 cursor-pointer rounded-lg px-2.5 text-xs"
-                    onclick={resetFilters}
-                >
-                    <RotateCcw class="mr-1 size-3" />
-                    Reset Filter
-                </Button>
-            {/if}
             <Button
                 size="sm"
-                class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17]"
+                variant="outline"
+                disabled={activeFilterCount === 0}
+                class="h-8 cursor-pointer rounded-lg px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+                onclick={resetFilters}
+            >
+                <RotateCcw class="mr-1 size-3" />
+                Reset Filter
+            </Button>
+            <Button
+                size="sm"
+                class="h-8 cursor-pointer rounded-lg bg-primary px-3 text-xs text-primary-foreground hover:bg-[#4E2E17] dark:hover:bg-primary/90"
                 onclick={applyFilters}
             >
                 Terapkan
@@ -328,13 +314,13 @@
                     class="bg-muted text-[11px] uppercase tracking-wide text-muted-foreground"
                 >
                     <tr>
-                        <th class="px-2.5 py-2 text-left font-medium">Waktu</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Aktor</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Aksi</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Entitas</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Alasan</th>
-                        <th class="px-2.5 py-2 text-left font-medium">Verifikasi</th>
-                        <th class="px-2.5 py-2 text-right font-medium"></th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Waktu</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Aktor</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Aksi</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Entitas</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Alasan</th>
+                        <th scope="col" class="px-2.5 py-2 text-left font-medium">Verifikasi</th>
+                        <th scope="col" class="px-2.5 py-2 text-right font-medium">Detail</th>
                     </tr>
                 </thead>
                 <tbody>

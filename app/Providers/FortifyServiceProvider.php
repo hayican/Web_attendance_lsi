@@ -18,6 +18,8 @@ class FortifyServiceProvider extends ServiceProvider
 {
     private const string DUMMY_HASH = '$2y$12$qRXxsBdchDmzZeRhqCXwQOlbGUbrvvgXPCGtq757uhUv/nS06vr3m';
 
+    private const string INVALID_CREDENTIALS = 'Kredensial yang dimasukkan tidak cocok dengan catatan kami.';
+
     /**
      * Register any application services.
      */
@@ -77,25 +79,31 @@ class FortifyServiceProvider extends ServiceProvider
                 Hash::check($password, self::DUMMY_HASH);
                 $throttle->recordFailure($login, $ip, null);
 
-                return null;
+                throw ValidationException::withMessages([
+                    'email' => [self::INVALID_CREDENTIALS],
+                ]);
             }
 
             if (! $user->is_active) {
                 if (Hash::check($password, $user->password)) {
                     throw ValidationException::withMessages([
-                        'nik' => ['Akun Anda sudah dinonaktifkan. Hubungi HR.'],
+                        'email' => ['Akun Anda sudah dinonaktifkan. Hubungi HR.'],
                     ]);
                 }
 
                 $throttle->recordFailure($login, $ip, $user->id);
 
-                return null;
+                throw ValidationException::withMessages([
+                    'email' => [self::INVALID_CREDENTIALS],
+                ]);
             }
 
             if (! Hash::check($password, $user->password)) {
                 $throttle->recordFailure($login, $ip, $user->id);
 
-                return null;
+                throw ValidationException::withMessages([
+                    'email' => [self::INVALID_CREDENTIALS],
+                ]);
             }
 
             $throttle->clearAccountFailures($login, $ip, $user->id);

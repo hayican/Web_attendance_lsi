@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnsureConsentAccepted;
 use App\Http\Middleware\EnsureDeviceCookie;
 use App\Http\Middleware\EnsurePasswordChanged;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             EnsureSingleSession::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            AddSecurityHeaders::class,
         ]);
 
         $middleware->alias([

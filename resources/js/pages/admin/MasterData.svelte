@@ -124,7 +124,7 @@
                 Master data HR &amp; operasional
             </h1>
             <p class="mt-1 text-xs text-muted-foreground">
-                Kelola pola jadwal &amp; jam shift, kantor cabang, toko &amp; pengajuan toko baru, kategori aktivitas, divisi, dan hari libur.
+                Kelola pola jadwal &amp; jam shift, kantor cabang, daftar toko, kategori aktivitas, divisi, dan hari libur.
             </p>
         </div>
         <div class="rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-muted-foreground">
@@ -161,7 +161,7 @@
             { key: 'offices', label: `Kantor (${offices.length})` },
             {
                 key: 'outlets',
-                label: `Toko & Toko Baru (${outlets.length})${pendingNewOutletCount ? `, ${pendingNewOutletCount} Toko Baru` : ''}`,
+                label: `Toko (${outlets.length})${pendingNewOutletCount ? `, ${pendingNewOutletCount} Menunggu` : ''}`,
             },
             { key: 'categories', label: `Kategori Aktivitas (${categories.length})` },
             { key: 'divisions', label: `Divisi (${divisionList.length})` },
@@ -171,7 +171,7 @@
                 type="button"
                 class={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     activeTab === tab.key
-                        ? 'bg-primary text-white'
+                        ? 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
                 onclick={() => {
