@@ -33,6 +33,7 @@
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { getStatusHint } from '@/lib/statusHints';
+    import { readXsrfToken } from '@/lib/gpsClient';
 
     type RecapRow = {
         user_id: number;
@@ -68,6 +69,12 @@
         distance_m: number | null;
         visit_in_notes: string | null;
         visit_out_notes: string | null;
+        visit_date?: string;
+        flags?: string[];
+        verification_status?: string;
+        is_watch?: boolean;
+        is_free?: boolean;
+        default_place_name?: string | null;
     };
 
     type VisitDetailData = DailyVisitRow & {
@@ -94,6 +101,7 @@
         todayDate,
         dailyRecap,
         dailyVisits = [],
+        watchVisits = [],
         offices = [],
         divisions = [],
     }: {
@@ -101,6 +109,7 @@
         todayDate: string;
         dailyRecap: RecapRow[];
         dailyVisits?: DailyVisitRow[];
+        watchVisits?: DailyVisitRow[];
         offices?: ExportFilterOption[];
         divisions?: ExportFilterOption[];
     } = $props();
@@ -123,6 +132,18 @@
     let visitCategoryFilter = $state('');
     let visitRadiusFilter = $state<'' | 'in' | 'out'>('');
     let visitStatusFilter = $state('');
+    let visitWatchFilter = $state<'' | 'watch'>('');
+
+    const currentUserId = $derived(page.props.auth.user?.id ?? 0);
+    let selectedWatchIds = $state<number[]>([]);
+    let watchBusy = $state(false);
+    let watchError = $state<string | null>(null);
+    let watchDialog = $state<{ row: DailyVisitRow; mode: 'retract' | 'promote' } | null>(null);
+    let watchReason = $state('');
+    let bulkReason = $state('');
+    let promoteName = $state('');
+    let promoteAddress = $state('');
+    let promoteRadius = $state(100);
 
     $effect(() => {
         const parsed = new SvelteURL(page.url, 'http://localhost');
@@ -210,11 +231,14 @@
             visitCategoryFilter !== '',
             visitRadiusFilter !== '',
             visitStatusFilter !== '',
+            visitWatchFilter !== '',
         ].filter(Boolean).length,
     );
 
+    const sourceVisits = $derived(visitWatchFilter === 'watch' ? watchVisits : dailyVisits);
+
     const filteredVisits = $derived(
-        dailyVisits.filter((v) => {
+        sourceVisits.filter((v) => {
             if (visitBranchFilter && v.branch !== visitBranchFilter) return false;
             if (
                 visitCategoryFilter &&
@@ -240,6 +264,80 @@
             return true;
         }),
     );
+
+    async function postWatch(url: string, payload: Record<string, unknown>): Promise<string | null> {
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                selectedWatchIds = [];
+                bulkReason = '';
+                router.reload();
+                return null;
+            }
+            const data = (await res.json().catch(() => ({}))) as { message?: string; errors?: Record<string, string[]> };
+            return (data.errors ? Object.values(data.errors).flat()[0] : undefined) ?? data.message ?? 'Aksi gagal diproses.';
+        } catch {
+            return 'Koneksi bermasalah. Coba lagi.';
+        }
+    }
+
+    async function dismissWatchRows(ids: number[]): Promise<void> {
+        if (ids.length === 0 || watchBusy) return;
+        watchBusy = true;
+        watchError = await postWatch('/admin/visits/bulk-watch', { ids, action: 'dismiss' });
+        watchBusy = false;
+    }
+
+    async function retractWatchRows(ids: number[], reason: string): Promise<void> {
+        if (ids.length === 0 || watchBusy) return;
+        if (reason.trim().length < 3) {
+            watchError = 'Alasan minimal 3 karakter.';
+            return;
+        }
+        watchBusy = true;
+        watchError = await postWatch('/admin/visits/bulk-watch', { ids, action: 'retract', reject_reason: reason.trim() });
+        watchBusy = false;
+    }
+
+    function openWatchDialog(row: DailyVisitRow, mode: 'retract' | 'promote'): void {
+        watchDialog = { row, mode };
+        watchError = null;
+        watchReason = '';
+        promoteName = row.default_place_name ?? row.outlet_name;
+        promoteAddress = '';
+        promoteRadius = 100;
+    }
+
+    async function submitWatchDialog(): Promise<void> {
+        if (!watchDialog || watchBusy) return;
+        const { row, mode } = watchDialog;
+        if (mode === 'retract') {
+            if (watchReason.trim().length < 3) { watchError = 'Alasan minimal 3 karakter.'; return; }
+            watchBusy = true;
+            watchError = await postWatch(`/admin/visits/${row.id}/review`, { decision: 'REJECTED', reject_reason: watchReason.trim() });
+            watchBusy = false;
+            if (watchError === null) watchDialog = null;
+            return;
+        }
+        if (promoteName.trim().length < 3 || promoteAddress.trim().length < 3) { watchError = 'Nama dan alamat minimal 3 karakter.'; return; }
+        watchBusy = true;
+        watchError = await postWatch(`/admin/visits/${row.id}/promote-place`, { name: promoteName.trim(), address: promoteAddress.trim(), radius_m: promoteRadius });
+        watchBusy = false;
+        if (watchError === null) watchDialog = null;
+    }
+
+    function toggleWatchSelect(id: number, checked: boolean): void {
+        selectedWatchIds = checked ? [...selectedWatchIds, id] : selectedWatchIds.filter((x) => x !== id);
+    }
 
     const badgeBase =
         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap';
@@ -761,6 +859,15 @@
                     <option value="AUTO_CLOSED">Ditutup Otomatis</option>
                     <option value="CANCELLED">Dibatalkan</option>
                 </select>
+                <select
+                    bind:value={visitWatchFilter}
+                    aria-label="Filter perlu dicek"
+                    onchange={() => (selectedWatchIds = [])}
+                    class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                    <option value="">Semua Kecek</option>
+                    <option value="watch">Perlu dicek ({watchVisits.length})</option>
+                </select>
 
                 <div class="ml-auto flex items-center">
                     <Button
@@ -775,6 +882,8 @@
                             visitCategoryFilter = '';
                             visitRadiusFilter = '';
                             visitStatusFilter = '';
+                            visitWatchFilter = '';
+                            selectedWatchIds = [];
                         }}
                     >
                         <RotateCcw class="mr-1 size-3" />
@@ -782,6 +891,21 @@
                     </Button>
                 </div>
             </div>
+
+            {#if visitWatchFilter === 'watch'}
+                <div class="flex flex-wrap items-center gap-2 border-b border-border bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                    <span class="font-medium">Perlu dicek (14 hari terakhir, sudah disetujui otomatis).</span>
+                    <span>Tutup = hilangkan tanda perlu dicek, status tetap disetujui.</span>
+                    <span class="ml-auto flex flex-wrap items-center gap-1.5">
+                        <Input bind:value={bulkReason} placeholder="Alasan tarik massal (min. 3)" maxlength={500} class="h-7 w-52 rounded-lg bg-background text-xs" />
+                        <Button type="button" size="sm" variant="outline" disabled={selectedWatchIds.length === 0 || watchBusy} class="h-7 cursor-pointer rounded-lg px-2.5 text-xs" onclick={() => void dismissWatchRows(selectedWatchIds)}>Tutup terpilih ({selectedWatchIds.length})</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={selectedWatchIds.length === 0 || watchBusy} class="h-7 cursor-pointer rounded-lg border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300" onclick={() => void retractWatchRows(selectedWatchIds, bulkReason)}>Tarik terpilih</Button>
+                    </span>
+                </div>
+            {/if}
+            {#if watchError}
+                <div role="alert" class="border-b border-border bg-red-50 px-4 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">{watchError}</div>
+            {/if}
 
             <div class="overflow-x-auto">
                 <div class="border-b border-border px-4 py-3">
@@ -792,6 +916,11 @@
                 <table class="w-full text-left">
                     <thead>
                         <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
+                            <th class="w-10 px-3 font-medium">
+                                {#if visitWatchFilter === 'watch'}
+                                    <input type="checkbox" aria-label="Pilih semua perlu dicek" checked={filteredVisits.length > 0 && filteredVisits.every((v) => !v.is_watch || selectedWatchIds.includes(v.id))} onchange={(e) => { const ids = filteredVisits.filter((v) => v.is_watch).map((v) => v.id); selectedWatchIds = e.currentTarget.checked ? ids : []; }} />
+                                {/if}
+                            </th>
                             <th class="px-3 font-medium">Karyawan</th>
                             <th class="px-3 font-medium">Cabang</th>
                             <th class="px-3 font-medium">Outlet</th>
@@ -809,6 +938,11 @@
                                 : null}
                             {@const visitHint = getStatusHint(v.visit_status)}
                             <tr class="transition-colors hover:bg-muted/40">
+                                <td class="px-3 py-2.5">
+                                    {#if v.is_watch}
+                                        <input type="checkbox" aria-label="Pilih kunjungan perlu dicek" checked={selectedWatchIds.includes(v.id)} onchange={(e) => toggleWatchSelect(v.id, e.currentTarget.checked)} />
+                                    {/if}
+                                </td>
                                 <td class="px-3 py-2.5 whitespace-nowrap">
                                     <span class="font-mono text-xs tabular-nums text-muted-foreground">
                                         {v.nik}
@@ -833,6 +967,9 @@
                                 </td>
                                 <td class="px-3 py-2.5 font-mono text-xs whitespace-nowrap tabular-nums">
                                     {v.visit_in ?? '-'} — {v.visit_out ?? '-'}
+                                    {#if visitWatchFilter === 'watch' && v.visit_date}
+                                        <div class="text-[11px] text-muted-foreground">{v.visit_date}</div>
+                                    {/if}
                                 </td>
                                 <td class="px-3 py-2.5 text-xs">
                                     <div class="flex flex-wrap items-center gap-1.5">
@@ -850,6 +987,10 @@
                                     </div>
                                 </td>
                                 <td class="px-3 py-2.5">
+                                    {#if v.is_watch}
+                                        <span class="{badgeBase} mb-1 border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">Perlu dicek</span>
+                                        <br />
+                                    {/if}
                                     <span class={visitStatusBadgeClass(v.visit_status)}>
                                         <span>{visitStatusLabel(v.visit_status)}</span>
                                         {#if visitHint}
@@ -868,13 +1009,37 @@
                                                 icon: Eye,
                                                 onclick: () => void openVisitDetail(v),
                                             },
+                                            ...(v.is_watch && v.user_id !== currentUserId
+                                                ? [
+                                                      {
+                                                          label: 'Tutup (selesai dicek)',
+                                                          icon: X,
+                                                          onclick: () => void dismissWatchRows([v.id]),
+                                                      },
+                                                      {
+                                                          label: 'Tarik kembali',
+                                                          icon: RotateCcw,
+                                                          variant: 'danger' as const,
+                                                          onclick: () => openWatchDialog(v, 'retract'),
+                                                      },
+                                                  ]
+                                                : []),
+                                            ...(v.is_watch && v.is_free && v.user_id !== currentUserId
+                                                ? [
+                                                      {
+                                                          label: 'Jadikan tempat terdaftar',
+                                                          icon: Eye,
+                                                          onclick: () => openWatchDialog(v, 'promote'),
+                                                      },
+                                                  ]
+                                                : []),
                                         ]}
                                     />
                                 </td>
                             </tr>
                         {:else}
                             <tr>
-                                <td colspan="8" class="px-4 py-6 text-center text-xs text-muted-foreground">
+                                <td colspan="9" class="px-4 py-6 text-center text-xs text-muted-foreground">
                                     Tidak ada data kunjungan yang sesuai filter.
                                 </td>
                             </tr>
@@ -1109,6 +1274,28 @@
                 <Button type="button" size="sm" variant="outline" onclick={closeVisitDetailModal}>
                     Tutup
                 </Button>
+            </div>
+        </div>
+    </div>
+{/if}
+
+{#if watchDialog}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
+            <h3 class="text-sm font-semibold text-foreground">{watchDialog.mode === 'retract' ? 'Tarik kembali persetujuan' : 'Jadikan tempat terdaftar'}: {watchDialog.row.name}</h3>
+            <div class="mt-3 grid gap-2 text-xs">
+                {#if watchDialog.mode === 'retract'}
+                    <label class="grid gap-1 font-medium text-foreground">Alasan penarikan (wajib)<textarea bind:value={watchReason} rows="3" maxlength="500" class="rounded-md border border-input bg-background p-2 text-xs"></textarea></label>
+                {:else}
+                    <label class="grid gap-1 font-medium text-foreground">Nama tempat<input bind:value={promoteName} maxlength="150" class="h-8 rounded-md border border-input bg-background px-2 text-xs" /></label>
+                    <label class="grid gap-1 font-medium text-foreground">Alamat<input bind:value={promoteAddress} maxlength="500" class="h-8 rounded-md border border-input bg-background px-2 text-xs" /></label>
+                    <label class="grid gap-1 font-medium text-foreground">Radius (m)<input type="number" bind:value={promoteRadius} min="30" max="500" class="h-8 w-28 rounded-md border border-input bg-background px-2 text-xs" /></label>
+                {/if}
+                {#if watchError}<p role="alert" class="text-red-700 dark:text-red-300">{watchError}</p>{/if}
+            </div>
+            <div class="mt-4 flex justify-end gap-2">
+                <Button type="button" size="sm" variant="outline" class="h-8 cursor-pointer px-3 text-xs" onclick={() => (watchDialog = null)}>Batal</Button>
+                <Button type="button" size="sm" disabled={watchBusy} class="h-8 cursor-pointer px-3 text-xs" onclick={submitWatchDialog}>{watchDialog.mode === 'retract' ? 'Tarik kembali' : 'Simpan tempat'}</Button>
             </div>
         </div>
     </div>

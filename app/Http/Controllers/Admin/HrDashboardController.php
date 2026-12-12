@@ -73,6 +73,7 @@ class HrDashboardController extends Controller
             'todayDate' => $props['todayDate'],
             'dailyRecap' => $props['dailyRecap'],
             'dailyVisits' => $this->dailyVisits((string) $props['selectedDate']),
+            'watchVisits' => $this->watchVisits(),
             'offices' => Location::query()->where('type', LocationType::OFFICE)->orderBy('name')->get(['id', 'name']),
             'divisions' => Division::query()->orderBy('name')->get(['id', 'name']),
         ]);
@@ -524,6 +525,39 @@ class HrDashboardController extends Controller
     }
 
     /**
+     * Auto-approved visits HR may want to look at: free places and seriously flagged ones, last 14 days.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function watchVisits(): array
+    {
+        $visits = SalesVisit::query()
+            ->with([
+                'user:id,nik,name,office_location_id',
+                'user.officeLocation:id,name,timezone',
+                'outletLocation:id,name,code,timezone,radius_m',
+            ])
+            ->where('verification_status', VerificationStatus::AUTO_APPROVED)
+            ->where('visit_status', '!=', VisitStatus::CANCELLED)
+            ->whereNull('watch_dismissed_at')
+            ->whereDate('visit_date', '>=', CarbonImmutable::now('Asia/Jakarta')->subDays(14)->toDateString())
+            ->where(fn ($q) => $q->whereNotNull('place_name')->orWhereNotNull('anomaly_flags'))
+            ->orderByDesc('visit_date')
+            ->orderByDesc('id')
+            ->limit(300)
+            ->get()
+            ->filter(fn (SalesVisit $v): bool => $v->isWatch())
+            ->take(100);
+
+        $categoryNames = $this->activityCategoryNames($visits);
+
+        return $visits
+            ->map(fn (SalesVisit $visit): array => $this->dailyVisitItem($visit, $categoryNames))
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param  Collection<int, SalesVisit>  $visits
      * @return array<int, string>
      */
@@ -604,6 +638,12 @@ class HrDashboardController extends Controller
             'distance_m' => $distance,
             'visit_in_notes' => $visit->visit_in_notes,
             'visit_out_notes' => $visit->visit_notes,
+            'visit_date' => $visit->visit_date->toDateString(),
+            'flags' => $visit->anomaly_flags ?? [],
+            'verification_status' => $visit->verification_status->value,
+            'is_watch' => $visit->isWatch(),
+            'is_free' => $visit->isFreePlace(),
+            'default_place_name' => $visit->place_name,
         ];
     }
 

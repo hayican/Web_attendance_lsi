@@ -39,6 +39,8 @@ use Illuminate\Support\Carbon;
  * @property VerificationStatus $verification_status
  * @property string|null $place_name
  * @property string|null $place_kind
+ * @property Carbon|null $watch_dismissed_at
+ * @property int|null $watch_dismissed_by
  * @property list<string>|null $anomaly_flags
  * @property-read User $user
  * @property-read Location $outletLocation
@@ -83,9 +85,9 @@ use Illuminate\Support\Carbon;
     'anomaly_flags',
     'reviewed_by',
     'reviewed_at',
-    'reject_reason',
     'watch_dismissed_at',
     'watch_dismissed_by',
+    'reject_reason',
 ])]
 class SalesVisit extends Model
 {
@@ -139,6 +141,26 @@ class SalesVisit extends Model
         return "{$this->place_name} ({$kind}, bebas)";
     }
 
+    /** Flags that mark an auto-approved visit as needing a second look. */
+    public const WATCH_FLAGS = [
+        'SHARED_DEVICE',
+        'IMPOSSIBLE_TRAVEL',
+        'REPEATED_COORDS',
+        'CONSTANT_ACCURACY',
+        'EXACT_CENTER_COORDS',
+        'STALE_TIMESTAMP',
+        'UNVERIFIED_OUTLET',
+        'FREE_PLACE',
+    ];
+
+    public function isWatch(): bool
+    {
+        return $this->verification_status === VerificationStatus::AUTO_APPROVED
+            && $this->visit_status !== VisitStatus::CANCELLED
+            && $this->watch_dismissed_at === null
+            && ($this->isFreePlace() || array_intersect($this->anomaly_flags ?? [], self::WATCH_FLAGS) !== []);
+    }
+
     public function placeCode(): ?string
     {
         return $this->place_name === null ? $this->outletLocation->code : 'BEBAS';
@@ -160,6 +182,12 @@ class SalesVisit extends Model
     public function activityCategory(): BelongsTo
     {
         return $this->belongsTo(ActivityCategory::class, 'activity_category_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function watchDismisser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'watch_dismissed_by');
     }
 
     /** @return BelongsTo<User, $this> */

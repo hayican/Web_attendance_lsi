@@ -175,7 +175,7 @@ test('HR dismisses flagged visits in bulk: they leave the watch list but stay ap
         SalesVisit::query()->whereKey(end($ids))->update(['visit_status' => VisitStatus::COMPLETED, 'visit_out_at' => now()]);
     }
 
-    $watch = fn () => collect($this->actingAs($hr)->get('/admin/leaves')->assertOk()->viewData('page')['props']['watchVisits'] ?? [])->pluck('id')->all();
+    $watch = fn () => collect($this->actingAs($hr)->get('/admin/rekap-harian')->assertOk()->viewData('page')['props']['watchVisits'] ?? [])->pluck('id')->all();
     expect($watch())->toEqualCanonicalizing($ids);
 
     $this->actingAs($employee)->postJson('/admin/visits/dismiss-watch', ['ids' => $ids])->assertForbidden();
@@ -183,4 +183,30 @@ test('HR dismisses flagged visits in bulk: they leave the watch list but stay ap
 
     expect($watch())->toBe([$ids[1]])
         ->and(SalesVisit::query()->findOrFail($ids[0])->verification_status)->toBe(VerificationStatus::AUTO_APPROVED);
+});
+
+test('HR bulk closes and bulk retracts watch visits from recap', function () {
+    $employee = freeVisitEmployee();
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
+
+    $ids = [];
+    foreach (range(1, 3) as $visitRow) {
+        $visitId = (int) postFreeVisitIn($employee, ['place_name' => "Tempat Bulk {$visitRow}"])->assertCreated()->json('visit.id');
+        SalesVisit::query()->whereKey($visitId)->update(['visit_status' => VisitStatus::COMPLETED, 'visit_out_at' => now()]);
+        $ids[] = $visitId;
+    }
+
+    $this->actingAs($employee)->postJson('/admin/visits/bulk-watch', ['ids' => $ids, 'action' => 'dismiss'])->assertForbidden();
+
+    $this->actingAs($hr)->postJson('/admin/visits/bulk-watch', ['ids' => [$ids[0], $ids[1]], 'action' => 'dismiss'])
+        ->assertOk()->assertJsonPath('affected', 2);
+    expect(SalesVisit::query()->findOrFail($ids[0])->isWatch())->toBeFalse()
+        ->and(SalesVisit::query()->findOrFail($ids[2])->isWatch())->toBeTrue();
+
+    $this->actingAs($hr)->postJson('/admin/visits/bulk-watch', ['ids' => [$ids[2]], 'action' => 'retract'])
+        ->assertUnprocessable()->assertJsonValidationErrors('reject_reason');
+
+    $this->actingAs($hr)->postJson('/admin/visits/bulk-watch', ['ids' => [$ids[2]], 'action' => 'retract', 'reject_reason' => 'Tidak sesuai bukti'])
+        ->assertOk()->assertJsonPath('affected', 1);
+    expect(SalesVisit::query()->findOrFail($ids[2])->verification_status)->toBe(VerificationStatus::REJECTED);
 });

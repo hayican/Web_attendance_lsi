@@ -537,6 +537,96 @@ class HrReviewController extends Controller
         return response()->json(['dismissed' => count($ids)]);
     }
 
+    /**
+     * Bulk "Perlu dicek" actions for auto-approved visits: dismiss the watch flag, or retract approval.
+     */
+    public function bulkWatch(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'distinct'],
+            'action' => ['required', 'in:dismiss,retract'],
+            'reject_reason' => ['nullable', 'string', 'min:3', 'max:500', 'required_if:action,retract'],
+        ]);
+
+        $action = (string) $validated['action'];
+        $rejectReason = trim((string) ($validated['reject_reason'] ?? ''));
+        $owners = [];
+
+        $affected = DB::transaction(function () use ($actor, $validated, $action, $rejectReason, &$owners): int {
+            $visits = SalesVisit::query()
+                ->with('user')
+                ->whereIn('id', $validated['ids'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $count = 0;
+            foreach ($visits as $visit) {
+                if ($visit->user_id === $actor->id
+                    || $visit->verification_status !== VerificationStatus::AUTO_APPROVED
+                    || $visit->watch_dismissed_at !== null
+                    || $visit->visit_status === VisitStatus::CANCELLED) {
+                    continue;
+                }
+
+                if ($action === 'dismiss') {
+                    if (! $visit->isWatch()) {
+                        continue;
+                    }
+                    $visit->update(['watch_dismissed_at' => now('UTC'), 'watch_dismissed_by' => $actor->id]);
+                    $this->audit->log(
+                        actorId: $actor->id,
+                        entity: 'sales_visits',
+                        recordId: $visit->id,
+                        action: AuditAction::UPDATE,
+                        oldValues: ['watch_dismissed_at' => null],
+                        newValues: ['watch_dismissed_at' => $visit->watch_dismissed_at?->toIso8601String()],
+                        reason: 'Perlu dicek ditutup (bulk)',
+                    );
+                } else {
+                    if ($visit->visit_status === VisitStatus::IN_PROGRESS) {
+                        continue;
+                    }
+                    $visit->update([
+                        'verification_status' => VerificationStatus::REJECTED,
+                        'reviewed_by' => $actor->id,
+                        'reviewed_at' => now('UTC'),
+                        'reject_reason' => $rejectReason,
+                    ]);
+                    $this->syncCollectiveLeaveFor($visit->user, $visit->visit_date->toDateString());
+                    $this->audit->log(
+                        actorId: $actor->id,
+                        entity: 'sales_visits',
+                        recordId: $visit->id,
+                        action: AuditAction::REVIEW_DECISION,
+                        oldValues: ['verification_status' => VerificationStatus::AUTO_APPROVED->value],
+                        newValues: ['decision' => VerificationStatus::REJECTED->value],
+                        reason: $rejectReason,
+                    );
+                    $owners[] = [$visit->user, $visit->visit_date->toDateString(), $rejectReason];
+                }
+                $count++;
+            }
+
+            return $count;
+        });
+
+        foreach ($owners as [$owner, $dateLabel, $reason]) {
+            Mail::to($owner->email)->queue(new AttendanceRejectedMail(
+                employeeName: $owner->name,
+                dateLabel: $dateLabel,
+                phaseLabel: 'Kunjungan Sales',
+                rejectReason: $reason,
+            ));
+        }
+
+        return response()->json(['affected' => $affected]);
+    }
+
     public function reviewVisit(Request $request, SalesVisit $salesVisit): JsonResponse
     {
         /** @var User $actor */
