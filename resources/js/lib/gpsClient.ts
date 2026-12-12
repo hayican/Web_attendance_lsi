@@ -161,7 +161,8 @@ export async function requestFreshGps(
             issuedAt = tokenPayload.issued_at;
             receivedAtMs = Date.now();
             const rawTtl =
-                Number(tokenPayload.expires_at) - Number(tokenPayload.issued_at);
+                Number(tokenPayload.expires_at) -
+                Number(tokenPayload.issued_at);
             ttlSeconds = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 600;
         } catch (error) {
             if (
