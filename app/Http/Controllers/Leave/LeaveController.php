@@ -25,6 +25,7 @@ use App\Notifications\StatusChangedNotification;
 use App\Services\AttendanceCalendarService;
 use App\Services\ImageEvidenceService;
 use App\Services\LeaveBalanceService;
+use App\Services\ScheduleOverrideService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,7 @@ class LeaveController extends Controller
         private readonly LeaveBalanceService $balanceService,
         private readonly ImageEvidenceService $imageEvidence,
         private readonly AttendanceCalendarService $attendanceCalendar,
+        private readonly ScheduleOverrideService $scheduleOverrides,
     ) {}
 
     public function index(Request $request): Response
@@ -137,6 +139,19 @@ class LeaveController extends Controller
             'cutiDaysByMonth' => $cutiDaysByMonth,
             'attendanceCalendarDays' => $this->attendanceCalendar->forRange($user, $todayLocal->subDays(7), $todayLocal),
             'attendanceRequests' => $attendanceRequests,
+            'gantiHari' => $user->role === UserRole::EMPLOYEE ? [
+                'eligible_origins' => $this->scheduleOverrides->eligibleOrigins($user),
+                'requests' => $user->gantiHariRequests()->with('reviewer:id,name')->latest('id')->limit(20)->get()
+                    ->map(fn ($item): array => [
+                        'id' => $item->id,
+                        'source_date' => $item->source_date->toDateString(),
+                        'target_date' => $item->target_date->toDateString(),
+                        'reason' => $item->reason,
+                        'status' => $item->status,
+                        'reject_reason' => $item->reject_reason,
+                        'reviewer_name' => $item->reviewer?->name,
+                    ])->all(),
+            ] : null,
             'initialTab' => $request->query('tab'),
             'initialDate' => $request->query('date'),
             'initialType' => $request->query('type'),

@@ -124,6 +124,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(UserShiftSchedule::class, 'user_id');
     }
 
+    /** @return HasMany<GantiHariRequest, $this> */
+    public function gantiHariRequests(): HasMany
+    {
+        return $this->hasMany(GantiHariRequest::class, 'user_id');
+    }
+
     /** @return BelongsTo<Division, $this> */
     public function division(): BelongsTo
     {
