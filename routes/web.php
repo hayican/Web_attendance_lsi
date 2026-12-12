@@ -129,7 +129,8 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('users', [UserAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('users/{user}', [UserAdminController::class, 'updateUser'])->name('users.update');
         Route::delete('users/{user}', [UserAdminController::class, 'destroyUser'])->name('users.destroy');
-        Route::post('users/{user}/reset-password', [UserAdminController::class, 'resetPassword'])->middleware('throttle:20,1')->name('users.reset-password');
+        Route::post('users/{user}/reset-password', [UserAdminController::class, 'resetPassword'])->middleware('throttle:10,1')->name('users.reset-password');
+        Route::post('users/{user}/reset-password/approve', [UserAdminController::class, 'approveHrPasswordReset'])->middleware('throttle:10,1')->name('users.reset-password.approve');
         Route::post('users/{user}/unlock', [UserAdminController::class, 'unlockUser'])->name('users.unlock');
         Route::post('users/{user}/leave-balance', [LeaveBalanceAdminController::class, 'adjustLeaveBalance'])->name('users.leave-balance');
         Route::post('users/leave-balances/import', [LeaveBalanceAdminController::class, 'importLeaveBalancesCsv'])->middleware('throttle:10,1')->name('users.leave-balances.import');

@@ -850,6 +850,17 @@ class UserAdminController extends Controller
         DB::afterCommit($delete);
     }
 
+    public const int HR_RESET_PENDING_MINUTES = 30;
+
+    public static function hrResetPendingKey(int $userId): string
+    {
+        return "hr_password_reset_pending:{$userId}";
+    }
+
+    /**
+     * Resetting another HR_ADMIN is two-step: the requester re-enters their own password, then a
+     * different HR admin approves. With no other HR admin available only the first step applies.
+     */
     public function resetPassword(Request $request, User $user): JsonResponse
     {
         /** @var User $actor */
@@ -859,17 +870,96 @@ class UserAdminController extends Controller
             abort(403, 'Dilarang mereset password akun sendiri lewat panel admin.');
         }
 
-        // The resetting HR would learn the temporary password and could log in as the other HR admin.
-        if ($user->role === UserRole::HR_ADMIN) {
-            abort(403, 'Password akun HR Admin tidak dapat direset lewat panel. Hubungi administrator sistem.');
-        }
+        $isHrTarget = $user->role === UserRole::HR_ADMIN;
 
         $validated = $request->validate([
             'new_password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
+            'actor_password' => [Rule::requiredIf($isHrTarget), 'nullable', 'string'],
         ]);
 
+        if (! $isHrTarget) {
+            $this->applyPasswordReset($user, Hash::make((string) $validated['new_password']), $actor);
+
+            return response()->json(['message' => 'Password direset. Karyawan wajib mengganti password saat login berikutnya.']);
+        }
+
+        $this->assertActorPassword($actor, (string) $validated['actor_password']);
+
+        $hasSecondApprover = User::query()
+            ->where('role', UserRole::HR_ADMIN)
+            ->where('is_active', true)
+            ->whereNotIn('id', [$actor->id, $user->id])
+            ->exists();
+
+        if (! $hasSecondApprover) {
+            $this->applyPasswordReset($user, Hash::make((string) $validated['new_password']), $actor, ['approval' => 'step_up_only']);
+
+            return response()->json(['message' => 'Password HR Admin direset. Wajib diganti saat login berikutnya.']);
+        }
+
+        Cache::put(self::hrResetPendingKey($user->id), [
+            'requested_by' => $actor->id,
+            'password_hash' => Hash::make((string) $validated['new_password']),
+        ], now()->addMinutes(self::HR_RESET_PENDING_MINUTES));
+
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'users',
+            recordId: $user->id,
+            action: AuditAction::RESET_PASSWORD,
+            newValues: ['status' => 'REQUESTED'],
+        );
+
+        return response()->json([
+            'pending' => true,
+            'message' => 'Permintaan reset dikirim. HR Admin lain harus menyetujui dalam '.self::HR_RESET_PENDING_MINUTES.' menit.',
+        ], 202);
+    }
+
+    public function approveHrPasswordReset(Request $request, User $user): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        if ($user->role !== UserRole::HR_ADMIN) {
+            abort(422, 'Persetujuan hanya untuk reset password HR Admin.');
+        }
+        if ($user->id === $actor->id) {
+            abort(403, 'Dilarang menyetujui reset password akun sendiri.');
+        }
+
+        $validated = $request->validate(['actor_password' => ['required', 'string']]);
+        $this->assertActorPassword($actor, (string) $validated['actor_password']);
+
+        /** @var array{requested_by: int, password_hash: string}|null $pending */
+        $pending = Cache::get(self::hrResetPendingKey($user->id));
+        if ($pending === null) {
+            abort(404, 'Tidak ada permintaan reset yang menunggu, atau sudah kedaluwarsa.');
+        }
+        if ($pending['requested_by'] === $actor->id) {
+            abort(403, 'Permintaan harus disetujui HR Admin lain, bukan pemohon.');
+        }
+
+        Cache::forget(self::hrResetPendingKey($user->id));
+        $this->applyPasswordReset($user, $pending['password_hash'], $actor, ['requested_by' => $pending['requested_by'], 'approval' => 'second_admin']);
+
+        return response()->json(['message' => 'Reset password HR Admin disetujui. Wajib diganti saat login berikutnya.']);
+    }
+
+    private function assertActorPassword(User $actor, string $password): void
+    {
+        if (! Hash::check($password, (string) $actor->password)) {
+            throw ValidationException::withMessages(['actor_password' => ['Password Anda salah.']]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $auditExtra
+     */
+    private function applyPasswordReset(User $user, string $passwordHash, User $actor, array $auditExtra = []): void
+    {
         $user->forceFill([
-            'password' => Hash::make((string) $validated['new_password']),
+            'password' => $passwordHash,
             'must_change_password' => true,
             'remember_token' => Str::random(60),
         ])->save();
@@ -890,10 +980,8 @@ class UserAdminController extends Controller
             entity: 'users',
             recordId: $user->id,
             action: AuditAction::RESET_PASSWORD,
-            newValues: ['must_change_password' => true],
+            newValues: ['must_change_password' => true, ...$auditExtra],
         );
-
-        return response()->json(['message' => 'Password direset. Karyawan wajib mengganti password saat login berikutnya.']);
     }
 
     public function unlockUser(Request $request, User $user): JsonResponse

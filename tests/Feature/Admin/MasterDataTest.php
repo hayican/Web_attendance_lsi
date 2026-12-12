@@ -55,8 +55,8 @@ test('HR admin cannot manipulate self and system enforces minimum 2 active HR ad
     $this->actingAs($hr1)->patchJson("/admin/users/{$hr1->id}", ['office_location_id' => $office->id])->assertForbidden();
     $this->actingAs($hr1)->patchJson("/admin/users/{$hr1->id}", ['default_shift_pattern_id' => null])->assertForbidden();
     $this->actingAs($hr1)->postJson("/admin/users/{$hr1->id}/reset-password", ['new_password' => 'secret123'])->assertForbidden();
-    // One HR admin must not be able to take over another HR admin by resetting the password.
-    $this->actingAs($hr1)->postJson("/admin/users/{$hr2->id}/reset-password", ['new_password' => 'secret123'])->assertForbidden();
+    // Resetting another HR admin needs the actor's own password (step-up); without it the request is invalid.
+    $this->actingAs($hr1)->postJson("/admin/users/{$hr2->id}/reset-password", ['new_password' => 'secret123'])->assertUnprocessable();
     $this->actingAs($hr1)->postJson("/admin/users/{$hr1->id}/unlock")->assertForbidden();
 
     // Demoting hr2 when only 2 active HR_ADMINs exist must be blocked (422)

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\AuditAction;
 use App\Enums\LocationStatus;
+use App\Enums\UserRole;
+use App\Http\Controllers\Admin\MasterData\UserAdminController;
 use App\Http\Controllers\Controller;
 use App\Models\Division;
 use App\Models\Location;
@@ -14,6 +16,7 @@ use App\Services\ImageEvidenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -88,6 +91,7 @@ class EmployeeProfileController extends Controller
             'shiftPatterns' => ShiftPattern::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'divisions' => Division::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'filters' => $filters,
+            'pendingHrResets' => $this->pendingHrResets($request->user()),
             'options' => [
                 'employment_status' => ['KONTRAK', 'TETAP'],
                 'marital_status' => ['BELUM_MENIKAH', 'MENIKAH', 'CERAI_HIDUP', 'CERAI_MATI'],
@@ -139,5 +143,33 @@ class EmployeeProfileController extends Controller
                 ? $this->imageEvidence->signedUrl($user->reference_photo_url)
                 : null,
         ]);
+    }
+
+    /**
+     * Open two-step password reset requests for HR admins.
+     *
+     * @return list<array{user_id: int, nik: string, name: string, requested_by_name: string|null, can_approve: bool}>
+     */
+    private function pendingHrResets(?User $actor): array
+    {
+        $pending = [];
+
+        foreach (User::query()->where('role', UserRole::HR_ADMIN)->where('is_active', true)->get(['id', 'nik', 'name']) as $target) {
+            /** @var array{requested_by: int}|null $entry */
+            $entry = Cache::get(UserAdminController::hrResetPendingKey($target->id));
+            if ($entry === null) {
+                continue;
+            }
+
+            $pending[] = [
+                'user_id' => $target->id,
+                'nik' => $target->nik,
+                'name' => $target->name,
+                'requested_by_name' => User::query()->whereKey($entry['requested_by'])->value('name'),
+                'can_approve' => $actor !== null && $actor->id !== $target->id && $actor->id !== $entry['requested_by'],
+            ];
+        }
+
+        return $pending;
     }
 }
