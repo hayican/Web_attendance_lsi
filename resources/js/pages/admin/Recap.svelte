@@ -606,7 +606,8 @@
             <table class="w-full text-left">
                 <thead>
                     <tr class="h-10 bg-background text-xs font-medium text-muted-foreground">
-                        <th class="sticky left-0 bg-background px-3 font-medium">NIK / Nama</th>
+                        <th class="sticky left-0 bg-background px-3 font-medium">NIK</th>
+                        <th class="px-3 font-medium">Nama</th>
                         <th class="px-3 font-medium">Cabang</th>
                         <th class="px-3 font-medium">Shift</th>
                         <th class="px-3 font-medium">Masuk</th>
@@ -634,7 +635,9 @@
                                 <span class="text-xs tabular-nums text-muted-foreground">
                                     {row.nik}
                                 </span>
-                                <span class="ml-1.5 font-medium text-foreground">
+                            </td>
+                            <td class="px-3 py-2.5 whitespace-nowrap">
+                                <span class="font-medium text-foreground">
                                     {row.name}
                                 </span>
                             </td>
@@ -672,7 +675,7 @@
                         </tr>
                     {:else}
                         <tr>
-                            <td colspan="7" class="px-4 py-6 text-center text-xs text-muted-foreground">
+                            <td colspan="8" class="px-4 py-6 text-center text-xs text-muted-foreground">
                                 Tidak ada karyawan yang cocok dengan filter.
                             </td>
                         </tr>
