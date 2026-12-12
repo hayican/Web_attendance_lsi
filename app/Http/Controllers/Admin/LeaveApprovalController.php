@@ -138,21 +138,26 @@ class LeaveApprovalController extends Controller
             'requests' => $requests,
             'attendanceRequests' => $attendanceRequests,
             'gantiHariRequests' => GantiHariRequest::query()
-                ->with(['user:id,nik,name', 'reviewer:id,name'])
+                ->with(['user:id,nik,name,office_location_id', 'user.officeLocation:id,name', 'reviewer:id,name'])
                 ->orderByRaw("CASE status WHEN 'PENDING' THEN 0 ELSE 1 END")
                 ->latest('id')
                 ->limit(60)
                 ->get()
                 ->map(fn (GantiHariRequest $item): array => [
                     'id' => $item->id,
-                    'nik' => $item->user->nik,
-                    'name' => $item->user->name,
+                    'user_id' => $item->user_id,
+                    'user' => [
+                        'id' => $item->user->id,
+                        'nik' => $item->user->nik,
+                        'name' => $item->user->name,
+                        'office_location' => $item->user->officeLocation ? ['name' => $item->user->officeLocation->name] : null,
+                    ],
                     'source_date' => $item->source_date->toDateString(),
                     'target_date' => $item->target_date->toDateString(),
                     'reason' => $item->reason,
                     'status' => $item->status,
                     'reject_reason' => $item->reject_reason,
-                    'reviewer_name' => $item->reviewer?->name,
+                    'reviewer' => $item->reviewer ? ['name' => $item->reviewer->name] : null,
                 ])->all(),
             'todayDate' => CarbonImmutable::now('UTC')->setTimezone($timezone)->toDateString(),
         ]);

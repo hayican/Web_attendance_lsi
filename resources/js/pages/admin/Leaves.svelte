@@ -19,7 +19,6 @@
     import Search from '@lucide/svelte/icons/search';
     import X from '@lucide/svelte/icons/x';
     import RowActionMenu, { type RowActionItem } from '@/components/admin/RowActionMenu.svelte';
-    import GantiHariApprovalList, { type GantiHariRow } from '@/components/admin/GantiHariApprovalList.svelte';
     import AppHead from '@/components/AppHead.svelte';
     import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
@@ -89,7 +88,26 @@
 
     type UnifiedRow =
         | { kind: 'leave'; sortDate: string; item: LeaveItem }
-        | { kind: 'attendance'; sortDate: string; item: AdminAttendanceRequestItem };
+        | { kind: 'attendance'; sortDate: string; item: AdminAttendanceRequestItem }
+        | { kind: 'ganti_hari'; sortDate: string; item: AdminGantiHariItem };
+
+    type AdminGantiHariItem = {
+        id: number;
+        user_id: number;
+        source_date: string;
+        target_date: string;
+        reason: string;
+        status: string;
+        reject_reason: string | null;
+        attachment_url?: string | null;
+        reviewer?: { name: string } | null;
+        user: {
+            id: number;
+            nik: string;
+            name: string;
+            office_location?: { name: string } | null;
+        };
+    };
 
     let {
         requests,
@@ -99,7 +117,7 @@
     }: {
         requests: LeaveItem[];
         attendanceRequests?: AdminAttendanceRequestItem[];
-        gantiHariRequests?: GantiHariRow[];
+        gantiHariRequests?: AdminGantiHariItem[];
         todayDate?: string;
     } = $props();
 
@@ -109,7 +127,8 @@
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
-    const initialKind: '' | 'leave' | 'attendance' =
+    type RowKind = '' | 'CUTI' | 'IZIN' | 'SAKIT' | 'attendance' | 'ganti_hari';
+    const initialKind: RowKind =
         new URL(page.url, 'http://localhost').searchParams.get('tab') ===
         'absensi'
             ? 'attendance'
@@ -117,7 +136,7 @@
 
     let search = $state('');
     let filterDate = $state('');
-    let filterKind = $state<'' | 'leave' | 'attendance'>(initialKind);
+    let filterKind = $state<RowKind>(initialKind);
     let filterStatus = $state('');
     let busy = $state(false);
     let feedback = $state<string | null>(null);
@@ -125,6 +144,10 @@
     let attRejectTarget = $state<AdminAttendanceRequestItem | null>(null);
     let attRejectError = $state<string | null>(null);
     let attRejectReason = $state('');
+
+    let ghRejectTarget = $state<AdminGantiHariItem | null>(null);
+    let ghRejectError = $state<string | null>(null);
+    let ghRejectReason = $state('');
 
     let overrideTarget = $state<{ id: number; message: string } | null>(null);
     let overrideError = $state<string | null>(null);
@@ -161,6 +184,11 @@
                 sortDate: item.work_date.slice(0, 10),
                 item,
             })),
+            ...gantiHariRequests.map((item) => ({
+                kind: 'ganti_hari' as const,
+                sortDate: item.target_date.slice(0, 10),
+                item,
+            })),
         ];
 
         return rows.sort((a, b) => {
@@ -180,13 +208,21 @@
                 end: row.item.end_date.slice(0, 10),
             };
         }
-        const date = row.item.work_date.slice(0, 10);
+        const date =
+            row.kind === 'ganti_hari'
+                ? row.item.target_date.slice(0, 10)
+                : row.item.work_date.slice(0, 10);
         return { start: date, end: date };
     }
 
     const filteredRows = $derived(
         unifiedRows.filter((row) => {
-            if (filterKind && row.kind !== filterKind) return false;
+            if (
+                filterKind &&
+                (row.kind === 'leave' ? row.item.type : row.kind) !== filterKind
+            ) {
+                return false;
+            }
             if (filterStatus && row.item.status !== filterStatus) return false;
             if (filterDate) {
                 const bounds = rowEventBounds(row);
@@ -250,7 +286,9 @@
                 ? filterDate
                 : row.kind === 'leave'
                   ? row.item.start_date.slice(0, 10)
-                  : row.item.work_date.slice(0, 10);
+                  : row.kind === 'ganti_hari'
+                    ? row.item.target_date.slice(0, 10)
+                    : row.item.work_date.slice(0, 10);
             if (!buckets[groupDate]) {
                 buckets[groupDate] = [];
             }
@@ -673,6 +711,59 @@
             busy = false;
         }
     }
+
+    async function postGantiHari(
+        id: number,
+        action: 'approve' | 'reject',
+        payload: Record<string, unknown>,
+    ): Promise<string | null> {
+        try {
+            const res = await fetch(`/admin/ganti-hari-requests/${id}/${action}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                router.reload();
+                return null;
+            }
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            return extractError(data, 'Keputusan ganti hari gagal diproses.');
+        } catch {
+            return 'Koneksi bermasalah. Keputusan ganti hari gagal diproses.';
+        }
+    }
+
+    async function approveGantiHari(id: number) {
+        busy = true;
+        feedback = await postGantiHari(id, 'approve', {});
+        busy = false;
+    }
+
+    async function submitGantiHariReject() {
+        if (!ghRejectTarget) return;
+        if (ghRejectReason.trim().length < 3) {
+            ghRejectError = 'Alasan penolakan minimal 3 karakter.';
+            return;
+        }
+        busy = true;
+        ghRejectError = await postGantiHari(ghRejectTarget.id, 'reject', {
+            reject_reason: ghRejectReason.trim(),
+        });
+        if (ghRejectError === null) {
+            ghRejectTarget = null;
+            ghRejectReason = '';
+        }
+        busy = false;
+    }
 </script>
 
 <AppHead title="Persetujuan Cuti & Izin" />
@@ -692,8 +783,6 @@
             </p>
         </div>
     </div>
-
-    <GantiHariApprovalList requests={gantiHariRequests} />
 
     {#if feedback}
         <div
@@ -771,8 +860,11 @@
             class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
         >
             <option value="">Semua Jenis</option>
-            <option value="leave">Cuti / Izin / Sakit</option>
+            <option value="CUTI">Cuti</option>
+            <option value="IZIN">Izin</option>
+            <option value="SAKIT">Sakit</option>
             <option value="attendance">Pengajuan Absensi</option>
+            <option value="ganti_hari">Ganti Hari</option>
         </select>
 
         <select
@@ -919,11 +1011,17 @@
                                             />
                                         </div>
                                     {/if}
-                                {:else}
+                                {:else if row.kind === 'attendance'}
                                     <span
                                         class="{badgeBase} border-border bg-muted text-muted-foreground"
                                     >
                                         Absensi · {attendanceTypeLabel(row.item.request_type)}
+                                    </span>
+                                {:else}
+                                    <span
+                                        class="{badgeBase} border-border bg-muted text-muted-foreground"
+                                    >
+                                        Ganti Hari
                                     </span>
                                 {/if}
                             </td>
@@ -968,6 +1066,11 @@
                                             CUTI &gt; 2 hari/bulan
                                         </p>
                                     {/if}
+                                {:else if row.kind === 'ganti_hari'}
+                                    <div>Libur pengganti: {formatDate(row.item.target_date)}</div>
+                                    <div class="text-[11px] text-muted-foreground">
+                                        Masuk di hari libur: {formatDate(row.item.source_date)}
+                                    </div>
                                 {:else}
                                     <div>
                                         {formatDate(row.item.work_date)}
@@ -1050,6 +1153,8 @@
                                             onclick={() => {
                                                 if (row.kind === 'leave') {
                                                     void approve(row.item.id);
+                                                } else if (row.kind === 'ganti_hari') {
+                                                    void approveGantiHari(row.item.id);
                                                 } else {
                                                     void approveAttendanceRequest(row.item.id);
                                                 }
@@ -1070,6 +1175,10 @@
                                                     rejectTarget = row.item;
                                                     rejectError = null;
                                                     rejectReason = '';
+                                                } else if (row.kind === 'ganti_hari') {
+                                                    ghRejectTarget = row.item;
+                                                    ghRejectError = null;
+                                                    ghRejectReason = '';
                                                 } else {
                                                     attRejectTarget = row.item;
                                                     attRejectError = null;
@@ -1103,6 +1212,59 @@
         {/if}
     </div>
 </div>
+
+<!-- Dialog Tolak Ganti Hari -->
+{#if ghRejectTarget}
+    <div
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
+            <h3 class="text-sm font-semibold text-foreground">
+                Tolak Ganti Hari {ghRejectTarget.user.name}
+            </h3>
+            <label class="mt-3 block text-xs font-medium text-foreground">
+                Alasan Penolakan
+                <textarea
+                    bind:value={ghRejectReason}
+                    rows="3"
+                    class="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground"
+                    placeholder="Tulis alasan penolakan (min. 3 karakter)..."
+                ></textarea>
+            </label>
+            {#if ghRejectError}
+                <div
+                    role="alert"
+                    class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                    {ghRejectError}
+                </div>
+            {/if}
+            <div class="mt-4 flex justify-end gap-2">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-8 cursor-pointer px-3 text-xs"
+                    onclick={() => {
+                        ghRejectTarget = null;
+                        ghRejectError = null;
+                    }}
+                >
+                    Batal
+                </Button>
+                <Button
+                    size="sm"
+                    disabled={busy}
+                    class="h-8 cursor-pointer bg-red-700 px-3 text-xs text-white hover:bg-red-800"
+                    onclick={submitGantiHariReject}
+                >
+                    Tolak Pengajuan
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
 
 <!-- Dialog Override Batas Cuti 2 Hari/Bulan -->
 {#if overrideTarget}
