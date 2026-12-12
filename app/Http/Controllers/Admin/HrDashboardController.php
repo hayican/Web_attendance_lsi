@@ -52,6 +52,18 @@ class HrDashboardController extends Controller
         'OFF_DAY_ATTENDANCE',
     ];
 
+    /** Flags that put an already auto-approved visit on the HR "Perlu dicek" list. */
+    private const array WATCH_FLAGS = [
+        'SHARED_DEVICE',
+        'IMPOSSIBLE_TRAVEL',
+        'REPEATED_COORDS',
+        'CONSTANT_ACCURACY',
+        'EXACT_CENTER_COORDS',
+        'STALE_TIMESTAMP',
+        'UNVERIFIED_OUTLET',
+        'FREE_PLACE',
+    ];
+
     public function __construct(
         private readonly ImageEvidenceService $imageEvidence,
         private readonly ScheduleResolverService $scheduleResolver,
@@ -382,8 +394,8 @@ class HrDashboardController extends Controller
                         'user_id' => $u->id,
                         'nik' => $u->nik,
                         'name' => $u->name,
-                        'outlet_name' => $v->outletLocation->name,
-                        'outlet_code' => $v->outletLocation->code ?? 'Toko Baru',
+                        'outlet_name' => $v->placeLabel(),
+                        'outlet_code' => $v->placeCode() ?? 'Toko Baru',
                         'activity_category' => $this->categoryLabel($v, $visitCategoryNames),
                         'activity_categories' => $this->categoryNames($v, $visitCategoryNames),
                         'visit_in' => $v->visit_in_at?->setTimezone($tz)->format('H:i'),
@@ -436,9 +448,38 @@ class HrDashboardController extends Controller
             ];
         })->values();
 
+        $watchVisits = SalesVisit::query()
+            ->with(['user:id,nik,name', 'outletLocation:id,name,code,timezone,radius_m'])
+            ->where('verification_status', VerificationStatus::AUTO_APPROVED)
+            ->where('visit_status', '!=', VisitStatus::CANCELLED)
+            ->whereDate('visit_date', '>=', CarbonImmutable::now('Asia/Jakarta')->subDays(14)->toDateString())
+            ->where(fn ($q) => $q->whereNotNull('place_name')->orWhereNotNull('anomaly_flags'))
+            ->orderByDesc('visit_date')
+            ->orderByDesc('id')
+            ->limit(300)
+            ->get()
+            ->filter(fn (SalesVisit $v): bool => $v->isFreePlace() || array_intersect($v->anomaly_flags ?? [], self::WATCH_FLAGS) !== [])
+            ->take(50)
+            ->map(fn (SalesVisit $v): array => [
+                'id' => $v->id,
+                'nik' => $v->user->nik,
+                'name' => $v->user->name,
+                'date' => $v->visit_date->toDateString(),
+                'place' => $v->placeLabel(),
+                'is_free' => $v->isFreePlace(),
+                'default_place_name' => $v->place_name,
+                'flags' => $v->anomaly_flags ?? [],
+                'notes' => $v->visit_in_notes ?? $v->visit_notes,
+                'lat' => $v->visit_in_lat !== null ? (float) $v->visit_in_lat : null,
+                'lng' => $v->visit_in_lng !== null ? (float) $v->visit_in_lng : null,
+                'photo_url' => $v->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($v->visit_in_photo_url) : null,
+            ])
+            ->values();
+
         return [
             'selectedDate' => $selectedDate,
             'todayDate' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+            'watchVisits' => $watchVisits,
             'showSingleHrBanner' => $activeHrCount < 2,
             'pendingLeaveCount' => $pendingLeaveCount,
             'pendingNooCount' => $pendingNooCount,
@@ -592,8 +633,8 @@ class HrDashboardController extends Controller
             'nik' => $visit->user->nik,
             'name' => $visit->user->name,
             'branch' => $visit->user->officeLocation?->name,
-            'outlet_name' => $visit->outletLocation->name,
-            'outlet_code' => $visit->outletLocation->code,
+            'outlet_name' => $visit->placeLabel(),
+            'outlet_code' => $visit->placeCode(),
             'activity_category' => $this->categoryLabel($visit, $categoryNames),
             'activity_categories' => $this->categoryNames($visit, $categoryNames),
             'visit_in' => $visit->visit_in_at?->setTimezone($timezone)->format('H:i'),
@@ -768,7 +809,7 @@ class HrDashboardController extends Controller
             'nik' => $visit->user->nik,
             'name' => $visit->user->name,
             'date' => $date,
-            'location_name' => $visit->outletLocation->name,
+            'location_name' => $visit->placeLabel(),
             'target_lat' => (float) ($visit->outlet_lat ?? $visit->outletLocation->latitude),
             'target_lng' => (float) ($visit->outlet_lng ?? $visit->outletLocation->longitude),
             'radius_m' => $visit->outlet_radius_m ?? $visit->outletLocation->radius_m,

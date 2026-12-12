@@ -37,6 +37,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $visit_out_device_id
  * @property VisitStatus $visit_status
  * @property VerificationStatus $verification_status
+ * @property string|null $place_name
+ * @property string|null $place_kind
  * @property list<string>|null $anomaly_flags
  * @property-read User $user
  * @property-read Location $outletLocation
@@ -47,6 +49,8 @@ use Illuminate\Support\Carbon;
     'outlet_lat',
     'outlet_lng',
     'outlet_radius_m',
+    'place_name',
+    'place_kind',
     'source',
     'visit_date',
     'visit_in_at',
@@ -111,6 +115,30 @@ class SalesVisit extends Model
             'anomaly_flags' => 'array',
             'reviewed_at' => 'datetime',
         ];
+    }
+
+    public const PLACE_KINDS = ['PERUSAHAAN' => 'Perusahaan', 'KANTOR' => 'Kantor', 'LAINNYA' => 'Lainnya'];
+
+    public function isFreePlace(): bool
+    {
+        return $this->place_name !== null;
+    }
+
+    /** Display name: registered outlet name, or the typed place for a free visit. */
+    public function placeLabel(): string
+    {
+        if ($this->place_name === null) {
+            return $this->outletLocation->name;
+        }
+
+        $kind = self::PLACE_KINDS[$this->place_kind ?? ''] ?? 'Lainnya';
+
+        return "{$this->place_name} ({$kind}, bebas)";
+    }
+
+    public function placeCode(): ?string
+    {
+        return $this->place_name === null ? $this->outletLocation->code : 'BEBAS';
     }
 
     /** @return BelongsTo<User, $this> */

@@ -61,6 +61,7 @@
         OFF_DAY_ATTENDANCE: 'Hadir di hari libur',
         UNVERIFIED_OUTLET: 'Toko baru belum diverifikasi',
         SHORT_DURATION: 'Kunjungan terlalu singkat',
+        FREE_PLACE: 'Kunjungan bebas (tempat tidak terdaftar)',
     };
 
     const VERIFICATION_LABELS: Record<string, string> = {

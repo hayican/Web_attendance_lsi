@@ -67,6 +67,7 @@ class HrSearchController extends Controller
             ->values();
 
         $locations = Location::query()
+            ->withoutPlaceholders()
             ->where(function ($query) use ($like): void {
                 $query->whereRaw("code LIKE ? ESCAPE '!'", [$like])
                     ->orWhereRaw("name LIKE ? ESCAPE '!'", [$like])

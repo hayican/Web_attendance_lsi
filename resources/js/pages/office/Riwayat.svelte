@@ -118,6 +118,7 @@
         EXACT_CENTER_COORDS: 'Titik GPS persis di pusat lokasi',
         STALE_TIMESTAMP: 'Data GPS kedaluwarsa',
         SHORT_DURATION: 'Kunjungan terlalu singkat',
+        FREE_PLACE: 'Kunjungan bebas',
         UNVERIFIED_OUTLET: 'Toko baru belum diverifikasi',
     };
 

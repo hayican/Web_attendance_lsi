@@ -154,6 +154,17 @@
     let visitOutSheetOpen = $state(false);
     let cancelSheetOpen = $state(false);
     let nooOpen = $state(false);
+    let freeOpen = $state(false);
+    let freeName = $state('');
+    let freeKind = $state<'PERUSAHAAN' | 'KANTOR' | 'LAINNYA'>('PERUSAHAAN');
+    let freeNearby = $state<OutletItem[] | null>(null);
+    let confirmFreeNearby = false;
+    const FREE_KIND_LABELS = {
+        PERUSAHAAN: 'Perusahaan',
+        KANTOR: 'Kantor',
+        LAINNYA: 'Lainnya',
+    } as const;
+    const isFreeVisit = $derived(selectedOutlet?.id === 0);
     let nooName = $state('');
     let nooAddress = $state('');
     let nooTimezone = $state('');
@@ -176,7 +187,11 @@
 
     $effect(() => {
         const anyOpen =
-            visitInSheetOpen || visitOutSheetOpen || cancelSheetOpen || nooOpen;
+            visitInSheetOpen ||
+            visitOutSheetOpen ||
+            cancelSheetOpen ||
+            nooOpen ||
+            freeOpen;
         if (wasAnySheetOpen && !anyOpen) {
             untrack(() => {
                 if (feedback?.type === 'error') {
@@ -488,6 +503,18 @@
                     className: 'text-muted-foreground',
                 };
             }
+            if (selectedOutlet.id === 0) {
+                const freeAccuracy = gps.accuracyM ?? null;
+                return freeAccuracy !== null && freeAccuracy > 50
+                    ? {
+                          label: 'Akurasi GPS lebih dari 50 m. Kunjungan bebas ditolak, muat ulang GPS di area terbuka.',
+                          className: 'font-medium text-amber-800 dark:text-amber-300',
+                      }
+                    : {
+                          label: 'Kunjungan bebas: posisi Anda dicatat sebagai titik kunjungan.',
+                          className: 'font-medium text-emerald-700 dark:text-emerald-400',
+                      };
+            }
             if (selectedOutlet.status !== 'ACTIVE') {
                 return {
                     label: 'Toko baru menunggu cek HR. Tetap bisa Visit-In (catatan opsional).',
@@ -603,6 +630,7 @@
         message?: string;
         errors?: Record<string, string[]>;
         duplicate_warning?: boolean;
+        free_visit_nearby?: boolean;
         nearby_outlets?: OutletItem[];
     }> {
         try {
@@ -610,6 +638,7 @@
                 message?: string;
                 errors?: Record<string, string[]>;
                 duplicate_warning?: boolean;
+                free_visit_nearby?: boolean;
                 nearby_outlets?: OutletItem[];
             };
         } catch {
@@ -695,6 +724,27 @@
             void loadOutlets();
         }
     });
+
+    function applyFreePlace() {
+        const name = freeName.trim();
+        if (name.length < 3) {
+            feedback = { type: 'error', message: 'Nama tempat minimal 3 karakter.' };
+            return;
+        }
+        selectedOutlet = {
+            id: 0,
+            code: null,
+            name,
+            address: `Tempat lain · ${FREE_KIND_LABELS[freeKind]}`,
+            radius_m: 300,
+            status: 'ACTIVE',
+            distance_m: null,
+        };
+        freeNearby = null;
+        confirmFreeNearby = false;
+        freeOpen = false;
+        feedback = null;
+    }
 
     function openVisitInSheet() {
         if (selectedOutlet === null || !canVisitIn) {
@@ -833,6 +883,14 @@
             feedback = { type: 'error', message: 'Pilih toko tujuan dulu.' };
             return;
         }
+        const isFree = selectedOutlet.id === 0;
+        if (isFree && visitInNotes.trim().length < 5) {
+            feedback = {
+                type: 'error',
+                message: 'Tujuan kunjungan wajib diisi (min. 5 karakter).',
+            };
+            return;
+        }
         if (capturedPhoto === null) {
             feedback = {
                 type: 'error',
@@ -870,7 +928,15 @@
 
             const form = new FormData();
             form.append('idempotency_key', pendingVisitInKey);
-            form.append('outlet_location_id', String(selectedOutlet.id));
+            if (isFree) {
+                form.append('place_name', selectedOutlet.name);
+                form.append('place_kind', freeKind);
+                if (confirmFreeNearby) {
+                    form.append('confirm_duplicate', '1');
+                }
+            } else {
+                form.append('outlet_location_id', String(selectedOutlet.id));
+            }
             form.append('lat', String(fresh.lat));
             form.append('lng', String(fresh.lng));
             form.append('accuracy_m', String(fresh.accuracyM ?? 0));
@@ -891,6 +957,11 @@
                 body: form,
             });
             const data = await readJson(res);
+
+            if (res.status === 409 && data.free_visit_nearby === true) {
+                freeNearby = data.nearby_outlets ?? [];
+                return;
+            }
 
             if (!res.ok) {
                 pendingVisitInKey = null;
@@ -915,6 +986,9 @@
             cameraKey += 1;
             visitInNotes = '';
             selectedOutlet = null;
+            freeNearby = null;
+            confirmFreeNearby = false;
+            freeName = '';
             visitInSheetOpen = false;
             onInvalidateGpsToken();
             feedback = {
@@ -1403,6 +1477,17 @@
                     Toko baru
                 </button>
             </div>
+            <button
+                type="button"
+                class="mt-2 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1 rounded-[10px] border border-dashed border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                onclick={() => {
+                    freeOpen = true;
+                    feedback = null;
+                }}
+            >
+                <Plus class="size-3.5" strokeWidth={1.5} />
+                Tempat lain (perusahaan, kantor, tidak terdaftar)
+            </button>
 
             <div class="mt-3 flex gap-2">
                 <Input
@@ -1659,9 +1744,9 @@
                 <div>
                     <div class="flex items-center justify-between gap-2">
                         <label for="visit-in-notes" class="text-xs font-medium text-foreground">
-                            Catatan Visit In
+                            {isFreeVisit ? 'Tujuan kunjungan' : 'Catatan Visit In'}
                         </label>
-                        <span class="text-xs text-muted-foreground">Opsional</span>
+                        <span class="text-xs text-muted-foreground">{isFreeVisit ? 'Wajib' : 'Opsional'}</span>
                     </div>
                     <textarea
                         id="visit-in-notes"
@@ -1672,6 +1757,41 @@
                         class="mt-1.5 w-full rounded-[10px] border border-input bg-background p-3 text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                     ></textarea>
                 </div>
+
+                {#if freeNearby !== null && freeNearby.length > 0}
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                        <p class="font-medium">Ada toko terdaftar dalam 150 m. Apakah tujuan Anda salah satunya?</p>
+                        <div class="mt-2 flex flex-col gap-1.5">
+                            {#each freeNearby as near (near.id)}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    class="h-10 w-full cursor-pointer justify-start rounded-[10px] bg-card"
+                                    onclick={() => {
+                                        selectedOutlet = near;
+                                        freeNearby = null;
+                                        confirmFreeNearby = false;
+                                    }}
+                                >
+                                    Pilih {near.name}
+                                </Button>
+                            {/each}
+                            <Button
+                                type="button"
+                                size="sm"
+                                class="h-10 w-full cursor-pointer rounded-[10px]"
+                                onclick={() => {
+                                    confirmFreeNearby = true;
+                                    freeNearby = null;
+                                    void submitVisitIn();
+                                }}
+                            >
+                                Bukan, tetap kunjungan bebas
+                            </Button>
+                        </div>
+                    </div>
+                {/if}
 
                 {#if feedback?.type === 'error'}
                     <p role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">
@@ -1694,6 +1814,53 @@
                     {:else}
                         Pilih toko dulu
                     {/if}
+                </Button>
+            </div>
+        </SheetContent>
+    </Sheet>
+
+    <Sheet bind:open={freeOpen}>
+        <SheetContent
+            side="bottom"
+            class="max-h-[92dvh] overflow-y-auto rounded-t-[20px] bg-card p-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+        >
+            <div class="flex flex-col gap-4">
+                <div class="pr-8">
+                    <h2 class="text-base font-medium text-foreground">Kunjungan ke tempat lain</h2>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                        Untuk perusahaan, kantor, atau tempat yang tidak terdaftar sebagai toko. Posisi dikunci dari GPS (akurasi wajib 50 m atau lebih baik), maksimal 3 kali per hari.
+                    </p>
+                </div>
+                <div class="flex flex-col gap-3">
+                    <div class="grid gap-1.5">
+                        <label for="free-kind" class="text-xs font-medium text-foreground">Jenis tempat</label>
+                        <select
+                            id="free-kind"
+                            bind:value={freeKind}
+                            class="h-12 rounded-[10px] border border-input bg-background px-3 text-sm text-foreground"
+                        >
+                            {#each Object.entries(FREE_KIND_LABELS) as [value, label] (value)}
+                                <option {value}>{label}</option>
+                            {/each}
+                        </select>
+                    </div>
+                    <div class="grid gap-1.5">
+                        <label for="free-name" class="text-xs font-medium text-foreground">Nama tempat</label>
+                        <Input
+                            id="free-name"
+                            class="h-12 rounded-[10px] bg-background"
+                            bind:value={freeName}
+                            maxlength={150}
+                            placeholder="Contoh: PT Maju Jaya"
+                        />
+                    </div>
+                </div>
+                <Button
+                    type="button"
+                    class="h-12 w-full cursor-pointer rounded-[10px]"
+                    onclick={applyFreePlace}
+                >
+                    Lanjut ke Visit In
                 </Button>
             </div>
         </SheetContent>

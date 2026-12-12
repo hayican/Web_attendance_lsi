@@ -6,6 +6,7 @@ use App\Enums\LocationStatus;
 use App\Enums\LocationType;
 use Database\Factories\LocationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -49,6 +50,32 @@ class Location extends Model
 {
     /** @use HasFactory<LocationFactory> */
     use HasFactory;
+
+    public const FREE_VISIT_CODE_PREFIX = 'FREE-';
+
+    /**
+     * Shared inactive stand-in so unregistered (free) visits keep a non-null outlet relation; one per timezone.
+     */
+    public static function freeVisitPlaceholder(string $timezone): self
+    {
+        return self::query()->firstOrCreate(['code' => self::FREE_VISIT_CODE_PREFIX.str_replace('/', '_', $timezone)], [
+            'name' => 'Kunjungan Bebas',
+            'type' => LocationType::OUTLET,
+            'address' => '-',
+            'latitude' => 0,
+            'longitude' => 0,
+            'radius_m' => 300,
+            'timezone' => $timezone,
+            'work_days' => [1, 2, 3, 4, 5, 6],
+            'status' => LocationStatus::INACTIVE,
+        ]);
+    }
+
+    /** @param Builder<Location> $query */
+    public function scopeWithoutPlaceholders(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q->whereNull('code')->orWhere('code', 'not like', self::FREE_VISIT_CODE_PREFIX.'%'));
+    }
 
     /**
      * @return array<string, string>

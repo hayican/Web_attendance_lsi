@@ -166,7 +166,7 @@ class MasterDataController extends Controller
             'currentYear' => $currentYear,
             'activeHrCount' => $activeHrCount,
             'users' => $users,
-            'locations' => Location::query()->with('defaultShiftPattern:id,name')->orderBy('type')->orderBy('name')->get()
+            'locations' => Location::query()->withoutPlaceholders()->with('defaultShiftPattern:id,name')->orderBy('type')->orderBy('name')->get()
                 ->map(fn (Location $location): array => [
                     ...$location->toArray(),
                     'default_shift_pattern_name' => $location->defaultShiftPattern?->name,

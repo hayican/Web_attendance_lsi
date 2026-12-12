@@ -128,8 +128,8 @@ class HistoryController extends Controller
                 return [
                     'id' => $visit->id,
                     'date' => $visit->visit_date->toDateString(),
-                    'outlet_name' => $visit->outletLocation->name,
-                    'outlet_code' => $visit->outletLocation->code,
+                    'outlet_name' => $visit->placeLabel(),
+                    'outlet_code' => $visit->placeCode(),
                     'activity_category' => $categoryLabel !== '' ? $categoryLabel : '-',
                     'activity_categories' => $categoryList,
                     'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),

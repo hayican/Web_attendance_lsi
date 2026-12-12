@@ -28,6 +28,7 @@
         type AttendanceDetailItem,
     } from '@/components/admin/AttendanceDetailModal.svelte';
     import AppHead from '@/components/AppHead.svelte';
+    import WatchVisitsPanel, { type WatchVisit } from '@/components/admin/WatchVisitsPanel.svelte';
     import InfoTooltip from '@/components/InfoTooltip.svelte';
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
@@ -126,6 +127,7 @@
         dailyRecap: RecapRow[];
         salesVisits: SalesVisitRow[];
         pendingQueue: QueueItem[];
+        watchVisits?: WatchVisit[];
         queuePage: number;
         queueHasMore: boolean;
         employees: { id: number; nik: string; name: string; role: string }[];
@@ -141,6 +143,7 @@
         dailyRecap,
         salesVisits,
         pendingQueue,
+        watchVisits = [],
         queuePage,
         queueHasMore,
         employees,
@@ -1017,6 +1020,8 @@
     </section>
 
     <!-- Filter + rekap (satu kartu) -->
+    <WatchVisitsPanel visits={watchVisits} />
+
     <section class="rounded-2xl border border-border bg-card">
         <div class="space-y-2 border-b border-border p-3">
         <div class="flex flex-wrap items-center gap-2">

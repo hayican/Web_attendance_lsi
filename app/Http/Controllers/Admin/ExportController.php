@@ -663,8 +663,8 @@ class ExportController extends Controller
                         $visit->visit_date->toDateString(), $localIn->format('H:i:s'), 'Clock In',
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
-                        $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $coord, $this->withVisitCategory($visit->outletLocation->name.' - '.$inLabel, $visit, $visitCategoryNames), $flag, $statusLabel,
+                        $visit->placeLabel(), $visit->placeLabel(), $visit->outletLocation->address,
+                        $coord, $this->withVisitCategory($visit->placeLabel().' - '.$inLabel, $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
                     $rowSortKeys[] = $visitSortKey;
                 }
@@ -678,8 +678,8 @@ class ExportController extends Controller
                         $visit->visit_date->toDateString(), $localOut->format('H:i:s'), 'Clock Out',
                         $visit->user->nik, $visit->user->name, $visit->user->job_position ?? '',
                         '', '', 'MKT', 'MKT', 'MKT',
-                        $visit->outletLocation->name, $visit->outletLocation->name, $visit->outletLocation->address,
-                        $outCoord, $this->withVisitCategory(trim($visit->outletLocation->name.' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $visit, $visitCategoryNames), $flag, $statusLabel,
+                        $visit->placeLabel(), $visit->placeLabel(), $visit->outletLocation->address,
+                        $outCoord, $this->withVisitCategory(trim($visit->placeLabel().' - '.$outLabel.' - '.($visit->visit_notes ?? '')), $visit, $visitCategoryNames), $flag, $statusLabel,
                     ];
                     $rowSortKeys[] = $visitSortKey;
                 }

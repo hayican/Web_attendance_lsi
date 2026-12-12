@@ -333,7 +333,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
         'photo' => UploadedFile::fake()->image('visit2.jpg', 320, 240),
     ])->assertUnprocessable();
 
-    // Visit Out after 1 minute with normal category -> SHORT_DURATION PENDING_REVIEW (without photo!)
+    // Visit Out after 1 minute with normal category -> SHORT_DURATION flag but still AUTO_APPROVED (without photo!)
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-23 10:01:00', 'Asia/Jakarta'));
     $gOut = $tokens->issueGpsSessionToken($sales->id);
 
@@ -350,7 +350,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
         ])->assertOk();
 
     expect($visitOut->json('visit.visit_status'))->toBe(VisitStatus::COMPLETED->value)
-        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::PENDING_REVIEW->value)
+        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::AUTO_APPROVED->value)
         ->and($visitOut->json('visit.anomaly_flags'))->toContain('SHORT_DURATION');
 
     // New visit with 'Toko Tutup' exempt_short_duration=true after 1 min -> AUTO_APPROVED
@@ -483,7 +483,7 @@ test('sales visit on a manual day off adds OFF_DAY_ATTENDANCE', function () {
             'photo' => UploadedFile::fake()->image('visit.jpg', 320, 240),
             'notes' => 'Kunjungan khusus hari libur atas permintaan pelanggan',
         ])->assertCreated()
-        ->assertJsonPath('visit.verification_status', VerificationStatus::PENDING_REVIEW->value);
+        ->assertJsonPath('visit.verification_status', VerificationStatus::AUTO_APPROVED->value);
 
     expect($res->json('visit.anomaly_flags'))->toContain('OFF_DAY_ATTENDANCE');
 
@@ -761,7 +761,7 @@ test('sales visit-out completes with UNVERIFIED_OUTLET when NOO is rejected mid-
     ])->assertOk();
 
     expect($visitOut->json('visit.visit_status'))->toBe(VisitStatus::COMPLETED->value)
-        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::PENDING_REVIEW->value)
+        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::AUTO_APPROVED->value)
         ->and($visitOut->json('visit.anomaly_flags'))->toContain('UNVERIFIED_OUTLET')
         ->and($visitOut->json('visit.anomaly_flags'))->not->toContain('OUT_OF_RADIUS');
 

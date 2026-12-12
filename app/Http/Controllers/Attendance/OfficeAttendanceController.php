@@ -151,8 +151,8 @@ class OfficeAttendanceController extends Controller
             ->get()
             ->map(fn (SalesVisit $visit): array => [
                 'id' => $visit->id,
-                'outlet_name' => $visit->outletLocation->name,
-                'outlet_code' => $visit->outletLocation->code,
+                'outlet_name' => $visit->placeLabel(),
+                'outlet_code' => $visit->placeCode(),
                 'visit_in_at' => $visit->visit_in_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
                 'visit_out_at' => $visit->visit_out_at?->setTimezone($visit->outletLocation->timezone)->format('H:i'),
                 'visit_status' => $visit->visit_status->value,
@@ -233,8 +233,8 @@ class OfficeAttendanceController extends Controller
                     'outlet_radius_m' => (int) ($activeVisit->outlet_radius_m ?? $activeVisit->outletLocation->radius_m),
                     'outlet_location' => [
                         'id' => $activeVisit->outletLocation->id,
-                        'name' => $activeVisit->outletLocation->name,
-                        'code' => $activeVisit->outletLocation->code,
+                        'name' => $activeVisit->placeLabel(),
+                        'code' => $activeVisit->placeCode(),
                         'address' => $activeVisit->outletLocation->address,
                         'timezone' => $activeVisit->outletLocation->timezone,
                         'radius_m' => $activeVisit->outletLocation->radius_m,

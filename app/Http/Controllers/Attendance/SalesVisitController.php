@@ -26,6 +26,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -215,14 +216,17 @@ class SalesVisitController extends Controller
 
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'outlet_location_id' => ['required', 'integer', 'exists:locations,id'],
+            'outlet_location_id' => ['required_without:place_name', 'nullable', 'integer', 'exists:locations,id'],
+            'place_name' => ['required_without:outlet_location_id', 'nullable', 'string', 'min:3', 'max:150'],
+            'place_kind' => ['required_with:place_name', 'nullable', Rule::in(array_keys(SalesVisit::PLACE_KINDS))],
+            'confirm_duplicate' => ['nullable', 'boolean'],
             'lat' => ['required', 'numeric', 'between:-90,90'],
             'lng' => ['required', 'numeric', 'between:-180,180'],
             'accuracy_m' => ['required', 'numeric', 'min:0'],
             'gps_session_token' => ['required', 'string'],
             'camera_token' => ['required', 'string'],
             'photo' => ['required', 'file', 'max:2048'],
-            'notes' => ['nullable', 'string', 'max:500'],
+            'notes' => [Rule::requiredIf(fn (): bool => $request->filled('place_name')), 'nullable', 'string', 'min:5', 'max:500'],
         ]);
 
         $idempotencyKey = (string) $validated['idempotency_key'];
@@ -270,23 +274,40 @@ class SalesVisitController extends Controller
             ]);
         }
 
-        /** @var Location $outlet */
-        $outlet = Location::query()->findOrFail((int) $validated['outlet_location_id']);
-        if ($outlet->type !== LocationType::OUTLET || $outlet->status === LocationStatus::INACTIVE) {
-            throw ValidationException::withMessages([
-                'outlet_location_id' => ['Toko tidak aktif atau tidak valid.'],
-            ]);
-        }
-        if ($outlet->status === LocationStatus::PENDING_VERIFICATION && $outlet->created_by !== $user->id) {
-            throw ValidationException::withMessages([
-                'outlet_location_id' => ['Toko Baru masih menunggu verifikasi HR dan hanya dapat dikunjungi pengajunya.'],
-            ]);
-        }
-
+        $isFree = trim((string) ($validated['place_name'] ?? '')) !== '';
+        $placeName = $isFree ? trim((string) $validated['place_name']) : null;
+        $placeKind = $isFree ? (string) $validated['place_kind'] : null;
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
         $accuracyM = (float) $validated['accuracy_m'];
-        $distanceM = $this->geo->haversineMeters($lat, $lng, (float) $outlet->latitude, (float) $outlet->longitude);
+
+        if ($isFree) {
+            $this->assertFreeVisitAllowed($user, $visitDate, $accuracyM);
+            $nearby = $this->registeredOutletsNear($lat, $lng, self::FREE_VISIT_SUGGEST_RADIUS_M);
+            if ($nearby->isNotEmpty() && ! (bool) ($validated['confirm_duplicate'] ?? false)) {
+                return response()->json(['nearby_outlets' => $nearby, 'free_visit_nearby' => true], 409);
+            }
+            $outlet = Location::freeVisitPlaceholder($homeOffice->timezone);
+            $centerLat = $lat;
+            $centerLng = $lng;
+        } else {
+            /** @var Location $outlet */
+            $outlet = Location::query()->findOrFail((int) $validated['outlet_location_id']);
+            if ($outlet->type !== LocationType::OUTLET || $outlet->status === LocationStatus::INACTIVE) {
+                throw ValidationException::withMessages([
+                    'outlet_location_id' => ['Toko tidak aktif atau tidak valid.'],
+                ]);
+            }
+            if ($outlet->status === LocationStatus::PENDING_VERIFICATION && $outlet->created_by !== $user->id) {
+                throw ValidationException::withMessages([
+                    'outlet_location_id' => ['Toko Baru masih menunggu verifikasi HR dan hanya dapat dikunjungi pengajunya.'],
+                ]);
+            }
+            $centerLat = (float) $outlet->latitude;
+            $centerLng = (float) $outlet->longitude;
+        }
+
+        $distanceM = $this->geo->haversineMeters($lat, $lng, $centerLat, $centerLng);
 
         $geoEval = $this->geo->evaluate(
             distanceM: $distanceM,
@@ -294,6 +315,9 @@ class SalesVisitController extends Controller
             radiusM: $outlet->radius_m,
             isEntryPhase: false,
         );
+        if ($isFree) {
+            $geoEval['flags'] = array_values(array_diff($geoEval['flags'], ['EXACT_CENTER_COORDS']));
+        }
 
         $isUnverifiedOutlet = $outlet->status === LocationStatus::PENDING_VERIFICATION;
         $notes = trim((string) ($validated['notes'] ?? ''));
@@ -309,7 +333,7 @@ class SalesVisitController extends Controller
             file: $photo,
             userId: $user->id,
             nik: $user->nik,
-            locationLabel: $outlet->name,
+            locationLabel: $placeName ?? $outlet->name,
             lat: $lat,
             lng: $lng,
             accuracyM: $accuracyM,
@@ -335,6 +359,11 @@ class SalesVisitController extends Controller
                 $deviceId,
                 $request,
                 $notes,
+                $isFree,
+                $placeName,
+                $placeKind,
+                $centerLat,
+                $centerLng,
                 $idempotencyKey,
                 $geoEval,
                 $gpsTokenResult,
@@ -395,15 +424,19 @@ class SalesVisitController extends Controller
                 if ($isUnverifiedOutlet) {
                     $flags[] = 'UNVERIFIED_OUTLET';
                 }
+                if ($isFree) {
+                    $flags[] = 'FREE_PLACE';
+                }
                 $flags = array_values(array_unique($flags));
-                $needsReview = $flags !== [];
 
                 $created = SalesVisit::query()->create([
                     'user_id' => $user->id,
                     'outlet_location_id' => $outlet->id,
-                    'outlet_lat' => $outlet->latitude,
-                    'outlet_lng' => $outlet->longitude,
+                    'outlet_lat' => $centerLat,
+                    'outlet_lng' => $centerLng,
                     'outlet_radius_m' => $outlet->radius_m,
+                    'place_name' => $placeName,
+                    'place_kind' => $placeKind,
                     'source' => AttendanceSource::APP,
                     'visit_date' => $visitDate,
                     'visit_in_at' => $nowUtc,
@@ -418,7 +451,7 @@ class SalesVisitController extends Controller
                     'visit_in_notes' => $notes !== '' ? $notes : null,
                     'visit_in_idempotency_key' => $idempotencyKey,
                     'visit_status' => VisitStatus::IN_PROGRESS,
-                    'verification_status' => $needsReview ? VerificationStatus::PENDING_REVIEW : VerificationStatus::AUTO_APPROVED,
+                    'verification_status' => VerificationStatus::AUTO_APPROVED,
                     'anomaly_flags' => $flags !== [] ? $flags : null,
                 ]);
 
@@ -614,6 +647,10 @@ class SalesVisitController extends Controller
             isVisitOut: true,
         );
 
+        if ($visit->isFreePlace()) {
+            $geoEval['flags'] = array_values(array_diff($geoEval['flags'], ['EXACT_CENTER_COORDS']));
+        }
+
         $notesRequired = $geoEval['requires_notes'] || in_array('OUT_OF_RADIUS', $geoEval['flags'], true)
             || in_array('UNCERTAIN_ACCURACY', $geoEval['flags'], true)
             || in_array('LOW_ACCURACY', $geoEval['flags'], true);
@@ -708,12 +745,12 @@ class SalesVisitController extends Controller
                     $outFlags[] = 'SHORT_DURATION';
                 }
 
-                if ($outlet->status !== LocationStatus::ACTIVE) {
+                if ($outlet->status !== LocationStatus::ACTIVE && ! $lockedVisit->isFreePlace()) {
                     $outFlags[] = 'UNVERIFIED_OUTLET';
                 }
 
                 $outFlags = array_values(array_unique($outFlags));
-                $verificationStatus = $outFlags !== [] ? VerificationStatus::PENDING_REVIEW : VerificationStatus::AUTO_APPROVED;
+                $verificationStatus = VerificationStatus::AUTO_APPROVED;
 
                 $lockedVisit->update([
                     'visit_out_at' => $nowUtc,
@@ -763,6 +800,52 @@ class SalesVisitController extends Controller
             'is_within_radius' => $distanceM <= $radius,
             'radius_label' => $distanceM <= $radius ? 'Di dalam radius' : 'Di luar radius',
         ]]);
+    }
+
+    private const FREE_VISIT_DAILY_LIMIT = 3;
+
+    private const FREE_VISIT_MAX_ACCURACY_M = 50.0;
+
+    private const FREE_VISIT_SUGGEST_RADIUS_M = 150.0;
+
+    private function assertFreeVisitAllowed(User $user, string $visitDate, float $accuracyM): void
+    {
+        if ($accuracyM > self::FREE_VISIT_MAX_ACCURACY_M) {
+            throw ValidationException::withMessages([
+                'accuracy_m' => ['Akurasi GPS untuk kunjungan bebas wajib <= 50m. Pindah ke area terbuka lalu muat ulang GPS.'],
+            ]);
+        }
+
+        $todayCount = SalesVisit::query()
+            ->where('user_id', $user->id)
+            ->whereDate('visit_date', $visitDate)
+            ->whereNotNull('place_name')
+            ->where('visit_status', '!=', VisitStatus::CANCELLED)
+            ->count();
+
+        if ($todayCount >= self::FREE_VISIT_DAILY_LIMIT) {
+            throw ValidationException::withMessages([
+                'visit' => ['Batas kunjungan bebas maksimal '.self::FREE_VISIT_DAILY_LIMIT.' per hari sudah tercapai.'],
+            ]);
+        }
+    }
+
+    /**
+     * Registered active outlets within $radiusM of the point, so a free visit is not used to dodge a real outlet's radius.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function registeredOutletsNear(float $lat, float $lng, float $radiusM): Collection
+    {
+        return Location::query()
+            ->where('type', LocationType::OUTLET)
+            ->where('status', LocationStatus::ACTIVE)
+            ->whereBetween('latitude', [$lat - 0.002, $lat + 0.002])
+            ->whereBetween('longitude', [$lng - 0.002, $lng + 0.002])
+            ->get()
+            ->map(fn (Location $loc): array => $this->serializeOutlet($loc, $this->geo->haversineMeters($lat, $lng, (float) $loc->latitude, (float) $loc->longitude)))
+            ->filter(fn (array $item): bool => ($item['distance_m'] ?? 9999) <= $radiusM)
+            ->values();
     }
 
     private function autoCloseStaleVisits(int $userId, string $todayBranch): void

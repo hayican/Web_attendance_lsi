@@ -106,6 +106,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed', 'consent'])
         Route::post('attendance/{attendanceLog}/correct', [HrReviewController::class, 'correctAttendanceStatus'])->name('attendance.correct');
         Route::post('visits/{salesVisit}/review', [HrReviewController::class, 'reviewVisit'])->name('visits.review');
         Route::post('visits/{salesVisit}/correct', [HrReviewController::class, 'correctVisitStatus'])->name('visits.correct');
+        Route::post('visits/{salesVisit}/promote-place', [HrReviewController::class, 'promoteVisitPlace'])->name('visits.promote-place');
         Route::post('reviews/bulk-approve', [HrReviewController::class, 'bulkApprove'])->middleware('throttle:20,1')->name('reviews.bulk-approve');
         Route::post('attendance/manual', [HrManualAttendanceController::class, 'storeManualAttendance'])->name('attendance.manual');
 

@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Enums\AuditAction;
+use App\Enums\LocationStatus;
+use App\Enums\LocationType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Mail\AttendanceRejectedMail;
 use App\Models\AttendanceLog;
+use App\Models\Location;
 use App\Models\SalesVisit;
 use App\Models\Shift;
 use App\Models\User;
@@ -22,6 +25,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class HrReviewController extends Controller
@@ -433,6 +437,68 @@ class HrReviewController extends Controller
         return response()->json(['visit' => $result['visit']]);
     }
 
+    /**
+     * Turns a free (unregistered) visit's place into a registered active outlet for repeat visits.
+     */
+    public function promoteVisitPlace(Request $request, SalesVisit $salesVisit): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:150'],
+            'address' => ['required', 'string', 'min:3', 'max:500'],
+            'radius_m' => ['required', 'integer', 'between:30,500'],
+        ]);
+
+        $outlet = DB::transaction(function () use ($salesVisit, $actor, $validated): Location {
+            $locked = SalesVisit::query()->with('outletLocation')->whereKey($salesVisit->id)->lockForUpdate()->firstOrFail();
+            if (! $locked->isFreePlace() || $locked->visit_in_lat === null) {
+                throw ValidationException::withMessages(['visit' => ['Kunjungan ini bukan kunjungan bebas.']]);
+            }
+
+            do {
+                $code = 'VST-'.strtoupper(Str::random(6));
+            } while (Location::query()->where('code', $code)->exists());
+
+            $created = Location::query()->create([
+                'code' => $code,
+                'name' => trim((string) $validated['name']),
+                'type' => LocationType::OUTLET,
+                'address' => trim((string) $validated['address']),
+                'latitude' => $locked->visit_in_lat,
+                'longitude' => $locked->visit_in_lng,
+                'radius_m' => (int) $validated['radius_m'],
+                'timezone' => $locked->outletLocation->timezone,
+                'work_days' => [1, 2, 3, 4, 5, 6],
+                'status' => LocationStatus::ACTIVE,
+                'created_by' => $actor->id,
+            ]);
+
+            $flags = array_values(array_diff($locked->anomaly_flags ?? [], ['FREE_PLACE']));
+            $locked->update([
+                'outlet_location_id' => $created->id,
+                'outlet_radius_m' => $created->radius_m,
+                'place_name' => null,
+                'place_kind' => null,
+                'anomaly_flags' => $flags !== [] ? $flags : null,
+            ]);
+
+            return $created;
+        });
+
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'locations',
+            recordId: $outlet->id,
+            action: AuditAction::CREATE,
+            newValues: ['code' => $outlet->code, 'name' => $outlet->name, 'from_visit_id' => $salesVisit->id],
+            reason: 'Kunjungan bebas dijadikan tempat terdaftar',
+        );
+
+        return response()->json(['outlet' => ['id' => $outlet->id, 'code' => $outlet->code, 'name' => $outlet->name]], 201);
+    }
+
     public function reviewVisit(Request $request, SalesVisit $salesVisit): JsonResponse
     {
         /** @var User $actor */
@@ -456,6 +522,7 @@ class HrReviewController extends Controller
             ]);
         }
 
+        $previousStatus = $salesVisit->verification_status;
         $updatedVisit = DB::transaction(function () use ($salesVisit, $actor, $decision, $rejectReason, $validated): SalesVisit {
             $locked = SalesVisit::query()
                 ->with(['user', 'outletLocation'])
@@ -475,9 +542,11 @@ class HrReviewController extends Controller
                 ]);
             }
 
-            if ($locked->verification_status !== VerificationStatus::PENDING_REVIEW) {
+            $isRetract = $decision === VerificationStatus::REJECTED
+                && $locked->verification_status === VerificationStatus::AUTO_APPROVED;
+            if ($locked->verification_status !== VerificationStatus::PENDING_REVIEW && ! $isRetract) {
                 throw ValidationException::withMessages([
-                    'visit' => ['Status kunjungan tidak lagi PENDING_REVIEW.'],
+                    'visit' => ['Status kunjungan tidak dapat diubah lagi.'],
                 ]);
             }
 
@@ -512,6 +581,7 @@ class HrReviewController extends Controller
             entity: 'sales_visits',
             recordId: $salesVisit->id,
             action: AuditAction::REVIEW_DECISION,
+            oldValues: ['verification_status' => $previousStatus->value],
             newValues: ['decision' => $decision->value],
             reason: $decision === VerificationStatus::REJECTED ? $rejectReason : null,
         );
