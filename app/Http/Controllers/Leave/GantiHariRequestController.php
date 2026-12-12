@@ -39,6 +39,14 @@ class GantiHariRequestController extends Controller
             'source_date' => ['required', 'date_format:Y-m-d'],
             'target_date' => ['required', 'date_format:Y-m-d', 'after:source_date'],
             'reason' => ['required', 'string', 'min:3', 'max:255'],
+        ], [
+            'source_date.required' => 'Pilih tanggal hari libur yang Anda kerjakan.',
+            'source_date.date_format' => 'Format tanggal asal tidak valid.',
+            'target_date.required' => 'Isi tanggal libur pengganti.',
+            'target_date.date_format' => 'Format tanggal pengganti tidak valid.',
+            'target_date.after' => 'Tanggal pengganti harus setelah tanggal asal.',
+            'reason.required' => 'Alasan wajib diisi.',
+            'reason.min' => 'Alasan minimal 3 karakter.',
         ]);
 
         $user->loadMissing('officeLocation');

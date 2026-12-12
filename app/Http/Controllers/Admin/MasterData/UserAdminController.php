@@ -864,7 +864,7 @@ class UserAdminController extends Controller
         $validated = $request->validate([
             'new_password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
             'actor_password' => [Rule::requiredIf($isHrTarget), 'nullable', 'string'],
-        ]);
+        ], ['actor_password.required' => 'Password Anda wajib diisi untuk mereset akun HR Admin.']);
 
         if (! $isHrTarget) {
             $this->applyPasswordReset($user, Hash::make((string) $validated['new_password']), $actor);
@@ -917,7 +917,7 @@ class UserAdminController extends Controller
             abort(403, 'Dilarang menyetujui reset password akun sendiri.');
         }
 
-        $validated = $request->validate(['actor_password' => ['required', 'string']]);
+        $validated = $request->validate(['actor_password' => ['required', 'string']], ['actor_password.required' => 'Password Anda wajib diisi.']);
         $this->assertActorPassword($actor, (string) $validated['actor_password']);
 
         /** @var array{requested_by: int, password_hash: string}|null $pending */
