@@ -101,7 +101,7 @@
     }
 </script>
 
-{#if gantiHari && (gantiHari.eligible_origins.length > 0 || gantiHari.requests.length > 0)}
+{#if gantiHari}
     <section class="space-y-3 rounded-2xl border border-border bg-card p-4" aria-labelledby="ganti-hari-title">
         <div>
             <h2 id="ganti-hari-title" class="text-base font-medium text-foreground">Ganti hari</h2>
@@ -149,6 +149,10 @@
                     </Button>
                 </div>
             </form>
+        {:else}
+            <p class="rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                Belum ada hari libur yang Anda kerjakan dan masih bisa diganti. Pengajuan muncul di sini setelah HR menyetujui absensi Anda di hari libur.
+            </p>
         {/if}
 
         {#if error}

@@ -68,11 +68,14 @@
     }
 </script>
 
-{#if requests.length > 0}
     <section class="space-y-3 rounded-2xl border border-border bg-card p-4" aria-labelledby="ganti-hari-hr-title">
         <h2 id="ganti-hari-hr-title" class="text-base font-medium text-foreground">
             Pengajuan ganti hari ({pending.length} menunggu)
         </h2>
+
+        {#if pending.length === 0}
+            <p class="text-xs text-muted-foreground">Tidak ada pengajuan ganti hari yang menunggu persetujuan.</p>
+        {/if}
 
         {#if error}
             <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
@@ -111,4 +114,3 @@
             </ul>
         {/if}
     </section>
-{/if}

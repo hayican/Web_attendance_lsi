@@ -66,6 +66,11 @@ test('employee submits a ganti hari request, HR is notified and the origin is no
     // Nothing is scheduled until HR approves.
     expect(UserShiftSchedule::query()->where('user_id', $employee->id)->whereDate('work_date', '2026-11-25')->where('is_day_off', true)->exists())->toBeFalse();
 
+    // HR sees the pending request in the Pengajuan sidebar badge and the approval list.
+    $this->actingAs($hr)->get('/admin/leaves')->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('hrSidebarCounts.pending_requests', 1)
+        ->where('gantiHariRequests.0.status', 'PENDING'));
+
     $this->actingAs($employee)->get('/leave')->assertInertia(fn (AssertableInertia $page) => $page
         ->where('gantiHari.eligible_origins', [])
         ->where('gantiHari.requests.0.status', 'PENDING'));

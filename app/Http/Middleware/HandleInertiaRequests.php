@@ -9,6 +9,7 @@ use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Models\AttendanceLog;
 use App\Models\AttendanceRequest;
+use App\Models\GantiHariRequest;
 use App\Models\LeaveRequest;
 use App\Models\Location;
 use App\Models\User;
@@ -76,6 +77,9 @@ class HandleInertiaRequests extends Middleware
                         ->where('status', LeaveStatus::PENDING)
                         ->count()
                         + AttendanceRequest::query()
+                            ->where('status', 'PENDING')
+                            ->count()
+                        + GantiHariRequest::query()
                             ->where('status', 'PENDING')
                             ->count(),
                     'pending_outlets' => Location::query()
