@@ -84,6 +84,8 @@ use Illuminate\Support\Carbon;
     'reviewed_by',
     'reviewed_at',
     'reject_reason',
+    'watch_dismissed_at',
+    'watch_dismissed_by',
 ])]
 class SalesVisit extends Model
 {
@@ -114,6 +116,7 @@ class SalesVisit extends Model
             'verification_status' => VerificationStatus::class,
             'anomaly_flags' => 'array',
             'reviewed_at' => 'datetime',
+            'watch_dismissed_at' => 'datetime',
         ];
     }
 

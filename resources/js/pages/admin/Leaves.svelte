@@ -89,7 +89,27 @@
     type UnifiedRow =
         | { kind: 'leave'; sortDate: string; item: LeaveItem }
         | { kind: 'attendance'; sortDate: string; item: AdminAttendanceRequestItem }
-        | { kind: 'ganti_hari'; sortDate: string; item: AdminGantiHariItem };
+        | { kind: 'ganti_hari'; sortDate: string; item: AdminGantiHariItem }
+        | { kind: 'watch'; sortDate: string; item: AdminWatchItem };
+
+    type AdminWatchItem = {
+        id: number;
+        user_id: number;
+        user: { id: number; nik: string; name: string; office_location?: { name: string } | null };
+        status: string;
+        reject_reason: string | null;
+        reason: string;
+        attachment_url?: string | null;
+        reviewer?: { name: string } | null;
+        date: string;
+        place: string;
+        is_free: boolean;
+        default_place_name: string | null;
+        flags: string[];
+        lat: number | null;
+        lng: number | null;
+        photo_url: string | null;
+    };
 
     type AdminGantiHariItem = {
         id: number;
@@ -113,11 +133,13 @@
         requests,
         attendanceRequests = [],
         gantiHariRequests = [],
+        watchVisits = [],
         todayDate = '',
     }: {
         requests: LeaveItem[];
         attendanceRequests?: AdminAttendanceRequestItem[];
         gantiHariRequests?: AdminGantiHariItem[];
+        watchVisits?: AdminWatchItem[];
         todayDate?: string;
     } = $props();
 
@@ -127,7 +149,7 @@
 
     const currentUserId = $derived(page.props.auth.user?.id ?? 0);
 
-    type RowKind = '' | 'CUTI' | 'IZIN' | 'SAKIT' | 'attendance' | 'ganti_hari';
+    type RowKind = '' | 'CUTI' | 'IZIN' | 'SAKIT' | 'attendance' | 'ganti_hari' | 'watch';
     const initialKind: RowKind =
         new URL(page.url, 'http://localhost').searchParams.get('tab') ===
         'absensi'
@@ -189,6 +211,11 @@
                 sortDate: item.target_date.slice(0, 10),
                 item,
             })),
+            ...watchVisits.map((item) => ({
+                kind: 'watch' as const,
+                sortDate: item.date.slice(0, 10),
+                item,
+            })),
         ];
 
         return rows.sort((a, b) => {
@@ -211,12 +238,17 @@
         const date =
             row.kind === 'ganti_hari'
                 ? row.item.target_date.slice(0, 10)
-                : row.item.work_date.slice(0, 10);
+                : row.kind === 'watch'
+                  ? row.item.date.slice(0, 10)
+                  : row.item.work_date.slice(0, 10);
         return { start: date, end: date };
     }
 
     const filteredRows = $derived(
         unifiedRows.filter((row) => {
+            if (row.kind === 'watch' && filterKind !== 'watch') {
+                return false;
+            }
             if (
                 filterKind &&
                 (row.kind === 'leave' ? row.item.type : row.kind) !== filterKind
@@ -288,7 +320,9 @@
                   ? row.item.start_date.slice(0, 10)
                   : row.kind === 'ganti_hari'
                     ? row.item.target_date.slice(0, 10)
-                    : row.item.work_date.slice(0, 10);
+                    : row.kind === 'watch'
+                      ? row.item.date.slice(0, 10)
+                      : row.item.work_date.slice(0, 10);
             if (!buckets[groupDate]) {
                 buckets[groupDate] = [];
             }
@@ -395,6 +429,18 @@
         PARTIALLY_CANCELLED: 'Sebagian dibatalkan',
         REJECTED: 'Ditolak',
         CANCELLED: 'Dibatalkan',
+        PERLU_DICEK: 'Perlu dicek',
+    };
+
+    const FLAG_LABELS: Record<string, string> = {
+        FREE_PLACE: 'Kunjungan bebas',
+        SHARED_DEVICE: 'Perangkat dipakai bersama',
+        IMPOSSIBLE_TRAVEL: 'Perpindahan terlalu cepat',
+        REPEATED_COORDS: 'Titik GPS berulang',
+        CONSTANT_ACCURACY: 'Akurasi GPS selalu sama',
+        EXACT_CENTER_COORDS: 'Titik GPS persis di pusat',
+        STALE_TIMESTAMP: 'Data GPS kedaluwarsa',
+        UNVERIFIED_OUTLET: 'Toko belum diverifikasi',
     };
 
     const typeLabels: Record<string, string> = {
@@ -712,6 +758,96 @@
         }
     }
 
+    let selectedWatch = $state<number[]>([]);
+    let watchDialog = $state<{ item: AdminWatchItem; mode: 'retract' | 'promote' } | null>(null);
+    let watchError = $state<string | null>(null);
+    let watchReason = $state('');
+    let watchName = $state('');
+    let watchAddress = $state('');
+    let watchRadius = $state(100);
+
+    function toggleWatch(id: number) {
+        selectedWatch = selectedWatch.includes(id)
+            ? selectedWatch.filter((x) => x !== id)
+            : [...selectedWatch, id];
+    }
+
+    function toggleAllWatch() {
+        selectedWatch =
+            selectedWatch.length === filteredRows.length
+                ? []
+                : filteredRows.map((row) => row.item.id);
+    }
+
+    async function postJson(url: string, payload: Record<string, unknown>): Promise<string | null> {
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': readXsrfToken(),
+                },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                selectedWatch = [];
+                router.reload();
+                return null;
+            }
+            const data = (await res.json().catch(() => ({}))) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            return extractError(data, 'Aksi gagal diproses.');
+        } catch {
+            return 'Koneksi bermasalah. Coba lagi.';
+        }
+    }
+
+    async function dismissWatch(ids: number[]) {
+        if (ids.length === 0) return;
+        busy = true;
+        feedback = await postJson('/admin/visits/dismiss-watch', { ids });
+        busy = false;
+    }
+
+    function openWatchDialog(item: AdminWatchItem, mode: 'retract' | 'promote') {
+        watchDialog = { item, mode };
+        watchError = null;
+        watchReason = '';
+        watchName = item.default_place_name ?? '';
+        watchAddress = '';
+        watchRadius = 100;
+    }
+
+    async function submitWatchDialog() {
+        if (!watchDialog) return;
+        const { item, mode } = watchDialog;
+        if (mode === 'retract' && watchReason.trim().length < 3) {
+            watchError = 'Alasan minimal 3 karakter.';
+            return;
+        }
+        if (mode === 'promote' && (watchName.trim().length < 3 || watchAddress.trim().length < 3)) {
+            watchError = 'Nama dan alamat minimal 3 karakter.';
+            return;
+        }
+        busy = true;
+        watchError =
+            mode === 'retract'
+                ? await postJson(`/admin/visits/${item.id}/review`, { decision: 'REJECTED', reject_reason: watchReason.trim() })
+                : await postJson(`/admin/visits/${item.id}/promote-place`, {
+                      name: watchName.trim(),
+                      address: watchAddress.trim(),
+                      radius_m: watchRadius,
+                  });
+        if (watchError === null) {
+            watchDialog = null;
+        }
+        busy = false;
+    }
+
     async function postGantiHari(
         id: number,
         action: 'approve' | 'reject',
@@ -865,6 +1001,7 @@
             <option value="SAKIT">Sakit</option>
             <option value="attendance">Pengajuan Absensi</option>
             <option value="ganti_hari">Ganti Hari</option>
+            <option value="watch">Kunjungan perlu dicek ({watchVisits.length})</option>
         </select>
 
         <select
@@ -902,6 +1039,31 @@
     </div>
 
     <div class="space-y-3">
+        {#if filterKind === 'watch' && filteredRows.length > 0}
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                <label class="inline-flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                    <input
+                        type="checkbox"
+                        class="size-3.5"
+                        checked={selectedWatch.length === filteredRows.length}
+                        onchange={toggleAllWatch}
+                    />
+                    Pilih semua ({filteredRows.length})
+                </label>
+                <span class="text-muted-foreground">
+                    Kunjungan ini sudah disetujui otomatis. "Tutup" hanya menghilangkan tanda perlu dicek.
+                </span>
+                <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || selectedWatch.length === 0}
+                    class="h-7 cursor-pointer px-3 text-xs"
+                    onclick={() => void dismissWatch(selectedWatch)}
+                >
+                    Tutup terpilih ({selectedWatch.length})
+                </Button>
+            </div>
+        {/if}
         <div class="flex flex-wrap items-center justify-between gap-2 px-1">
             <h2 class="text-sm font-semibold text-foreground">
                 Daftar Pengajuan ({filteredRows.length})
@@ -981,6 +1143,15 @@
                         {@const statusHint = getStatusHint(row.item.status)}
                         <tr class="align-top hover:bg-muted/40">
                             <td class="px-2.5 py-2 whitespace-nowrap">
+                                {#if row.kind === 'watch'}
+                                    <input
+                                        type="checkbox"
+                                        class="mr-1.5 size-3.5 cursor-pointer align-middle"
+                                        aria-label="Pilih kunjungan {row.item.user.name}"
+                                        checked={selectedWatch.includes(row.item.id)}
+                                        onchange={() => toggleWatch(row.item.id)}
+                                    />
+                                {/if}
                                 <span
                                     class="font-mono text-xs tabular-nums text-muted-foreground"
                                 >
@@ -1016,6 +1187,12 @@
                                         class="{badgeBase} border-border bg-muted text-muted-foreground"
                                     >
                                         Absensi · {attendanceTypeLabel(row.item.request_type)}
+                                    </span>
+                                {:else if row.kind === 'watch'}
+                                    <span
+                                        class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300"
+                                    >
+                                        Kunjungan
                                     </span>
                                 {:else}
                                     <span
@@ -1066,6 +1243,8 @@
                                             CUTI &gt; 2 hari/bulan
                                         </p>
                                     {/if}
+                                {:else if row.kind === 'watch'}
+                                    <div>{formatDate(row.item.date)}</div>
                                 {:else if row.kind === 'ganti_hari'}
                                     <div>Libur pengganti: {formatDate(row.item.target_date)}</div>
                                     <div class="text-[11px] text-muted-foreground">
@@ -1089,6 +1268,23 @@
                             </td>
                             <td class="max-w-xs px-2.5 py-2 text-xs">
                                 <p class="text-foreground">{row.item.reason}</p>
+                                {#if row.kind === 'watch'}
+                                    <div class="mt-1 flex flex-wrap gap-1">
+                                        {#each row.item.flags as flag (flag)}
+                                            <span class="{badgeBase} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                                                {FLAG_LABELS[flag] ?? flag.replaceAll('_', ' ')}
+                                            </span>
+                                        {/each}
+                                    </div>
+                                    <div class="mt-1 flex gap-3 text-[11px]">
+                                        {#if row.item.photo_url}
+                                            <a href={row.item.photo_url} target="_blank" rel="noopener noreferrer" class="font-medium text-primary hover:underline dark:text-[#e8b882]">Foto</a>
+                                        {/if}
+                                        {#if row.item.lat !== null && row.item.lng !== null}
+                                            <a href={`https://www.google.com/maps?q=${row.item.lat},${row.item.lng}`} target="_blank" rel="noopener noreferrer" class="font-medium text-primary hover:underline dark:text-[#e8b882]">Peta</a>
+                                        {/if}
+                                    </div>
+                                {/if}
                                 {#if row.item.reject_reason}
                                     <p
                                         class="mt-1 rounded bg-red-50 px-1.5 py-1 text-[11px] text-red-700 dark:bg-red-950/50 dark:text-red-300"
@@ -1179,7 +1375,7 @@
                                                     ghRejectTarget = row.item;
                                                     ghRejectError = null;
                                                     ghRejectReason = '';
-                                                } else {
+                                                } else if (row.kind === 'attendance') {
                                                     attRejectTarget = row.item;
                                                     attRejectError = null;
                                                     attRejectReason = '';
@@ -1188,6 +1384,20 @@
                                         >
                                             <X class="mr-1 size-3.5" />
                                             Tolak
+                                        </Button>
+                                    </div>
+                                {:else if row.kind === 'watch'}
+                                    <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                        <Button type="button" size="sm" variant="outline" disabled={busy} class="h-7 cursor-pointer px-2.5 text-xs" onclick={() => void dismissWatch([row.item.id])}>
+                                            Tutup
+                                        </Button>
+                                        {#if row.item.is_free}
+                                            <Button type="button" size="sm" variant="outline" class="h-7 cursor-pointer px-2.5 text-xs" onclick={() => openWatchDialog(row.item, 'promote')}>
+                                                Jadikan tempat
+                                            </Button>
+                                        {/if}
+                                        <Button type="button" size="sm" variant="outline" class="h-7 cursor-pointer border-red-300 px-2.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/50" onclick={() => openWatchDialog(row.item, 'retract')}>
+                                            Tarik kembali
                                         </Button>
                                     </div>
                                 {:else if row.kind === 'leave'}
@@ -1212,6 +1422,47 @@
         {/if}
     </div>
 </div>
+
+<!-- Dialog Kunjungan Perlu Dicek -->
+{#if watchDialog}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <div class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg">
+            <h3 class="text-sm font-semibold text-foreground">
+                {watchDialog.mode === 'retract' ? 'Tarik kembali persetujuan' : 'Jadikan tempat terdaftar'}: {watchDialog.item.user.name}
+            </h3>
+            <div class="mt-3 grid gap-2 text-xs font-medium text-foreground">
+                {#if watchDialog.mode === 'retract'}
+                    <label class="grid gap-1">
+                        Alasan penarikan (wajib)
+                        <textarea bind:value={watchReason} rows="3" maxlength="500" class="w-full rounded-md border border-input bg-background p-2 text-xs"></textarea>
+                    </label>
+                {:else}
+                    <label class="grid gap-1">
+                        Nama tempat
+                        <input bind:value={watchName} maxlength="150" class="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+                    </label>
+                    <label class="grid gap-1">
+                        Alamat
+                        <input bind:value={watchAddress} maxlength="500" class="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+                    </label>
+                    <label class="grid gap-1">
+                        Radius (m)
+                        <input type="number" bind:value={watchRadius} min="30" max="500" class="h-8 w-28 rounded-md border border-input bg-background px-2 text-xs" />
+                    </label>
+                {/if}
+                {#if watchError}
+                    <p role="alert" class="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-red-700 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-300">{watchError}</p>
+                {/if}
+            </div>
+            <div class="mt-4 flex justify-end gap-2">
+                <Button size="sm" variant="outline" class="h-8 cursor-pointer px-3 text-xs" onclick={() => (watchDialog = null)}>Batal</Button>
+                <Button size="sm" disabled={busy} class="h-8 cursor-pointer px-3 text-xs" onclick={submitWatchDialog}>
+                    {watchDialog.mode === 'retract' ? 'Tarik kembali' : 'Simpan tempat'}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/if}
 
 <!-- Dialog Tolak Ganti Hari -->
 {#if ghRejectTarget}

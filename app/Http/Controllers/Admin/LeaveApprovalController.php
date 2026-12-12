@@ -8,6 +8,7 @@ use App\Enums\LeaveStatus;
 use App\Enums\LeaveType;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
+use App\Enums\VisitStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
 use App\Models\AttendanceRequest;
@@ -32,6 +33,18 @@ use Inertia\Response;
 
 class LeaveApprovalController extends Controller
 {
+    /** Flags that put an already auto-approved visit on the HR "Perlu dicek" list. */
+    private const array WATCH_FLAGS = [
+        'SHARED_DEVICE',
+        'IMPOSSIBLE_TRAVEL',
+        'REPEATED_COORDS',
+        'CONSTANT_ACCURACY',
+        'EXACT_CENTER_COORDS',
+        'STALE_TIMESTAMP',
+        'UNVERIFIED_OUTLET',
+        'FREE_PLACE',
+    ];
+
     public function __construct(
         private readonly LeaveBalanceService $balanceService,
         private readonly AuditLogger $audit,
@@ -134,9 +147,42 @@ class LeaveApprovalController extends Controller
                 ];
             });
 
+        $watchVisits = SalesVisit::query()
+            ->with(['user:id,nik,name', 'outletLocation:id,name,code,timezone,radius_m'])
+            ->where('verification_status', VerificationStatus::AUTO_APPROVED)
+            ->whereNull('watch_dismissed_at')
+            ->where('visit_status', '!=', VisitStatus::CANCELLED)
+            ->whereDate('visit_date', '>=', CarbonImmutable::now('Asia/Jakarta')->subDays(14)->toDateString())
+            ->where(fn ($q) => $q->whereNotNull('place_name')->orWhereNotNull('anomaly_flags'))
+            ->orderByDesc('visit_date')
+            ->orderByDesc('id')
+            ->limit(300)
+            ->get()
+            ->filter(fn (SalesVisit $v): bool => $v->isFreePlace() || array_intersect($v->anomaly_flags ?? [], self::WATCH_FLAGS) !== [])
+            ->take(50)
+            ->map(fn (SalesVisit $v): array => [
+                'id' => $v->id,
+                'user_id' => $v->user_id,
+                'user' => ['id' => $v->user->id, 'nik' => $v->user->nik, 'name' => $v->user->name, 'office_location' => null],
+                'status' => 'PERLU_DICEK',
+                'reject_reason' => null,
+                'reason' => $v->placeLabel().($v->visit_in_notes ?? $v->visit_notes ? ' — '.($v->visit_in_notes ?? $v->visit_notes) : ''),
+                'date' => $v->visit_date->toDateString(),
+                'place' => $v->placeLabel(),
+                'is_free' => $v->isFreePlace(),
+                'default_place_name' => $v->place_name,
+                'flags' => $v->anomaly_flags ?? [],
+                'notes' => $v->visit_in_notes ?? $v->visit_notes,
+                'lat' => $v->visit_in_lat !== null ? (float) $v->visit_in_lat : null,
+                'lng' => $v->visit_in_lng !== null ? (float) $v->visit_in_lng : null,
+                'photo_url' => $v->visit_in_photo_url !== null ? $this->imageEvidence->signedUrl($v->visit_in_photo_url) : null,
+            ])
+            ->values();
+
         return Inertia::render('admin/Leaves', [
             'requests' => $requests,
             'attendanceRequests' => $attendanceRequests,
+            'watchVisits' => $watchVisits,
             'gantiHariRequests' => GantiHariRequest::query()
                 ->with(['user:id,nik,name,office_location_id', 'user.officeLocation:id,name', 'reviewer:id,name'])
                 ->orderByRaw("CASE status WHEN 'PENDING' THEN 0 ELSE 1 END")

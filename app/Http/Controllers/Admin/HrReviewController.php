@@ -499,6 +499,44 @@ class HrReviewController extends Controller
         return response()->json(['outlet' => ['id' => $outlet->id, 'code' => $outlet->code, 'name' => $outlet->name]], 201);
     }
 
+    /**
+     * Closes the "Perlu dicek" flag on auto-approved visits; status and recap stay untouched.
+     */
+    public function dismissWatch(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $ids = SalesVisit::query()
+            ->whereIn('id', $validated['ids'])
+            ->where('verification_status', VerificationStatus::AUTO_APPROVED)
+            ->whereNull('watch_dismissed_at')
+            ->pluck('id')
+            ->all();
+
+        if ($ids !== []) {
+            SalesVisit::query()->whereIn('id', $ids)->update([
+                'watch_dismissed_at' => now('UTC'),
+                'watch_dismissed_by' => $actor->id,
+            ]);
+
+            $this->audit->log(
+                actorId: $actor->id,
+                entity: 'sales_visits',
+                recordId: $ids[0],
+                action: AuditAction::BULK_APPROVE,
+                newValues: ['dismissed_watch_visit_ids' => $ids],
+            );
+        }
+
+        return response()->json(['dismissed' => count($ids)]);
+    }
+
     public function reviewVisit(Request $request, SalesVisit $salesVisit): JsonResponse
     {
         /** @var User $actor */

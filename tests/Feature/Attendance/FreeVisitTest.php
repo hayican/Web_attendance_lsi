@@ -165,3 +165,22 @@ test('HR promotes a free place to a registered outlet that employees can then pi
     $this->actingAs($hr)->postJson("/admin/visits/{$visitId}/promote-place", ['name' => 'PT Maju Jaya', 'address' => 'Jl. Sudirman 1', 'radius_m' => 100])
         ->assertUnprocessable();
 });
+
+test('HR dismisses flagged visits in bulk: they leave the watch list but stay approved', function () {
+    $employee = freeVisitEmployee();
+    $hr = User::factory()->create(['role' => UserRole::HR_ADMIN]);
+    $ids = [];
+    foreach (['A', 'B'] as $name) {
+        $ids[] = (int) postFreeVisitIn($employee, ['place_name' => "Tempat {$name}"])->assertCreated()->json('visit.id');
+        SalesVisit::query()->whereKey(end($ids))->update(['visit_status' => VisitStatus::COMPLETED, 'visit_out_at' => now()]);
+    }
+
+    $watch = fn () => collect($this->actingAs($hr)->get('/admin/leaves')->assertOk()->viewData('page')['props']['watchVisits'] ?? [])->pluck('id')->all();
+    expect($watch())->toEqualCanonicalizing($ids);
+
+    $this->actingAs($employee)->postJson('/admin/visits/dismiss-watch', ['ids' => $ids])->assertForbidden();
+    $this->actingAs($hr)->postJson('/admin/visits/dismiss-watch', ['ids' => [$ids[0]]])->assertOk()->assertJsonPath('dismissed', 1);
+
+    expect($watch())->toBe([$ids[1]])
+        ->and(SalesVisit::query()->findOrFail($ids[0])->verification_status)->toBe(VerificationStatus::AUTO_APPROVED);
+});
