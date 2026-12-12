@@ -655,6 +655,11 @@
                 {
                     label: 'Reset Kata Sandi',
                     icon: KeyRound,
+                    disabled: u.role === 'HR_ADMIN',
+                    disabledReason:
+                        u.role === 'HR_ADMIN'
+                            ? 'Password akun HR Admin tidak dapat direset lewat panel'
+                            : undefined,
                     onclick: () => {
                         modalError = null;
                         resetConfirmTarget = u;
@@ -1441,7 +1446,8 @@
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={actionBusy}
+                            disabled={actionBusy || targetRow.role === 'HR_ADMIN'}
+                            title={targetRow.role === 'HR_ADMIN' ? 'Password akun HR Admin tidak dapat direset lewat panel' : undefined}
                             onclick={() => {
                                 closeDetail();
                                 modalError = null;

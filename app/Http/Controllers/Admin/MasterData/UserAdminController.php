@@ -859,6 +859,11 @@ class UserAdminController extends Controller
             abort(403, 'Dilarang mereset password akun sendiri lewat panel admin.');
         }
 
+        // The resetting HR would learn the temporary password and could log in as the other HR admin.
+        if ($user->role === UserRole::HR_ADMIN) {
+            abort(403, 'Password akun HR Admin tidak dapat direset lewat panel. Hubungi administrator sistem.');
+        }
+
         $validated = $request->validate([
             'new_password' => ['required', 'string', app()->isProduction() ? Password::defaults() : 'min:8'],
         ]);
