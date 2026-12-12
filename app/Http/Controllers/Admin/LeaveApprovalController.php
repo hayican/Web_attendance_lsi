@@ -302,6 +302,15 @@ class LeaveApprovalController extends Controller
 
         });
 
+        $this->audit->log(
+            actorId: $actor->id,
+            entity: 'leave_requests',
+            recordId: $leaveRequest->id,
+            action: AuditAction::REJECT_LEAVE,
+            newValues: ['status' => 'REJECTED'],
+            reason: $reason,
+        );
+
         $recipient = $leaveRequest->user;
         $recipient->notify(new StatusChangedNotification(
             title: 'Pengajuan ditolak',

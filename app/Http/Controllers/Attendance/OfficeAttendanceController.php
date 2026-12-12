@@ -307,7 +307,7 @@ class OfficeAttendanceController extends Controller
                 return response()->json(['message' => 'Idempotency key sudah digunakan oleh pengguna lain.'], 409);
             }
 
-            return response()->json(['attendance' => $existingByKey, 'idempotent_replay' => true]);
+            return response()->json(['attendance' => $this->employeeAttendancePayload($existingByKey), 'idempotent_replay' => true]);
         }
 
         /** @var Location $office */
@@ -388,6 +388,10 @@ class OfficeAttendanceController extends Controller
             $geoFlags[] = 'LOW_ACCURACY';
         } elseif ($accuracyM > $office->radius_m) {
             $geoFlags[] = 'UNCERTAIN_ACCURACY';
+        }
+        // Mock-location tools pin the exact configured centre with a tiny accuracy; real GPS rarely does.
+        if ($insideRadius && $distanceM < 1.0 && $accuracyM < 8.0) {
+            $geoFlags[] = 'EXACT_CENTER_COORDS';
         }
         $geoEval = [
             'blocked' => false,
@@ -613,7 +617,7 @@ class OfficeAttendanceController extends Controller
                 if ($replayed !== null) {
                     $this->imageEvidence->delete($photoPath);
 
-                    return response()->json(['attendance' => $replayed, 'idempotent_replay' => true]);
+                    return response()->json(['attendance' => $this->employeeAttendancePayload($replayed), 'idempotent_replay' => true]);
                 }
             }
 
@@ -629,7 +633,7 @@ class OfficeAttendanceController extends Controller
         if ($idempotentReplay) {
             $this->imageEvidence->delete($photoPath);
 
-            return response()->json(['attendance' => $log, 'idempotent_replay' => true]);
+            return response()->json(['attendance' => $this->employeeAttendancePayload($log), 'idempotent_replay' => true]);
         }
 
         if ($log->clock_in_status === VerificationStatus::PENDING_REVIEW) {
@@ -641,7 +645,7 @@ class OfficeAttendanceController extends Controller
             );
         }
 
-        return response()->json(['attendance' => $log], 201);
+        return response()->json(['attendance' => $this->employeeAttendancePayload($log)], 201);
     }
 
     public function clockOut(Request $request): JsonResponse
@@ -671,7 +675,7 @@ class OfficeAttendanceController extends Controller
                 return response()->json(['message' => 'Idempotency key sudah digunakan oleh pengguna lain.'], 409);
             }
 
-            return response()->json(['attendance' => $existingByKey, 'idempotent_replay' => true]);
+            return response()->json(['attendance' => $this->employeeAttendancePayload($existingByKey), 'idempotent_replay' => true]);
         }
 
         /** @var AttendanceLog|null $log */
@@ -757,6 +761,9 @@ class OfficeAttendanceController extends Controller
             $geoFlags[] = 'LOW_ACCURACY';
         } elseif ($accuracyM > $officeRadius) {
             $geoFlags[] = 'UNCERTAIN_ACCURACY';
+        }
+        if ($matchedOut !== null && $distanceM < 1.0 && $accuracyM < 8.0) {
+            $geoFlags[] = 'EXACT_CENTER_COORDS';
         }
         $geoEval = [
             'blocked' => false,
@@ -927,7 +934,7 @@ class OfficeAttendanceController extends Controller
                 if ($replayed !== null) {
                     $this->imageEvidence->delete($photoPath);
 
-                    return response()->json(['attendance' => $replayed, 'idempotent_replay' => true]);
+                    return response()->json(['attendance' => $this->employeeAttendancePayload($replayed), 'idempotent_replay' => true]);
                 }
             }
 
@@ -943,7 +950,7 @@ class OfficeAttendanceController extends Controller
         if ($idempotentReplay) {
             $this->imageEvidence->delete($photoPath);
 
-            return response()->json(['attendance' => $updatedLog, 'idempotent_replay' => true]);
+            return response()->json(['attendance' => $this->employeeAttendancePayload($updatedLog), 'idempotent_replay' => true]);
         }
 
         if ($updatedLog->clock_out_status === VerificationStatus::PENDING_REVIEW) {
@@ -956,7 +963,7 @@ class OfficeAttendanceController extends Controller
             );
         }
 
-        return response()->json(['attendance' => $updatedLog]);
+        return response()->json(['attendance' => $this->employeeAttendancePayload($updatedLog)]);
     }
 
     private function matchActiveLocation(float $lat, float $lng): ?Location
@@ -980,5 +987,18 @@ class OfficeAttendanceController extends Controller
         }
 
         return $best;
+    }
+
+    /**
+     * Employee-facing attendance payload: IPs, device ids and user agents stay server-side.
+     *
+     * @return array<string, mixed>
+     */
+    private function employeeAttendancePayload(AttendanceLog $log): array
+    {
+        return $log->makeHidden([
+            'clock_in_ip', 'clock_in_device_id', 'clock_in_user_agent',
+            'clock_out_ip', 'clock_out_device_id', 'clock_out_user_agent',
+        ])->toArray();
     }
 }

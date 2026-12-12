@@ -46,6 +46,7 @@ class HrDashboardController extends Controller
         'IMPOSSIBLE_TRAVEL',
         'REPEATED_COORDS',
         'CONSTANT_ACCURACY',
+        'EXACT_CENTER_COORDS',
         'STALE_TIMESTAMP',
         'UNVERIFIED_OUTLET',
         'OFF_DAY_ATTENDANCE',

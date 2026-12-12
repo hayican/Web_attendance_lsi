@@ -350,7 +350,7 @@ test('sales visit-in with selfie, single in-progress lock, cancel <= 5m, and pho
         ])->assertOk();
 
     expect($visitOut->json('visit.visit_status'))->toBe(VisitStatus::COMPLETED->value)
-        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::AUTO_APPROVED->value)
+        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::PENDING_REVIEW->value)
         ->and($visitOut->json('visit.anomaly_flags'))->toContain('SHORT_DURATION');
 
     // New visit with 'Toko Tutup' exempt_short_duration=true after 1 min -> AUTO_APPROVED
@@ -483,7 +483,7 @@ test('sales visit on a manual day off adds OFF_DAY_ATTENDANCE', function () {
             'photo' => UploadedFile::fake()->image('visit.jpg', 320, 240),
             'notes' => 'Kunjungan khusus hari libur atas permintaan pelanggan',
         ])->assertCreated()
-        ->assertJsonPath('visit.verification_status', VerificationStatus::AUTO_APPROVED->value);
+        ->assertJsonPath('visit.verification_status', VerificationStatus::PENDING_REVIEW->value);
 
     expect($res->json('visit.anomaly_flags'))->toContain('OFF_DAY_ATTENDANCE');
 
@@ -761,7 +761,7 @@ test('sales visit-out completes with UNVERIFIED_OUTLET when NOO is rejected mid-
     ])->assertOk();
 
     expect($visitOut->json('visit.visit_status'))->toBe(VisitStatus::COMPLETED->value)
-        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::AUTO_APPROVED->value)
+        ->and($visitOut->json('visit.verification_status'))->toBe(VerificationStatus::PENDING_REVIEW->value)
         ->and($visitOut->json('visit.anomaly_flags'))->toContain('UNVERIFIED_OUTLET')
         ->and($visitOut->json('visit.anomaly_flags'))->not->toContain('OUT_OF_RADIUS');
 

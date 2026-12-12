@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\AuditAction;
 use App\Enums\LocationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Division;
 use App\Models\Location;
 use App\Models\ShiftPattern;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\ImageEvidenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +20,10 @@ use Inertia\Response;
 
 class EmployeeProfileController extends Controller
 {
-    public function __construct(private readonly ImageEvidenceService $imageEvidence) {}
+    public function __construct(
+        private readonly ImageEvidenceService $imageEvidence,
+        private readonly AuditLogger $audit,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -92,9 +97,16 @@ class EmployeeProfileController extends Controller
         ]);
     }
 
-    public function show(User $user): JsonResponse
+    public function show(Request $request, User $user): JsonResponse
     {
         $user->loadMissing(['officeLocation:id,name', 'defaultShiftPattern:id,name', 'division:id,name']);
+
+        $this->audit->log(
+            actorId: $request->user()?->id,
+            entity: 'users',
+            recordId: $user->id,
+            action: AuditAction::VIEW_EMPLOYEE_PII,
+        );
 
         return response()->json([
             'id' => $user->id,
