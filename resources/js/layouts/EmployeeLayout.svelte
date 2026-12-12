@@ -12,6 +12,7 @@
     import { onMount, type Component, type Snippet } from 'svelte';
     import AppLogoIcon from '@/components/AppLogoIcon.svelte';
     import StatusNotificationHost from '@/components/StatusNotificationHost.svelte';
+    import KeyboardShortcuts from '@/components/KeyboardShortcuts.svelte';
     import { Button } from '@/components/ui/button';
     import { Sheet, SheetContent } from '@/components/ui/sheet';
     import { Toaster } from '@/components/ui/sonner';
@@ -613,5 +614,6 @@
     </nav>
 
     <StatusNotificationHost />
+    <KeyboardShortcuts />
     <Toaster />
 </div>

@@ -155,7 +155,7 @@
     {/if}
 
     <!-- Tabs -->
-    <div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
+    <div role="tablist" aria-label="Data master" class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-2">
         {#each [
             { key: 'shifts', label: `Pola & Jam Shift (${patterns.length}/${shifts.length})` },
             { key: 'offices', label: `Kantor (${offices.length})` },
@@ -169,6 +169,8 @@
         ] as tab (tab.key)}
             <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tab.key}
                 class={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     activeTab === tab.key
                         ? 'bg-primary text-primary-foreground'

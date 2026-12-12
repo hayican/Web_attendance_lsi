@@ -5,6 +5,7 @@
     import AppSidebar from '@/components/AppSidebar.svelte';
     import AppSidebarHeader from '@/components/AppSidebarHeader.svelte';
     import StatusNotificationHost from '@/components/StatusNotificationHost.svelte';
+    import KeyboardShortcuts from '@/components/KeyboardShortcuts.svelte';
     import { Toaster } from '@/components/ui/sonner';
     import type { BreadcrumbItem } from '@/types';
 
@@ -24,5 +25,6 @@
         {@render children?.()}
     </AppContent>
     <StatusNotificationHost />
+    <KeyboardShortcuts />
     <Toaster />
 </AppShell>
