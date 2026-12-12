@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 class AddSecurityHeaders
@@ -54,9 +55,19 @@ class AddSecurityHeaders
 
         if (app()->environment('local')) {
             // Vite dev server (HMR modules + websocket) in local development only.
-            $scriptSrc .= ' http://localhost:5173 http://127.0.0.1:5173';
-            $styleSrc .= ' http://localhost:5173 http://127.0.0.1:5173';
-            $connectSrc .= ' ws://localhost:5173 ws://127.0.0.1:5173';
+            // Its public/hot origin can be a LAN/Tailscale IP, not only localhost.
+            $origins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+            if (Vite::isRunningHot()) {
+                $origins[] = trim((string) file_get_contents(Vite::hotFile()));
+            }
+            $origins = array_unique($origins);
+            $http = implode(' ', $origins);
+            $ws = preg_replace('/\bhttp:/', 'ws:', $http);
+
+            $scriptSrc .= ' '.$http;
+            $styleSrc .= ' '.$http;
+            $fontSrc .= ' '.$http;
+            $connectSrc .= ' '.$http.' '.$ws;
         }
 
         return implode('; ', [
