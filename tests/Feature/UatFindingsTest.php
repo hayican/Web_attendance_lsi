@@ -245,6 +245,11 @@ test('audit reanchor migration repairs legacy rows reordered by MySQL JSON stora
         return $ordered;
     };
 
+    // MySQL's append-only trigger blocks this simulated legacy rewrite; the migration under test recreates it.
+    if (DB::getDriverName() === 'mysql') {
+        DB::unprepared('DROP TRIGGER IF EXISTS audit_logs_prevent_update');
+    }
+
     DB::table('audit_logs')->where('id', $legacy->id)->update([
         'old_values' => json_encode($mysqlOrder($oldValues)),
         'new_values' => json_encode($mysqlOrder($newValues)),
